@@ -219,5 +219,10 @@ constexpr double MOCK_EKF_POSE_SIGMA_RAD = 0.01; // heading std dev (rad)
 constexpr uint64_t LIDAR_SWEEP_US = 100000; // one C1 sweep at 10 Hz (us)
 constexpr int LIDAR_STALE_SWEEPS = 3; // a sensor is stale after this many missed sweeps
 
+// double voxel downsampling (#143), parameter table in #148
+constexpr double LIDAR_VOXEL_IN = 2.0; // map voxel size v (in), 1.5 to 2.0, above the C1's point noise
+constexpr double LIDAR_VOXEL_ALPHA = 0.5; // P_merge cell size is alpha * v, in (0, 1]
+constexpr double LIDAR_VOXEL_BETA = 1.5; // P_hat cell size is beta * v, in [1, 2]
+
 
 #endif
