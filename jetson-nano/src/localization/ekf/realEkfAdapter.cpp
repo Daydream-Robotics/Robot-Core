@@ -20,8 +20,8 @@ StampedPose RealEkfAdapter::mainPoseLatest() const {
 }
 
 void RealEkfAdapter::submitLidarMeasurement(const LidarMeasurement& m) {
-    // TODO: m_full.submit(toPoseMeasurement(m))
-    (void)m;
+    // queue it as an ICP measurement, main_ekf_ applies it at its stamp on the next predict()
+    m_full.submit(toPoseMeasurement(m));
 }
 
 void RealEkfAdapter::onPoseReset(PoseCallback cb) {
