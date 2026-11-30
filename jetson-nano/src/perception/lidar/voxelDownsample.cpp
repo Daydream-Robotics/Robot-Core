@@ -23,10 +23,9 @@ std::vector<DeskewedPoint> VoxelDownsampler::keepFirstPerCell(const std::vector<
 }
 
 uint64_t VoxelDownsampler::cellKey(double xIn, double yIn, double cellIn) {
-    // TODO: cx = floor(xIn / cellIn), cy = floor(yIn / cellIn) as int32_t
-    // TODO: key = (uint64_t(uint32_t(cx)) << 32) | uint32_t(cy)
-    (void)xIn;
-    (void)yIn;
-    (void)cellIn;
-    return 0;
+    // cell column and row
+    const int32_t cx = static_cast<int32_t>(std::floor(xIn / cellIn));
+    const int32_t cy = static_cast<int32_t>(std::floor(yIn / cellIn));
+    // column in the top 32 bits, row in the bottom 32
+    return (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cy);
 }
