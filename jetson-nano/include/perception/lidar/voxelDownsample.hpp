@@ -42,17 +42,17 @@ public:
      * @param cloud Deskewed cloud from ScanMerger::build().
      * @return DownsampledCloud Both point sets, with the cloud's reference time.
      */
-    DownsampledCloud downsample(const DeskewedCloud& cloud);
+    DownsampledCloud doubleDownsample(const DeskewedCloud& cloud);
 
 private:
     /**
-     * @brief One pass: keeps the first point that lands in each cell of size cellIn.
+     * @brief One voxel downsample pass: keeps the first point that lands in each cell of size cellIn.
      *
      * @param points Points to downsample, kept in their input order.
      * @param cellIn Cell size (in).
      * @return std::vector<DeskewedPoint> The kept points, original coordinates.
      */
-    std::vector<DeskewedPoint> keepFirstPerCell(const std::vector<DeskewedPoint>& points, double cellIn);
+    std::vector<DeskewedPoint> downsample(const std::vector<DeskewedPoint>& points, double cellIn);
 
     /**
      * @brief Packs a point's cell (floor(x / s), floor(y / s)) into one key.

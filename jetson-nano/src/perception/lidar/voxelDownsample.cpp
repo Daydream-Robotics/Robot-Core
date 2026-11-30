@@ -6,15 +6,19 @@ VoxelDownsampler::VoxelDownsampler() {
     // TODO: reserve m_seen for about one cloud's worth of cells
 }
 
-DownsampledCloud VoxelDownsampler::downsample(const DeskewedCloud& cloud) {
+DownsampledCloud VoxelDownsampler::doubleDownsample(const DeskewedCloud& cloud) {
     DownsampledCloud result;
+    // same reference time as deskewed cloud
     result.tRefUs = cloud.tRefUs;
-    result.merge = keepFirstPerCell(cloud.points, MERGE_CELL_IN);
-    result.icp = keepFirstPerCell(result.merge, ICP_CELL_IN);
+    // P_merge, fine grid, for the map
+    result.merge = downsample(cloud.points, MERGE_CELL_IN);
+    // P_hat from P_merge, coarse grid, for ICP
+    result.icp = downsample(result.merge, ICP_CELL_IN);
+
     return result;
 }
 
-std::vector<DeskewedPoint> VoxelDownsampler::keepFirstPerCell(const std::vector<DeskewedPoint>& points, double cellIn) {
+std::vector<DeskewedPoint> VoxelDownsampler::downsample(const std::vector<DeskewedPoint>& points, double cellIn) {
     m_seen.clear();
 
     std::vector<DeskewedPoint> kept;
