@@ -7,11 +7,11 @@ VoxelDownsampler::VoxelDownsampler() {
 }
 
 DownsampledCloud VoxelDownsampler::downsample(const DeskewedCloud& cloud) {
-    // TODO: result.tRefUs = cloud.tRefUs
-    // TODO: result.merge = keepFirstPerCell(cloud.points, MERGE_CELL_IN)
-    // TODO: result.icp = keepFirstPerCell(result.merge, ICP_CELL_IN)
-    (void)cloud;
-    return DownsampledCloud{};
+    DownsampledCloud result;
+    result.tRefUs = cloud.tRefUs;
+    result.merge = keepFirstPerCell(cloud.points, MERGE_CELL_IN);
+    result.icp = keepFirstPerCell(result.merge, ICP_CELL_IN);
+    return result;
 }
 
 std::vector<DeskewedPoint> VoxelDownsampler::keepFirstPerCell(const std::vector<DeskewedPoint>& points, double cellIn) {
