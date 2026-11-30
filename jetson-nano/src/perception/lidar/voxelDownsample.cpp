@@ -3,7 +3,7 @@
 #include <cmath>
 
 VoxelDownsampler::VoxelDownsampler() {
-    // TODO: reserve m_seen for about one cloud's worth of cells
+    m_seen.reserve(LIDAR_NUM_SENSORS * LIDAR_MAX_SCAN_SAMPLES);
 }
 
 DownsampledCloud VoxelDownsampler::doubleDownsample(const DeskewedCloud& cloud) {
