@@ -15,11 +15,19 @@ DownsampledCloud VoxelDownsampler::downsample(const DeskewedCloud& cloud) {
 }
 
 std::vector<DeskewedPoint> VoxelDownsampler::keepFirstPerCell(const std::vector<DeskewedPoint>& points, double cellIn) {
-    // TODO: clear m_seen, reserve the output for points.size()
-    // TODO: for each point, keep it only if m_seen.insert(cellKey(...)).second is true
-    (void)points;
-    (void)cellIn;
-    return {};
+    m_seen.clear();
+
+    std::vector<DeskewedPoint> kept;
+    kept.reserve(points.size());
+
+    for (const DeskewedPoint& point : points) {
+        // first point in its cell, keep it with its original coordinates
+        if (m_seen.insert(cellKey(point.xIn, point.yIn, cellIn)).second) {
+            kept.push_back(point);
+        }
+    }
+
+    return kept;
 }
 
 uint64_t VoxelDownsampler::cellKey(double xIn, double yIn, double cellIn) {
