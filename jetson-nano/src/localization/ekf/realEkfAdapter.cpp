@@ -10,14 +10,13 @@ void RealEkfAdapter::onOdomPose(PoseCallback cb) {
 }
 
 std::optional<StampedPose> RealEkfAdapter::mainPoseAt(int64_t tUs) const {
-    // TODO: return m_full.poseAt(tUs)
-    (void)tUs;
-    return std::nullopt;
+    // main_ekf_ history lookup, nothing if outside the last 1 s
+    return m_full.poseAt(tUs);
 }
 
 StampedPose RealEkfAdapter::mainPoseLatest() const {
-    // TODO: return m_full.latest()
-    return StampedPose{};
+    // main_ekf_ newest pose
+    return m_full.latest();
 }
 
 void RealEkfAdapter::submitLidarMeasurement(const LidarMeasurement& m) {
