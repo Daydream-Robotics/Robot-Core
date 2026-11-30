@@ -31,7 +31,15 @@ void RealEkfAdapter::onPoseReset(PoseCallback cb) {
 }
 
 PoseMeasurement RealEkfAdapter::toPoseMeasurement(const LidarMeasurement& m) {
-    // TODO: copy tUs, pose, cov, and healthFlags, set source to MeasurementSource::ICP
-    (void)m;
-    return PoseMeasurement{};
+    PoseMeasurement result;
+
+    // same sweep-end time, field pose, covariance, and health, the types already match
+    result.tUs = m.tUs;
+    result.pose = m.pose;
+    result.cov = m.cov;
+    result.healthFlags = m.healthFlags;
+    // LiDAR measurements are ICP matches, picks ICP's gate, floor, and stats
+    result.source = MeasurementSource::ICP;
+
+    return result;
 }
