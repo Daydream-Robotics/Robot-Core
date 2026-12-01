@@ -5,12 +5,12 @@
 RealEkfAdapter::RealEkfAdapter(OdomEkf& odom, FullEkf& full) : m_odom(odom), m_full(full) {}
 
 void RealEkfAdapter::onOdomPose(PoseCallback cb) {
-    // TODO: hand cb to m_odom.onPose(), moved
-    (void)cb;
+    // all odom_ekf_ pose to the LiDAR side
+    m_odom.onPose(std::move(cb));
 }
 
 std::optional<StampedPose> RealEkfAdapter::mainPoseAt(int64_t tUs) const {
-    // main_ekf_ history lookup, nothing if outside the last 1 s
+    // main_ekf_ history lookup
     return m_full.poseAt(tUs);
 }
 
@@ -25,8 +25,8 @@ void RealEkfAdapter::submitLidarMeasurement(const LidarMeasurement& m) {
 }
 
 void RealEkfAdapter::onPoseReset(PoseCallback cb) {
-    // TODO: hand cb to m_full.onPoseReset(), moved
-    (void)cb;
+    // main_ekf_ resets to the LiDAR side
+    m_full.onPoseReset(std::move(cb));
 }
 
 PoseMeasurement RealEkfAdapter::toPoseMeasurement(const LidarMeasurement& m) {
