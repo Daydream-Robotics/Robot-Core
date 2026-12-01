@@ -3,6 +3,8 @@
 #include <stdexcept>
 #include <cmath>
 #include <algorithm>
+#include <yaml-cpp/yaml.h>
+#include <utility>
 
 /** 
  * @brief Returns all sampled points in the 
@@ -23,6 +25,111 @@ const {
     } 
     return m_sourceNames[pointIndex]; 
 }
+
+/**
+ * @brief Loads field geometry from a YAML configuration. 
+ */
+bool StaticLayer::load(
+    const std::string& fieldFile,
+    const std::string& overrideFile,
+    double voxelSizeIn, 
+    double spacingIn
+) {
+    // Check that the map configuration is valid
+    if (!std::isfinite(voxelSizeIn) || voxelSizeIn <= 0.0 ||
+        !std::isfinite(spacingIn) || spacingIn <= 0.0 ||
+        spacingIn > voxelSizeIn / 2.0) {
+            return false; 
+    }
+
+    // Overrides are not supported in this version.
+    // Reject them rather than silently ignoring them.
+    if (!overrideFile.empty()) {
+        return false;
+    }
+
+    try {
+        // Open and parse the YAML configuration
+        YAML::Node config = YAML::LoadFile(fieldFile); 
+
+        // Access the list of walls
+        YAML::Node walls = config["walls"]; 
+
+        if (!walls || !walls.IsSequence()) {
+            return false; 
+        }
+
+        // Build the replacement map separately
+        StaticLayer newMap; 
+        newMap.m_voxelSizeIn = voxelSizeIn; 
+
+        // Read every wall from the YAML file 
+        for (const auto& wall : walls) {
+            const std::string name =
+                wall["name"].as<std::string>(); 
+
+            const std::string type =
+                wall["type"].as<std::string>(); 
+
+            if (type != "segment") {
+                return false; 
+            }
+
+            const YAML:: Node from = wall["from"];
+            const YAML:: Node to = wall["to"]; 
+
+            if (!from.IsSequence() || from.size() != 2 ||
+                !to.IsSequence() || to.size() != 2) {
+                return false; 
+            }
+
+            const Point start{
+                from[0].as<double>(), 
+                from[1].as<double>()
+            }; 
+
+            const Point end{
+                to[0].as<double>(), 
+                to[1].as<double>()
+            }; 
+
+            // Reject invalid coordinates
+            if (!std::isfinite(start.x) ||
+                !std::isfinite(start.y) ||
+                !std::isfinite(end.x) ||
+                !std::isfinite(end.y)) {
+
+                return false; 
+            }
+
+            // Limit the number of generated samples
+            const double length = std::hypot(
+                end.x - start.x, 
+                end.y - start.y
+            ); 
+
+            if (!std::isfinite(length) ||
+                length / spacingIn > 100000.0) {
+                return false; 
+            }
+
+            newMap.sampleSegment(
+                start, end, spacingIn, name
+            ); 
+        }
+
+        // Build the new grid only after sampling succeeds
+        newMap.buildGrid(); 
+
+        // Replace the old map with the completed one 
+        *this = std::move(newMap); 
+
+        return true; 
+    }
+    catch (const std::exception&) {
+        return false; 
+    }
+} 
 
 /**
  * @brief Samples evenly spaced points along a line segment. 

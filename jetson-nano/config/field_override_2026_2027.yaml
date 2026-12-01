@@ -1,0 +1,42 @@
+# VEX V5 Robotics Competition Override 2026-2027
+# Source: Official Game Manual v2.1, Appendix A
+#
+# Units: inches
+# Field type: Portable competition perimeter
+# Inner dimensions: 140.40 x 140.40 inches 
+#
+# NOTE: 
+# Coordinate axis orientation is provisional pending 
+# confirmation with the localization EKF 
+#
+# Internal fixed elements will be added after 
+# confirming the LiDAR mounting height 
+
+frame: 
+  origin: field_center
+  x_toward: audience_right
+  y_toward: away_from_audience
+
+walls: 
+  - name: south_wall
+    type: segment
+    from: [-70.2, -70.2]
+    to: [70.2, -70.2]
+
+  - name: east_wall
+    type: segment
+    from: [70.2, -70.2]
+    to: [70.2, 70.2]
+
+  - name: north_wall
+    type: segment
+    from: [70.2, 70.2]
+    to: [-70.2, 70.2]
+
+  - name: west_wall
+    type: segment
+    from: [-70.2, 70.2]
+    to: [-70.2, -70.2]
+
+# Fixed elements intersecting the LiDAR scan plane.
+elements: []

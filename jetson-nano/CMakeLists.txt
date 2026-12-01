@@ -62,6 +62,45 @@ target_include_directories(robotcore_lidar PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/external/eigen/include
 )
 
+# - - - - - - - - - - - - - - [LIDAR CORE] - - - - - - - - - - - - - -
+
+# Download yaml-cpp during CMake configuration 
+include(FetchContent)
+
+set(YAML_CPP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(YAML_CPP_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare(
+        yaml_cpp
+        GIT_REPOSITORY https://github.com/jbeder/yaml-cpp.git
+        GIT_TAG 0.8.0
+)
+
+FetchContent_MakeAvailable(yaml_cpp)
+
+# Static map implementation
+add_library(robotcore_static_map STATIC
+        src/mapping/staticLayer.cpp
+)
+
+target_include_directories(robotcore_static_map PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+
+target_link_libraries(robotcore_static_map PRIVATE 
+        yaml-cpp
+)
+
+# - - - - - - - [STATIC MAP TEST] - - - - - - -
+
+add_executable(static_layer_test
+        tests/staticLayerTest.cpp
+)
+
+target_link_libraries(static_layer_test PRIVATE
+        robotcore_static_map
+)
+
 # - - - - - - - - - - - - - - [NANO EXECUTABLE] - - - - - - - - - - - - - -
 # only built when jetson-nano/ is the top-level project (DreamSim's add_subdirectory skips it)
 # CMAKE_SOURCE_DIR check instead of PROJECT_IS_TOP_LEVEL, which needs cmake 3.21
