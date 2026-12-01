@@ -9,13 +9,13 @@
 #include "localization/ekf/se2.hpp"
 
 /**
- * @brief Connects the LiDAR pipeline's EkfInterface to the real OdomEkf and FullEkf.
+ * @brief Both EKFs, odom_ekf_ (OdomEkf) and main_ekf_ (FullEkf), behind the LiDAR pipeline's EkfInterface.
  *
- * Holds references only.  Subscribe (onOdomPose(),
- * onPoseReset()) before the EKF threads start, the same rule as OdomEkf and FullEkf.
+ * The robot's EkfInterface, MockEkf is the one for tests. Holds references only. Subscribe
+ * (onOdomPose(), onPoseReset()) before the EKF threads start, the same rule as OdomEkf and FullEkf.
  * See docs/LIDAR_EKF_ASSUMPTIONS.md for A1 to A12.
  */
-class RealEkfAdapter : public EkfInterface {
+class DualEkf : public EkfInterface {
 public:
     /**
      * @brief Wraps the two running filters.
@@ -23,7 +23,7 @@ public:
      * @param odom odom_ekf_, the odometry-only filter.
      * @param full main_ekf_, the field-frame filter that takes LiDAR measurements.
      */
-    RealEkfAdapter(OdomEkf& odom, FullEkf& full);
+    DualEkf(OdomEkf& odom, FullEkf& full);
 
     /**
      * @brief Subscribes to every odom_ekf_ pose, through OdomEkf::onPose().

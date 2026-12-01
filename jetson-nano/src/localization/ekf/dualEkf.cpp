@@ -1,35 +1,35 @@
-#include "localization/ekf/realEkfAdapter.hpp"
+#include "localization/ekf/dualEkf.hpp"
 
 #include <utility>
 
-RealEkfAdapter::RealEkfAdapter(OdomEkf& odom, FullEkf& full) : m_odom(odom), m_full(full) {}
+DualEkf::DualEkf(OdomEkf& odom, FullEkf& full) : m_odom(odom), m_full(full) {}
 
-void RealEkfAdapter::onOdomPose(PoseCallback cb) {
+void DualEkf::onOdomPose(PoseCallback cb) {
     // all odom_ekf_ pose to the LiDAR side
     m_odom.onPose(std::move(cb));
 }
 
-std::optional<StampedPose> RealEkfAdapter::mainPoseAt(int64_t tUs) const {
+std::optional<StampedPose> DualEkf::mainPoseAt(int64_t tUs) const {
     // main_ekf_ history lookup
     return m_full.poseAt(tUs);
 }
 
-StampedPose RealEkfAdapter::mainPoseLatest() const {
+StampedPose DualEkf::mainPoseLatest() const {
     // main_ekf_ newest pose
     return m_full.latest();
 }
 
-void RealEkfAdapter::submitLidarMeasurement(const LidarMeasurement& m) {
+void DualEkf::submitLidarMeasurement(const LidarMeasurement& m) {
     // queue it as an ICP measurement, main_ekf_ applies it at its stamp on the next predict()
     m_full.submit(toPoseMeasurement(m));
 }
 
-void RealEkfAdapter::onPoseReset(PoseCallback cb) {
+void DualEkf::onPoseReset(PoseCallback cb) {
     // main_ekf_ resets to the LiDAR side
     m_full.onPoseReset(std::move(cb));
 }
 
-PoseMeasurement RealEkfAdapter::toPoseMeasurement(const LidarMeasurement& m) {
+PoseMeasurement DualEkf::toPoseMeasurement(const LidarMeasurement& m) {
     PoseMeasurement result;
 
     // same sweep-end time, field pose, covariance, and health, the types already match
