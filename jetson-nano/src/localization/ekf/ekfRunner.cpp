@@ -1,6 +1,18 @@
 #include "localization/ekf/ekfRunner.hpp"
 
+#include <chrono>
+
 #include "config/constants.h"
+
+/**
+ * @brief Current Nano steady_clock time, the same clock as the link samples.
+ *
+ * @return int64_t Time (us).
+ */
+static int64_t nowUs() {
+    return std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 EkfRunner::EkfRunner(SerialLink& link, const BNO085& imu)
     : m_link(link),
@@ -17,11 +29,24 @@ EkfRunner::~EkfRunner() {
 }
 
 bool EkfRunner::start(const Pose& startPose) {
-    // TODO: false if already running
-    // TODO: m_main.setPose with startPose, the current time, and the FULL_EKF_INIT_* covariance (#189)
-    // TODO: m_adapter.reset(), m_seeded = true, m_running = true, start m_thread on run()
-    (void)startPose;
-    return false;
+    if (m_running) {
+        return false;
+    }
+
+    // seed main_ekf_ at the start pose with the known start uncertainty
+    const Eigen::Matrix3d cov = Eigen::Vector3d(FULL_EKF_INIT_XY_SIGMA * FULL_EKF_INIT_XY_SIGMA,
+                                                FULL_EKF_INIT_XY_SIGMA * FULL_EKF_INIT_XY_SIGMA,
+                                                FULL_EKF_INIT_THETA_SIGMA * FULL_EKF_INIT_THETA_SIGMA).asDiagonal();
+    const StampedPose pose = {nowUs(), startPose, cov};
+    m_main.setPose(pose);
+
+    // forget any sample from before the start
+    m_adapter.reset();
+    m_seeded = true;
+
+    m_running = true;
+    m_thread = std::thread(&EkfRunner::run, this);
+    return true;
 }
 
 void EkfRunner::stop() {
