@@ -37,7 +37,24 @@ typename MPCReference<Drive, F>::ZRef MPCReference<Drive, F>::build(const Pose& 
             m_hold_theta = currentPose.theta;
             m_have_hold = true;
         }
-        m_profile.build(path, reverse, m_params.heading, m_hold_theta, v_meas);
+
+        // robot heading, compass
+        const double th = currentPose.theta;
+        const double cosTh = std::cos(th);
+        const double sinTh = std::sin(th);
+
+        // robot velocity in the field frame, forward is (sin, cos) and left is (-cos, sin)
+        const double vfx = vx_meas * sinTh - vy_meas * cosTh;
+        const double vfy = vx_meas * cosTh + vy_meas * sinTh;
+
+        // direction the path moves at the robot, the same for forward and reverse paths
+        const double hTravel = path.getSamples()[idx].heading;
+
+        // speed along the path's direction of travel, 0 if the robot is moving the other way
+        const double vAlong = std::max(0.0, vfx * std::sin(hTravel) + vfy * std::cos(hTravel));
+
+        // plan the profile from that speed
+        m_profile.build(path, reverse, m_params.heading, m_hold_theta, vAlong);
         m_tau = 0.0;
         m_path = &path;
     }
