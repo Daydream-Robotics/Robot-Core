@@ -209,7 +209,7 @@ constexpr int ODOM_PERP_WHEEL = 1; // perpendicular tracking wheel rotation sens
 // sanity limits, faster than this can't be real motion
 constexpr double ODOM_INPUT_MAX_SPEED = 200.0; // in/s, 2 in per 10 ms
 constexpr double ODOM_INPUT_MAX_OMEGA = 20.0; // rad/s
-constexpr double ODOM_INPUT_STALL_DT = 0.2; // s, longer gap means the link stalled
+constexpr double ODOM_INPUT_STALL_DT = 0.8 * NANO_IMU_HISTORY_SEC; // s, longest gap the adapter bridges
 
 
 /* - - - - - - - - - - - - - - [FULL EKF] - - - - - - - - - - - - - - */

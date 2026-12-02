@@ -411,6 +411,7 @@ void SerialLink::handleState(const SerialProtocol::Frame& frame, Clock::time_poi
         // base not found, keep the previous positions and increment counter
         now = prev;
         unknownBases++;
+        sample.positionsKnown = false;
     }
 
     // add each position and its step since the previous Sample, groups to ime, rotations to wheel

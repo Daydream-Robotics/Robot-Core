@@ -170,6 +170,7 @@ public:
         std::vector<double> wheelRad; ///< per tracking wheel: position since the config was applied, radians
         std::vector<double> imeStepRad; ///< per group: change since the previous Sample, radians
         std::vector<double> wheelStepRad; ///< per tracking wheel: change since the previous Sample, radians
+        bool positionsKnown = true; ///< false when the delta base wasn't found, the steps are then 0
         std::vector<float> omegaRadS; ///< per group: output shaft speed, rad/s
         std::vector<uint8_t> groupFlags; ///< per group: packets::fault bits
         std::vector<uint8_t> wheelFlags; ///< per tracking wheel: packets::fault bits

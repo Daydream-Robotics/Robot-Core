@@ -6,6 +6,11 @@
 #include "protocol/packets.hpp"
 
 std::optional<OdomInputs> OdomInputAdapter::convert(const SerialLink::Sample& sample, const BNO085& imu) {
+    // skip a sample with unknown positions, keep the previous time
+    if (!sample.positionsKnown) {
+        return std::nullopt;
+    }
+
     // first sample, nothing to difference against yet
     if (!m_lastTUs) {
         m_lastTUs = sample.tNanoUs;
@@ -24,7 +29,7 @@ std::optional<OdomInputs> OdomInputAdapter::convert(const SerialLink::Sample& sa
         return std::nullopt;
     }
 
-    // link stalled, start over from this sample
+    // gap past the IMU history, start over from this sample
     if (dt > ODOM_INPUT_STALL_DT) {
         m_lastTUs = t1Us;
         return std::nullopt;
