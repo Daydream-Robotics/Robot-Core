@@ -27,7 +27,6 @@
 #include "odometry.hpp"
 #include "protocol/serial.hpp"
 
-#include "pros/adi.hpp"
 #include "pros/imu.hpp"
 #include "pros/misc.hpp"
 #include "pros/motor_group.hpp"
@@ -64,16 +63,6 @@ std::vector<std::int8_t> toPortList(const std::array<std::int8_t, N>& ports) {
     return {ports.begin(), ports.end()};
 }
 
-/**
- * @brief protocol ADI slot for a brain three-wire port ('A' = slot 0 ... 'H' = slot 7)
- *
- * @param port brain three-wire port letter
- * @return std::size_t slot index in the NanoLink outputs array
- */
-constexpr std::size_t adiSlot(char port) {
-    return static_cast<std::size_t>(port - 'A');
-}
-
 } // namespace
 
 /** @brief Every component the Brain runtime owns.
@@ -89,10 +78,6 @@ public:
           imu(static_cast<std::uint8_t>(constants::IMU_PORT)),
           parallelRotation(constants::PARALLEL_TRACKING_WHEEL_PORT),
           perpendicularRotation(constants::PERPENDICULAR_TRACKING_WHEEL_PORT),
-          ballBlocker(constants::BALL_BLOCKER_PORT),
-          scoringLifter(constants::SCORING_LIFTER_PORT),
-          matchloader(constants::MATCHLOADER_PORT),
-          descorer(constants::DESCORER_PORT),
           motorGroups{&leftDrive, &rightDrive},
           parallelEncoder(constants::PARALLEL_TRACKING_WHEEL_PORT),
           perpendicularEncoder(constants::PERPENDICULAR_TRACKING_WHEEL_PORT),
@@ -106,7 +91,7 @@ public:
           motorOutput(motorGroups.data(), motorGroups.size()),
           acquisitionTask(sensors, driverInput, states, backupOdometry),
           controlTask(coordinator, motorOutput, states),
-          nanoLink(controller, {&leftDrive, &rightDrive}, {&parallelRotation, &perpendicularRotation}, adiOutputs()),
+          nanoLink(controller, {&leftDrive, &rightDrive}, {&parallelRotation, &perpendicularRotation}, {}),
           // no boot config: the link starts unconfigured and the Nano sends CONFIG
           serialLink(nanoLink, {}, NANO_PORT, NANO_BAUD, NANO_TRANSPORT),
           communicationTask(serialLink) {}
@@ -119,10 +104,6 @@ public:
     /// Rotation sensors for NanoLink. The Encoders below open their own handle to the same ports.
     pros::Rotation parallelRotation;
     pros::Rotation perpendicularRotation;
-    pros::adi::DigitalOut ballBlocker;
-    pros::adi::DigitalOut scoringLifter;
-    pros::adi::DigitalOut matchloader;
-    pros::adi::DigitalOut descorer;
     /// Motor groups in slot order: 0 = left drive, 1 = right drive.
     std::array<pros::MotorGroup*, DRIVE_GROUP_COUNT> motorGroups;
 
@@ -152,16 +133,6 @@ public:
     /// Whether the Nano link opened; driver control works without it.
     bool linkStarted = false;
 
-private:
-    /// Pneumatics by protocol ADI slot; unused slots stay null.
-    std::array<pros::adi::DigitalOut*, packets::MAX_ADI> adiOutputs() {
-        std::array<pros::adi::DigitalOut*, packets::MAX_ADI> outputs{};
-        outputs[adiSlot(constants::BALL_BLOCKER_PORT)] = &ballBlocker;
-        outputs[adiSlot(constants::SCORING_LIFTER_PORT)] = &scoringLifter;
-        outputs[adiSlot(constants::MATCHLOADER_PORT)] = &matchloader;
-        outputs[adiSlot(constants::DESCORER_PORT)] = &descorer;
-        return outputs;
-    }
 };
 
 // nothing is created until initialize(): robot is a global, and PROS devices and

@@ -91,9 +91,6 @@ namespace packets {
         fixed.nRotations = ROTATIONS;
         // no expander, so only the brain's ports A–H can be used
         fixed.adiExpanderPort = 0;
-        // pneumatics on brain ports A–D, all starting off
-        fixed.adiOutEnable = adiBit(BALL_BLOCKER_PORT) | adiBit(SCORING_LIFTER) |
-                             adiBit(MATCHLOADER_PORT) | adiBit(DESCORE_PORT);
         writer.put(fixed);
 
         // groups, in slot order

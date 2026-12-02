@@ -19,7 +19,7 @@ The current build passes `__v5_brain__` for the Brain and `__jetson_nano__` for 
 
 ## Configuration and ownership
 
-`packets::buildLinkConfig()` builds the same configuration payload on each side and derives its nonzero ID from the payload. It describes left and right drive groups, parallel and perpendicular tracking sensors, and the Brain ADI outputs in `linkConstants.hpp`. The Brain attempts to apply its built-in configuration to the devices supplied by the owner; the Nano sends its config when it sees a different ID. A matching ID is not proof of a working physical link.
+`packets::buildLinkConfig()` builds the same configuration payload on each side and derives its nonzero ID from the payload. It describes left and right drive groups and parallel and perpendicular tracking sensors; no ADI outputs are enabled by default. The Brain accepts configuration for devices supplied by the owner; the Nano sends its config when it sees a different ID. A matching ID is not proof of a working physical link.
 
 The Brain runtime uses `setOperatingMode()` to synchronize output ownership with frame processing. In manual mode the link rejects changed configurations and motor-tare requests with `MANUAL_CONTROL`, while controller rumble remains available. Rejected configurations are not queued; the sender may retry after manual mode. State frames are suppressed during enabled manual control, so error reporting may be delayed; queued logs can still be sent. The watchdog brakes groups after missing commands when Nano control is enabled in autonomous; verify this behavior with the actual robot before relying on it.
 
