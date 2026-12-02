@@ -20,22 +20,22 @@ template<class Drive>
 void VelocityProfile<Drive>::build(const ALS_Path& path, bool reverse, HeadingMode mode, double holdTheta, double vStart) {
     const std::vector<Sample>& samples = path.getSamples();
 
-    // if there are no samples, clear the points and caps and return so valid() reports false
+    // if there are no samples, clear the points and speed limits and return so valid() reports false
     if (samples.empty()) {
         m_pts.clear();
-        m_cap.clear();
+        m_vMax.clear();
         return;
     }
 
     const std::size_t n = samples.size();
     m_pts.assign(n, ProfilePoint{});
-    m_cap.assign(n, 0.0);
+    m_vMax.assign(n, 0.0);
 
     // start every point at its cap
     for (std::size_t i = 0; i < n; ++i) {
         m_pts[i].s = samples[i].s;
-        m_cap[i] = capAt(samples[i], reverse, mode, holdTheta);
-        m_pts[i].v = m_cap[i];
+        m_vMax[i] = capAt(samples[i], reverse, mode, holdTheta);
+        m_pts[i].v = m_vMax[i];
     }
 
     // backward pass: stopped at the end, and slow enough everywhere to brake for what's ahead
@@ -43,6 +43,11 @@ void VelocityProfile<Drive>::build(const ALS_Path& path, bool reverse, HeadingMo
     for (std::size_t i = n - 1; i-- > 0;) {
         const double ds = m_pts[i + 1].s - m_pts[i].s;
         m_pts[i].v = std::min(m_pts[i].v, std::sqrt(m_pts[i + 1].v * m_pts[i + 1].v + 2.0 * m_limits.a_max * ds));
+    }
+
+    // fastest allowed at each point after the braking pass
+    for (std::size_t i = 0; i < n; ++i) {
+        m_vMax[i] = m_pts[i].v;
     }
 
     // forward pass: start at the robot's speed and accelerate no faster than the motors allow
@@ -65,10 +70,34 @@ void VelocityProfile<Drive>::build(const ALS_Path& path, bool reverse, HeadingMo
 
 template<class Drive>
 void VelocityProfile<Drive>::replanFrom(double s, double v) {
-    // TODO: find the sample at s, set its v, re-run the forward pass from there over m_cap and the backward result
-    // TODO: re-stamp times from that sample on, keeping t at s the same
-    (void)s;
-    (void)v;
+    // if nothing is planned, return
+    if (m_pts.empty()) {
+        return;
+    }
+
+    // the point just before s
+    const std::size_t k = utils::findInterval(m_pts, s, [](const ProfilePoint& p) { return p.s; });
+    const std::size_t n = m_pts.size();
+
+    // start at the robot's speed, at most the braking limit there
+    m_pts[k].v = std::min(v, m_vMax[k]);
+
+    // speed-up pass from k: what the robot can reach from the point before, at most the braking limit
+    for (std::size_t i = k + 1; i < n; ++i) {
+        const double ds = m_pts[i].s - m_pts[i - 1].s;
+        const double vPrev = m_pts[i - 1].v;
+        // fastest the robot can be here, accelerating from vPrev over ds
+        const double reachable = std::sqrt(vPrev * vPrev + 2.0 * accelAt(vPrev) * ds);
+        m_pts[i].v = std::min(m_vMax[i], reachable);
+    }
+
+    // re-stamp the times after k with the new speeds, k keeps its time
+    for (std::size_t i = k + 1; i < n; ++i) {
+        const double ds = m_pts[i].s - m_pts[i - 1].s;
+        // average speed, at least 1e-3
+        const double vAvg = std::max(1e-3, (m_pts[i - 1].v + m_pts[i].v) / 2.0);
+        m_pts[i].t = m_pts[i - 1].t + ds / vAvg;
+    }
 }
 
 template<class Drive>

@@ -145,7 +145,7 @@ class VelocityProfile {
         kinematics::Mat<N, 3> m_G; ///< group speeds from body twist
         std::array<double, N> m_wheelMax{}; ///< top speed each group plans for (rad/s)
         std::vector<ProfilePoint> m_pts; ///< one per path sample
-        std::vector<double> m_cap; ///< per-sample cap, kept for replanFrom()
+        std::vector<double> m_vMax; ///< fastest allowed at each point after the braking pass
 };
 
 #endif
