@@ -1,8 +1,7 @@
 /** @file diagnostics.hpp
  *  @brief Small value types and interfaces for runtime errors and logging.
  *
- *  Log and error records are queued here and sent to the Nano as LOG packets
- *  over the serial protocol, one per tick, by the communication path.
+ *  Log and error records are queued for the selected Brain logging destination.
  */
 
 #pragma once
@@ -67,11 +66,10 @@ struct LogEntry {
     char text[packets::MAX_LOG_TEXT + 1]{};
 };
 
-/** @brief Queues diagnostic records for the Nano link.
+/** @brief Queues diagnostic records for the selected destination.
  *
  *  Records are formatted and copied into a bounded ring buffer, so callers may
- *  pass temporary strings. The protocol allows at most one LOG packet per tick,
- *  so the communication path takes one entry per exchange with @ref next.
+ *  pass temporary strings. The logging task takes entries with @ref next.
  *  When the queue is full, new records are dropped rather than blocking.
  */
 class Logger {
@@ -83,12 +81,12 @@ public:
      *  @param record Timestamped message to record.
      */
     void log(const LogRecord& record);
-    /** @brief Wait for pending records to be sent over the link.
+    /** @brief Wait for pending records to leave this queue.
      *  @param timeoutMs Longest time to wait, in milliseconds.
      *  @return True if the queue emptied within @p timeoutMs.
      */
     bool flush(std::uint32_t timeoutMs = 200);
-    /** @brief Take the oldest queued entry for transmission.
+    /** @brief Take the oldest queued entry for delivery.
      *  @param entry Receives the entry when one is queued.
      *  @return True if an entry was removed from the queue.
      */

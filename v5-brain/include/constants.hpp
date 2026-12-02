@@ -16,6 +16,9 @@
 
 namespace brain::constants {
 
+/// Select Nano LOG packets instead of the PROS terminal.
+inline constexpr bool LOG_TO_NANO = false;
+
 /// V5 smart port connected to the heading IMU.
 inline constexpr std::int8_t IMU_PORT = ::IMU_PORT;
 

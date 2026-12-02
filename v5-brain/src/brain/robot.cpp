@@ -15,6 +15,7 @@
 #include "brain/control/controlPolicy.hpp"
 #include "brain/control/driverInputReader.hpp"
 #include "brain/control/motorOutput.hpp"
+#include "brain/diagnostics/diagnostics.hpp"
 #include "brain/localization/backupOdometry.hpp"
 #include "brain/mailboxes.hpp"
 #include "brain/sensors/encoder.hpp"
@@ -28,11 +29,16 @@
 #include "protocol/serial.hpp"
 
 #include "pros/imu.hpp"
+#include "pros/apix.h"
+#include "pros/error.h"
 #include "pros/misc.hpp"
 #include "pros/motor_group.hpp"
 #include "pros/rotation.hpp"
 
 #include <array>
+#include <atomic>
+#include <cstdio>
+#include <unistd.h>
 #include <cstdint>
 #include <vector>
 
@@ -67,6 +73,55 @@ std::vector<pros::MotorGroup*> bindMotorGroups(const std::vector<std::unique_ptr
     return result;
 }
 
+class LogDispatcher {
+public:
+    LogDispatcher(Logger& logger, SerialLink& link) : m_logger(logger), m_link(link) {}
+    ~LogDispatcher() { stop(); }
+
+    void start(bool linkStarted) {
+        if (m_running.exchange(true)) return;
+        m_linkStarted = linkStarted;
+        m_terminalReady = constants::LOG_TO_NANO ||
+            pros::c::fdctl(STDOUT_FILENO, SERCTL_NOBLKWRITE, nullptr) != PROS_ERR;
+        m_exited = false;
+        m_task = std::make_unique<pros::Task>([this] { run(); }, TASK_PRIORITY_DEFAULT,
+                                             TASK_STACK_DEPTH_DEFAULT, "brain logger");
+    }
+
+    void stop() {
+        if (!m_task) return;
+        m_running = false;
+        while (!m_exited) pros::delay(1);
+        m_task.reset();
+    }
+
+private:
+    void run() {
+        while (m_running) {
+            LogEntry entry{};
+            if (m_terminalReady && (!constants::LOG_TO_NANO || m_linkStarted) && m_logger.next(entry)) {
+                if (constants::LOG_TO_NANO) {
+                    m_link.log(entry.level, "%s", entry.text);
+                } else {
+                    char line[packets::MAX_LOG_TEXT + 2];
+                    const int length = std::snprintf(line, sizeof(line), "%s\n", entry.text);
+                    if (length > 0) ::write(STDOUT_FILENO, line, static_cast<std::size_t>(length));
+                }
+            }
+            pros::delay(10);
+        }
+        m_exited = true;
+    }
+
+    Logger& m_logger;
+    SerialLink& m_link;
+    bool m_linkStarted = false;
+    bool m_terminalReady = false;
+    std::atomic<bool> m_running{false};
+    std::atomic<bool> m_exited{true};
+    std::unique_ptr<pros::Task> m_task;
+};
+
 } // namespace
 
 /** @brief Every component the Brain runtime owns.
@@ -97,7 +152,9 @@ public:
           nanoLink(controller, motorGroups, {&parallelRotation, &perpendicularRotation}, {}),
           // no boot config: the link starts unconfigured and the Nano sends CONFIG
           serialLink(nanoLink, {}, NANO_PORT, NANO_BAUD, NANO_TRANSPORT),
-          communicationTask(serialLink) {}
+          communicationTask(serialLink),
+          errors(logger),
+          logDispatcher(logger, serialLink) {}
 
     // --- devices (owned here; everything below holds references to them) ---
     pros::Controller controller{pros::E_CONTROLLER_MASTER};
@@ -132,6 +189,9 @@ public:
     NanoLink nanoLink;
     SerialLink serialLink;
     CommunicationTask communicationTask;
+    Logger logger;
+    ErrorReporter errors;
+    LogDispatcher logDispatcher;
     /// Whether the Nano link opened; driver control works without it.
     bool linkStarted = false;
 
@@ -165,11 +225,14 @@ void Robot::initialize() {
     c.controlTask.setMode(RobotMode::Disabled);
     c.controlTask.start();
 
-    // driver control still works if the Nano link can't open
-    c.linkStarted = c.communicationTask.start();
-    if (c.linkStarted) {
-        c.serialLink.log(0, "brain runtime started");
+    if (constants::LOG_TO_NANO) {
+        c.linkStarted = c.communicationTask.start();
+        if (!c.linkStarted) {
+            c.errors.report({ErrorCode::LinkUnavailable, "could not start serial link"});
+        }
     }
+    c.logDispatcher.start(c.linkStarted);
+    c.logger.log({pros::millis(), "brain runtime started", LogLevel::Info});
 }
 
 void Robot::setMode(RobotMode mode) {
@@ -216,11 +279,13 @@ void Robot::shutdown() {
     }
     Components& c = *components_;
 
-    // stop the Nano first so it can't drive while the rest shuts down (SerialLink brakes on stop)
-    c.communicationTask.stop();
+    c.serialLink.setOperatingMode(RobotMode::Disabled);
     c.controlTask.stop();
     c.acquisitionTask.stop();
     c.motorOutput.stop();
+    c.logger.flush(100);
+    c.logDispatcher.stop();
+    if (c.linkStarted) c.communicationTask.stop();
 }
 
 } // namespace brain
