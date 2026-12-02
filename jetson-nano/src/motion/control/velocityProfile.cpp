@@ -155,10 +155,27 @@ double VelocityProfile<Drive>::capAt(const Sample& smp, bool reverse, HeadingMod
 
 template<class Drive>
 double VelocityProfile<Drive>::accelAt(double v) const {
-    // TODO: per group, wheel accel left at 12 V is b*12 - a*omega(v), divided by that group's per_v
-    // TODO: min over groups, then min with a_max
-    (void)v;
-    return m_limits.a_max;
+    // robot accel (in/s^2), at most a_max
+    double accel = m_limits.a_max;
+
+    for (std::size_t i = 0; i < N; ++i) {
+        // group speed per 1 in/s of driving forward
+        const double perV = std::abs(m_G[i][0]);
+        // if this group doesn't turn when driving forward, skip it
+        if (perV < 1e-9) {
+            continue;
+        }
+
+        // group speed at robot speed v (rad/s)
+        const double omega = v * perV;
+        // wheel accel left at 12 V (rad/s^2)
+        const double wheelAccel = m_limits.b[i] * 12.0 - m_limits.a[i] * omega;
+
+        // robot accel from this group, at least 0
+        accel = std::min(accel, std::max(0.0, wheelAccel) / perV);
+    }
+
+    return accel;
 }
 
 //explicit instantiation for every drive (must match MPCController)
