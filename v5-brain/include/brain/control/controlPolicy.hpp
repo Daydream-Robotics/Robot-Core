@@ -17,6 +17,12 @@ public:
      *  @return Motor-group command for manual operation.
      */
     static MotorCommand command(const DriverInput& input);
+    /** @brief Produce a manual command for an explicit drivetrain and layout.
+     *  @param input Controller snapshot to interpret.
+     *  @param type Physical drivetrain type.
+     *  @param layout Controller layout for the drivetrain.
+     *  @return Motor command, or a stop command for an incompatible layout.
+     */
     static MotorCommand command(const DriverInput& input, drivetrain::Type type, drivetrain::Layout layout);
 };
 

@@ -4,9 +4,9 @@
 
 #pragma once
 
-#include "brain/types.hpp"
-
 #include "pros/misc.hpp"
+
+#include "brain/types.hpp"
 
 namespace brain {
 
@@ -26,7 +26,7 @@ public:
 
 private:
     /// Non-owning reference to the controller queried by @ref read.
-    pros::Controller& controller_;
+    pros::Controller& m_controller;
 };
 
 } // namespace brain

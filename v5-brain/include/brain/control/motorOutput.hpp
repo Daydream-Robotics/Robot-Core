@@ -4,11 +4,11 @@
 
 #pragma once
 
-#include "brain/types.hpp"
+#include <cstddef>
 
 #include "pros/motor_group.hpp"
 
-#include <cstddef>
+#include "brain/types.hpp"
 
 namespace brain {
 

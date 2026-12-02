@@ -25,19 +25,19 @@ void Encoder::update() {
         return;
     }
 
-    const auto RAW_POSITION = m_device.get_position();
-    if (RAW_POSITION == PROS_ERR) {
+    const auto rawPosition = m_device.get_position();
+    if (rawPosition == PROS_ERR) {
         //TODO add true error handling (eg. SD Card Printing)
         m_delta = 0.0;
         m_hasBaseline = false;
         return;
     }
 
-    const double CURRENT_POSITION = static_cast<double>(RAW_POSITION);
-    m_delta = m_hasBaseline ? CURRENT_POSITION - m_position : 0.0;
+    const double currentPosition = static_cast<double>(rawPosition);
+    m_delta = m_hasBaseline ? currentPosition - m_position : 0.0;
     m_deltaValid = m_hasBaseline;
     m_hasBaseline = true;
-    m_position = CURRENT_POSITION;
+    m_position = currentPosition;
 }
 
 double Encoder::getPosition() const {

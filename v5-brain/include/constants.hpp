@@ -7,12 +7,12 @@
 
 #pragma once
 
-#include "brain/types.hpp"
-#include "robotConfig.hpp"
-#include "config/linkConstants.hpp"
-
 #include <array>
 #include <cstdint>
+
+#include "brain/types.hpp"
+#include "config/linkConstants.hpp"
+#include "robotConfig.hpp"
 
 namespace brain::constants {
 

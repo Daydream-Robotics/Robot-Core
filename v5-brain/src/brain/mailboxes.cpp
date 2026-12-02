@@ -9,15 +9,15 @@
 namespace brain {
 
 void BrainStateMailbox::publish(const BrainState& state) {
-    std::lock_guard<pros::Mutex> lock(mutex_);
-    state_ = state;
-    hasValue_ = true;
+    std::lock_guard<pros::Mutex> lock(m_mutex);
+    m_state = state;
+    m_hasValue = true;
 }
 
 bool BrainStateMailbox::read(BrainState& state) const {
-    std::lock_guard<pros::Mutex> lock(mutex_);
-    if (!hasValue_) return false;
-    state = state_;
+    std::lock_guard<pros::Mutex> lock(m_mutex);
+    if (!m_hasValue) return false;
+    state = m_state;
     return true;
 }
 

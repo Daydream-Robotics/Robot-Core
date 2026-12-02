@@ -10,12 +10,12 @@
 namespace brain {
 
 DriverInputReader::DriverInputReader(pros::Controller& controller)
-    : controller_(controller) {}
+    : m_controller(controller) {}
 
 DriverInput DriverInputReader::read() const {
     DriverInput input{};   // Starts as: axes all 0, buttons 0, connected false
 
-    input.connected = controller_.is_connected() == 1;
+    input.connected = m_controller.is_connected() == 1;
 
     // If not connected, return input early (sticks stay centered)
     if (!input.connected) {
@@ -24,7 +24,7 @@ DriverInput DriverInputReader::read() const {
 
     // Loop i = 0..3 over the axes (LX, LY, RX, RY)
     //       - get the PROS axis for i
-    //       - read it with controller_.get_analog(...)
+    //       - read it with m_controller.get_analog(...)
     //       - store it in input.axes[i] (PROS_ERR -> 0)
     for(int i = 0; i < 4; ++i) {
         pros::controller_analog_e_t axis;
@@ -34,7 +34,7 @@ DriverInput DriverInputReader::read() const {
             case 2: axis = pros::E_CONTROLLER_ANALOG_RIGHT_X; break;
             case 3: axis = pros::E_CONTROLLER_ANALOG_RIGHT_Y; break;
         }
-        int value = controller_.get_analog(axis);
+        int value = m_controller.get_analog(axis);
         if (value == PROS_ERR) {
             value = 0; // default to 0 on error
         }
@@ -43,7 +43,7 @@ DriverInput DriverInputReader::read() const {
 
     // Loop i = 0..11 over the buttons (L1 L2 R1 R2 Up Down Left Right X B Y A)
     //       - get the PROS button for i
-    //       - if controller_.get_digital(...) == 1, set bit i in input.buttons
+    //       - if m_controller.get_digital(...) == 1, set bit i in input.buttons
     for(int i = 0; i < 12; ++i) {
         pros::controller_digital_e_t button;
         switch (i) {
@@ -60,7 +60,7 @@ DriverInput DriverInputReader::read() const {
             case 10: button = pros::E_CONTROLLER_DIGITAL_Y; break;
             case 11: button = pros::E_CONTROLLER_DIGITAL_A; break;
         }
-        if (controller_.get_digital(button) == 1) {
+        if (m_controller.get_digital(button) == 1) {
             input.buttons |= (1 << i);
         }
     }

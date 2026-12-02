@@ -51,14 +51,14 @@ void Logger::log(const LogRecord& record) {
     // snprintf returns the full length even when it had to cut the text
     entry.length = static_cast<std::uint8_t>(std::min<int>(length, packets::MAX_LOG_TEXT));
 
-    std::lock_guard<pros::Mutex> lock(mutex_);
+    std::lock_guard<pros::Mutex> lock(m_mutex);
     // queue full, so drop the record rather than block the robot
-    if (count_ == QUEUE_SIZE) {
+    if (m_count == QUEUE_SIZE) {
         return;
     }
     // add to the back of the ring; % wraps past the last slot back to 0
-    queue_[(head_ + count_) % QUEUE_SIZE] = entry;
-    count_++;
+    m_queue[(m_head + m_count) % QUEUE_SIZE] = entry;
+    m_count++;
 }
 
 bool Logger::flush(std::uint32_t timeoutMs) {
@@ -66,8 +66,8 @@ bool Logger::flush(std::uint32_t timeoutMs) {
     while (true) {
         {
             // only hold the lock long enough to check the count
-            std::lock_guard<pros::Mutex> lock(mutex_);
-            if (count_ == 0) {
+            std::lock_guard<pros::Mutex> lock(m_mutex);
+            if (m_count == 0) {
                 return true;
             }
         }
@@ -80,27 +80,27 @@ bool Logger::flush(std::uint32_t timeoutMs) {
 }
 
 bool Logger::next(LogEntry& entry) {
-    std::lock_guard<pros::Mutex> lock(mutex_);
+    std::lock_guard<pros::Mutex> lock(m_mutex);
     // nothing waiting
-    if (count_ == 0) {
+    if (m_count == 0) {
         return false;
     }
     // take from the front of the ring and move the front forward
-    entry = queue_[head_];
-    head_ = (head_ + 1) % QUEUE_SIZE;
-    count_--;
+    entry = m_queue[m_head];
+    m_head = (m_head + 1) % QUEUE_SIZE;
+    m_count--;
     return true;
 }
 
 ErrorReporter::ErrorReporter(Logger& logger)
-    : logger_(logger) {}
+    : m_logger(logger) {}
 
 void ErrorReporter::report(const ErrorEvent& event) {
     // "<code>: <message>", e.g. "sensor unavailable: left tracking wheel"
     char text[packets::MAX_LOG_TEXT + 1];
     std::snprintf(text, sizeof(text), "%s: %s", codeName(event.code),
                   event.message != nullptr ? event.message : "");
-    logger_.log(LogRecord{pros::millis(), text, LogLevel::Error});
+    m_logger.log(LogRecord{pros::millis(), text, LogLevel::Error});
 }
 
 } // namespace brain

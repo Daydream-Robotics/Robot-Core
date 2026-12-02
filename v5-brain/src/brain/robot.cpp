@@ -9,7 +9,19 @@
 
 #include "brain/robot.hpp"
 
-#include "constants.hpp"
+#include <array>
+#include <atomic>
+#include <cstdio>
+#include <cstdint>
+#include <unistd.h>
+#include <vector>
+
+#include "pros/apix.h"
+#include "pros/error.h"
+#include "pros/imu.hpp"
+#include "pros/misc.hpp"
+#include "pros/motor_group.hpp"
+#include "pros/rotation.hpp"
 
 #include "brain/communication/nanoLink.hpp"
 #include "brain/control/controlPolicy.hpp"
@@ -24,23 +36,9 @@
 #include "brain/tasks/acquisitionTask.hpp"
 #include "brain/tasks/communicationTask.hpp"
 #include "brain/tasks/controlTask.hpp"
-
+#include "constants.hpp"
 #include "odometry.hpp"
 #include "protocol/serial.hpp"
-
-#include "pros/imu.hpp"
-#include "pros/apix.h"
-#include "pros/error.h"
-#include "pros/misc.hpp"
-#include "pros/motor_group.hpp"
-#include "pros/rotation.hpp"
-
-#include <array>
-#include <atomic>
-#include <cstdio>
-#include <unistd.h>
-#include <cstdint>
-#include <vector>
 
 namespace brain {
 
@@ -73,11 +71,15 @@ std::vector<pros::MotorGroup*> bindMotorGroups(const std::vector<std::unique_ptr
     return result;
 }
 
+/** @brief Delivers queued diagnostic records to the selected output. */
 class LogDispatcher {
 public:
+    /** @brief Bind the dispatcher to a logger and serial link. */
     LogDispatcher(Logger& logger, SerialLink& link) : m_logger(logger), m_link(link) {}
+    /** @brief Stop the dispatcher before its dependencies are destroyed. */
     ~LogDispatcher() { stop(); }
 
+    /** @brief Start the dispatcher with the serial link's startup status. */
     void start(bool linkStarted) {
         if (m_running.exchange(true)) return;
         m_linkStarted = linkStarted;
@@ -88,6 +90,7 @@ public:
                                              TASK_STACK_DEPTH_DEFAULT, "brain logger");
     }
 
+    /** @brief Stop the dispatcher and wait for its task to exit. */
     void stop() {
         if (!m_task) return;
         m_running = false;
@@ -96,6 +99,7 @@ public:
     }
 
 private:
+    /** @brief Drain queued records until the dispatcher is stopped. */
     void run() {
         while (m_running) {
             LogEntry entry{};
@@ -207,11 +211,11 @@ Robot::~Robot() {
 
 void Robot::initialize() {
     // already initialized
-    if (components_) {
+    if (m_components) {
         return;
     }
-    components_ = std::make_unique<Components>();
-    Components& c = *components_;
+    m_components = std::make_unique<Components>();
+    Components& c = *m_components;
 
     // calibrate the IMU before anything reads heading (blocks about 2 seconds)
     c.imu.reset(true);
@@ -237,10 +241,10 @@ void Robot::initialize() {
 
 void Robot::setMode(RobotMode mode) {
     // nothing to switch before initialize()
-    if (!components_) {
+    if (!m_components) {
         return;
     }
-    Components& c = *components_;
+    Components& c = *m_components;
 
     switch (mode) {
         case RobotMode::Autonomous:
@@ -274,10 +278,10 @@ void Robot::runCompetitionMode(RobotMode mode) {
 }
 
 void Robot::shutdown() {
-    if (!components_) {
+    if (!m_components) {
         return;
     }
-    Components& c = *components_;
+    Components& c = *m_components;
 
     c.serialLink.setOperatingMode(RobotMode::Disabled);
     c.controlTask.stop();

@@ -5,14 +5,14 @@
 
 #pragma once
 
-#include "brain/control/controlPolicy.hpp"
-#include "brain/control/motorOutput.hpp"
-#include "brain/mailboxes.hpp"
+#include <atomic>
+#include <memory>
 
 #include "pros/rtos.hpp"
 
-#include <atomic>
-#include <memory>
+#include "brain/control/controlPolicy.hpp"
+#include "brain/control/motorOutput.hpp"
+#include "brain/mailboxes.hpp"
 
 namespace brain {
 
@@ -42,7 +42,9 @@ public:
      */
     ~ControlTask();
 
+    /** @brief Copy construction is disabled for an active task. */
     ControlTask(const ControlTask&) = delete;
+    /** @brief Copy assignment is disabled for an active task. */
     ControlTask& operator=(const ControlTask&) = delete;
 
     /**
@@ -74,17 +76,17 @@ private:
     void run();
 
     /// Non-owning command-selection policy.
-    ControlModeCoordinator& coordinator_;
+    ControlModeCoordinator& m_coordinator;
     /// Non-owning motor output adapter.
-    MotorOutput& output_;
+    MotorOutput& m_output;
     /// Source of current controller and sensor state.
-    BrainStateMailbox& states_;
+    BrainStateMailbox& m_states;
     /// Active operating mode shared safely with the task loop.
-    std::atomic<RobotMode> mode_{RobotMode::Disabled};
+    std::atomic<RobotMode> m_mode{RobotMode::Disabled};
     /// Lifecycle flag indicating whether the periodic loop should continue running.
-    std::atomic<bool> running_{false};
+    std::atomic<bool> m_running{false};
     /// PROS task handle; empty when the control loop is stopped.
-    std::unique_ptr<pros::Task> task_;
+    std::unique_ptr<pros::Task> m_task;
 };
 
 } // namespace brain

@@ -6,13 +6,13 @@
 
 #pragma once
 
-#include "protocol/packets.hpp"
-
-#include "pros/rtos.hpp"
-
 #include <array>
 #include <cstddef>
 #include <cstdint>
+
+#include "pros/rtos.hpp"
+
+#include "protocol/packets.hpp"
 
 namespace brain {
 
@@ -94,13 +94,13 @@ public:
 
 private:
     /// Protects the queue during cross-task access.
-    pros::Mutex mutex_;
+    pros::Mutex m_mutex;
     /// Ring buffer of formatted entries.
-    std::array<LogEntry, QUEUE_SIZE> queue_{};
-    /// Index of the oldest entry in @ref queue_.
-    std::size_t head_ = 0;
+    std::array<LogEntry, QUEUE_SIZE> m_queue{};
+    /// Index of the oldest entry in @ref m_queue.
+    std::size_t m_head = 0;
     /// Number of queued entries.
-    std::size_t count_ = 0;
+    std::size_t m_count = 0;
 };
 
 /** @brief Reports structured runtime errors through a Logger. */
@@ -119,7 +119,7 @@ public:
 
 private:
     /// Non-owning logger that queues error records for the link.
-    Logger& logger_;
+    Logger& m_logger;
 };
 
 } // namespace brain

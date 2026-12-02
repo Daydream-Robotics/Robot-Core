@@ -8,15 +8,15 @@
 
 #pragma once
 
-#include "brain/types.hpp"
-
-#include "pros/imu.hpp"
-#include "pros/motor_group.hpp"
-
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+
+#include "pros/imu.hpp"
+#include "pros/motor_group.hpp"
+
+#include "brain/types.hpp"
 
 namespace brain {
 
@@ -55,8 +55,9 @@ public:
      */
     ~SensorService() = default;
 
-    // Prevent copying a service that tracks per-tick stateful delta baselines.
+    /** @brief Copy construction is disabled for a stateful sensor service. */
     SensorService(const SensorService&) = delete;
+    /** @brief Copy assignment is disabled for a stateful sensor service. */
     SensorService& operator=(const SensorService&) = delete;
 
     /**

@@ -30,20 +30,20 @@ constexpr const char* CONTROL_TASK_NAME = "BrainControl";
 ControlTask::ControlTask(ControlModeCoordinator& coordinator,
                          MotorOutput& output,
                          BrainStateMailbox& states)
-    : coordinator_(coordinator),
-      output_(output),
-      states_(states) {}
+    : m_coordinator(coordinator),
+      m_output(output),
+      m_states(states) {}
 
 ControlTask::~ControlTask() {
     stop();
 }
 
 void ControlTask::start() {
-    if (running_.exchange(true)) {
+    if (m_running.exchange(true)) {
         return;
     }
 
-    task_ = std::make_unique<pros::Task>(
+    m_task = std::make_unique<pros::Task>(
         [this]() { run(); },
         TASK_PRIORITY_DEFAULT,
         TASK_STACK_DEPTH_DEFAULT,
@@ -51,47 +51,47 @@ void ControlTask::start() {
 }
 
 void ControlTask::stop() {
-    running_.store(false);
+    m_running.store(false);
 
-    if (task_) {
+    if (m_task) {
         std::uint32_t elapsedMs = 0;
-        while (task_->get_state() != pros::E_TASK_STATE_DELETED &&
-               task_->get_state() != pros::E_TASK_STATE_INVALID &&
+        while (m_task->get_state() != pros::E_TASK_STATE_DELETED &&
+               m_task->get_state() != pros::E_TASK_STATE_INVALID &&
                elapsedMs < STOP_TIMEOUT_MS) {
             pros::delay(STOP_POLL_MS);
             elapsedMs += STOP_POLL_MS;
         }
-        task_.reset();
+        m_task.reset();
     }
 
-    output_.stop();
+    m_output.stop();
 }
 
 void ControlTask::setMode(RobotMode mode) {
-    mode_.store(mode);
+    m_mode.store(mode);
 }
 
 void ControlTask::run() {
     std::uint32_t now = pros::millis();
 
-    while (running_.load()) {
+    while (m_running.load()) {
         BrainState state{};
-        const bool hasState = states_.read(state);
+        const bool hasState = m_states.read(state);
 
         const bool freshInput = hasState &&
             static_cast<std::uint32_t>(pros::millis() - state.driver.sampledAtMs) < DRIVER_INPUT_TIMEOUT_MS;
         const DriverInput driverInput = freshInput ? state.driver : DriverInput{};
 
-        const RobotMode currentMode = mode_.load();
+        const RobotMode currentMode = m_mode.load();
         const MotorCommand selectedCommand =
-            coordinator_.select(currentMode, driverInput);
+            m_coordinator.select(currentMode, driverInput);
 
-        output_.apply(selectedCommand);
+        m_output.apply(selectedCommand);
 
         pros::Task::delay_until(&now, CONTROL_PERIOD_MS);
     }
 
-    output_.stop();
+    m_output.stop();
 }
 
 } // namespace brain

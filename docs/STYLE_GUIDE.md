@@ -14,8 +14,10 @@ Consistent naming is critical for codebase navigation. Follow these rules for al
 | **Functions**          | `camelCase`        | `getPose()`, `updateState()`    | All global and class member functions.  |
 | **Files**              | `camelCase`        | `pathFollower.cpp`, `utils.hpp` | Header and source files.                |
 | **Classes / Structs**  | `PascalCase`       | `Odometry`, `PIDController`     | Custom data structures and objects.     |
-| **Constants / Macros** | `UPPER_SNAKE_CASE` | `TURN_KP`, `MAX_VOLTAGE`        | `constexpr` and `const` values.         |
+| **Constants / Macros** | `UPPER_SNAKE_CASE` | `TURN_KP`, `MAX_VOLTAGE`        | Named constants and macros; see local variables below. |
 | **Class Members**      | `m_camelCase`      | `m_config`, `m_leftMotor`       | Private and protected class variables.  |
+
+Local variables use `camelCase` even when declared `const`. Named `constexpr` constants and macros use `UPPER_SNAKE_CASE`.
 
 ### Code Example
 

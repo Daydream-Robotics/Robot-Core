@@ -37,8 +37,8 @@ void AcquisitionTask::run() {
         state.sensors = m_sensors.sample();
         state.driver = m_driverInput.read();
         state.driver.sampledAtMs = pros::millis();
-        const auto VOLTAGE = pros::battery::get_voltage();
-        if (VOLTAGE != PROS_ERR) state.batteryVoltage = static_cast<std::uint16_t>(VOLTAGE);
+        const auto voltage = pros::battery::get_voltage();
+        if (voltage != PROS_ERR) state.batteryVoltage = static_cast<std::uint16_t>(voltage);
         m_odometry.update(state.sensors);
         state.backupPose = m_odometry.pose();
         state.backupPoseValid = m_odometry.enabled() && m_odometry.valid();

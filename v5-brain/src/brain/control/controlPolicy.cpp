@@ -4,14 +4,14 @@
 
 #include "brain/control/controlPolicy.hpp"
 
-#include "constants.hpp"
-
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
 #include <utility>
+
+#include "constants.hpp"
 
 namespace brain {
 

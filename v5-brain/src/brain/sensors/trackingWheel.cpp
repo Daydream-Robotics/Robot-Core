@@ -2,7 +2,7 @@
  * @file trackingWheel.cpp
  * @brief Implementation of encoder-to-distance conversion for V5 tracking wheels.
  * @details Converts angular readings from @ref brain::Encoder into linear travel
- *          distances using wheel CIRCUMFERENCE derived from @ref shared::TrackingWheelGeometry.
+ *          distances using wheel circumference derived from @ref shared::TrackingWheelGeometry.
  */
 
 #include "brain/sensors/trackingWheel.hpp"
@@ -72,10 +72,10 @@ double TrackingWheel::ticksToDistance(double ticks, double wheelDiameter) {
         return 0.0;
     }
 
-    // Convert raw ticks to full wheel REVOLUTIONS, then multiply by CIRCUMFERENCE (PI * d).
-    const double REVOLUTIONS = ticks / TICKS_PER_REVOLUTION;
-    const double CIRCUMFERENCE = std::numbers::pi * wheelDiameter;
-    return REVOLUTIONS * CIRCUMFERENCE;
+    // Convert raw ticks to full wheel revolutions, then multiply by circumference (PI * d).
+    const double revolutions = ticks / TICKS_PER_REVOLUTION;
+    const double circumference = std::numbers::pi * wheelDiameter;
+    return revolutions * circumference;
 }
 
 } // namespace brain

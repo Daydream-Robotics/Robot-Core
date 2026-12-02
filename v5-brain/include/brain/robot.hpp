@@ -4,9 +4,9 @@
 
 #pragma once
 
-#include "brain/types.hpp"
-
 #include <memory>
+
+#include "brain/types.hpp"
 
 namespace brain {
 
@@ -40,7 +40,7 @@ private:
     /// Private implementation type that owns the runtime's concrete components.
     class Components;
     /// Owned implementation, hidden to keep the public interface independent of wiring.
-    std::unique_ptr<Components> components_;
+    std::unique_ptr<Components> m_components;
 };
 
 } // namespace brain

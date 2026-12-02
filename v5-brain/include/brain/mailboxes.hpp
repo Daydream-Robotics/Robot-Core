@@ -4,9 +4,9 @@
 
 #pragma once
 
-#include "brain/types.hpp"
-
 #include "pros/rtos.hpp"
+
+#include "brain/types.hpp"
 
 namespace brain {
 
@@ -25,11 +25,11 @@ public:
 
 private:
     /// Protects the state and availability flag during cross-task access.
-    mutable pros::Mutex mutex_;
+    mutable pros::Mutex m_mutex;
     /// Latest value supplied to @ref publish.
-    BrainState state_{};
+    BrainState m_state{};
     /// True after the first successful publication.
-    bool hasValue_ = false;
+    bool m_hasValue = false;
 };
 
 } // namespace brain
