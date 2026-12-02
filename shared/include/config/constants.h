@@ -8,6 +8,7 @@
 #define CONSTANTS_H
 
 #include "config/linkConstants.hpp"
+#include <cstddef>
 
 /* - - - - - - - - - - - - - - [PORTS] - - - - - - - - - - - - - - */
 
@@ -18,6 +19,12 @@ constexpr int LEVER_ONE_PORT = -22;
 constexpr int LEVER_TWO_PORT = 22;
 
 constexpr int IMU_PORT = 1; 
+
+// MCL distance sensors (from dev/odomUpdates).
+constexpr int FRONT_DISTANCE_PORT = 3;
+constexpr int LEFT_DISTANCE_PORT = 2;
+constexpr int BACK_DISTANCE_PORT = 8;
+constexpr int RIGHT_DISTANCE_PORT = 9;
 
 
 /* - - - - - - - - - - - - - - [ODOMETRY] - - - - - - - - - - - - - - */
@@ -33,8 +40,8 @@ constexpr double PERPENDICULAR_TRACKING_WHEEL_OFFSET = 0.0; // positive is behin
 /* - - - - - - - - - - - - - - [ROBOT DIMS] - - - - - - - - - - - - - - */
 
 constexpr double DRIVE_WHEEL_DIAMETER_INCHES = 3.25;
-constexpr double DRIVE_GEAR_RATIO = 450.0/600.0; //450 rpm wheel / 600 rpm cartridge
-constexpr double TRACK_WIDTH = 10.5; // drive wheel track width (in), also sent to the Nano's MPC
+constexpr double DRIVE_GEAR_RATIO = 450.0/600.0; // 450 rpm wheel / 600 rpm cartridge
+constexpr double TRACK_WIDTH = 10.5; // drive wheel track width (in), also used by the Nano's MPC
 
 /* - - - - - - - - - - - - - - [DRIVE] - - - - - - - - - - - - - - */
 
@@ -84,6 +91,81 @@ constexpr unsigned NANO_IMU_ACCURACY_TRUSTED = 2; // report accuracy needed for 
 constexpr double NANO_IMU_YAW_SIGN = 1.0; // 1 with the chip's Z up, -1 if the board is mounted upside down
 constexpr bool NANO_IMU_SAVE_CALIBRATION = true; // save the chip's calibration to its own flash once it's trusted
 
+/* - - - - - - - - - - - - - - [PATH FOLLOWING] - - - - - - - - - - - - - - */
+constexpr double PATH_SEARCH_AHEAD = 6.0; // in, how far past the last progress the closest-point search looks
+
+/* - - - - - - - - - - - - - - [NANO] - - - - - - - - - - - - - - */
+// brain <-> Nano link and Nano program settings, used by both sides. the link hardware isn't confirmed yet (docs/SERIAL_PROTOCOL_INTEGRATION_STATUS.md)
+
+constexpr bool NANO_LINK_USE_USB = true; // true: brain USB port, false: RS-485
+constexpr const char* NANO_LINK_DEVICE = "/dev/ttyACM1"; // brain USB port, or the RS-485 UART
+constexpr int NANO_LINK_BAUD = 921600; // RS-485 baud, ignored over USB
+constexpr int NANO_DE_GPIO = -1; // sysfs GPIO for the RS-485 DE and /RE pins, -1 = none
+constexpr const char* NANO_PATH_FILE = "path.jerryio.txt"; // JerryIO path file, relative to where the program runs
+constexpr int BRAIN_LINK_PORT = 0; // brain smart port of the RS-485 link, ignored over USB. not confirmed yet
+
+/* - - - - - - - - - - - - - - [MPC] - - - - - - - - - - - - - - */
+// used by the Nano's MPC. wheel size, track width and gear ratio come from [ROBOT DIMS]. tuning notes in docs/MPC_DOCS.md
+
+// horizons (compile-time, the controller's matrix sizes depend on them)
+constexpr std::size_t MPC_PREDICTION_HORIZON = 15; // F, steps
+constexpr std::size_t MPC_CONTROL_HORIZON = 15; // V, steps
+constexpr double MPC_SAMPLE_PERIOD = 0.02; // control step (s)
+constexpr double MPC_COMMAND_DELAY = 0.01; // s from solving to the brain applying the command (it goes out with the next state)
+
+// motor model at the wheel: omega_dot = -a*omega + b*V
+// a doesn't depend on the gear ratio, b scales with it (identifyMotorModel fits b on motor speed * gear ratio)
+// fit on the 450 rpm diff / H drive bot
+constexpr double MPC_MOTOR_A = 9.1; // motor time-constant (1/s)
+constexpr double MPC_MOTOR_B = 41.0; // motor gain constant (rad/s^2 per V)
+
+// reference generation
+constexpr double MPC_A_MAX = 85.0; // max accel/decel of the reference (in/s^2)
+constexpr double MPC_V_REF_MIN = 3.0; // reference speed floor (in/s)
+constexpr double MPC_A_LAT_MAX = 80.0; // max sideways accel in corners (in/s^2), every drive and heading mode: caps corner speed at sqrt(a_lat / curvature)
+
+// cost weights
+constexpr double MPC_P_X = 300.0; // output weight for x
+constexpr double MPC_P_Y = 300.0; // output weight for y
+constexpr double MPC_P_THETA = 60.0; // output weight for theta
+constexpr double MPC_Q_U = 0.1; // input change penalty
+constexpr double MPC_Q_ZERO_MULT = 2.0; // multiplier for the first input change penalty
+constexpr double MPC_Q_FINAL_MULT = 1.0; // multiplier for the last input change penalty
+constexpr double MPC_P_FINAL_MULT = 20.0; // multiplier for the last output weight
+
+// limits
+constexpr double MPC_V_MAX = 12.0; // max drive voltage (V)
+constexpr double MPC_DELTA_U_MAX = 8.0; // max voltage increase per step (V)
+constexpr double MPC_DELTA_U_MIN = -8.0; // max voltage decrease per step (V)
+constexpr double MPC_X_FIELD_MAX = 200.0; // max |x| from field center (in), past the 72in field edge so the bound stays inactive
+constexpr double MPC_Y_FIELD_MAX = 200.0; // max |y| from field center (in), past the 72in field edge so the bound stays inactive
+constexpr double MPC_OMEGA_WHEEL_MAX = 100.0; // max wheel speed (rad/s)
+
+/* - - - - - - - - - - - - - - [MPC X DRIVE] - - - - - - - - - - - - - - */
+// used by the Nano's MPC when it runs kinematics::XDrive. group order FL, FR, BL, BR (see mpc/drivetrain.hpp)
+// PLACEHOLDERS until the X drive is built: measure the geometry, identify a and b per wheel
+// the motor model is the diff drive's, geared from its ratio to XDRIVE_GEAR_RATIO
+constexpr double XDRIVE_WHEEL_DIAMETER_INCHES = 3.25; // omni wheel diameter (in)
+constexpr double XDRIVE_GEAR_RATIO = 450.0/600.0; // 450 rpm wheel / 600 rpm cartridge
+constexpr double XDRIVE_RHO = 7.0; // robot center to each wheel's contact point (in)
+constexpr double XDRIVE_MOTOR_A = MPC_MOTOR_A; // motor time-constant per wheel (1/s)
+constexpr double XDRIVE_MOTOR_B = MPC_MOTOR_B * XDRIVE_GEAR_RATIO / DRIVE_GEAR_RATIO; // motor gain constant per wheel (rad/s^2 per V)
+
+/* - - - - - - - - - - - - - - [MPC H DRIVE] - - - - - - - - - - - - - - */
+// used by the Nano's MPC when it runs kinematics::HDrive. group order L, R, strafe (see mpc/drivetrain.hpp)
+// positive strafe voltage must push the robot left, reverse the strafe motor on the brain if it doesn't
+// side groups use the measured diff drive fit (same 450 rpm bot), the strafe group is still a PLACEHOLDER: identify a and b on the robot
+// the motor model is the diff drive's, geared from its ratio to each group's ratio
+constexpr double HDRIVE_WHEEL_DIAMETER_INCHES = 3.25; // side wheel diameter (in)
+constexpr double HDRIVE_GEAR_RATIO = 450.0/600.0; // side wheel rpm / cartridge rpm
+constexpr double HDRIVE_STRAFE_GEAR_RATIO = 600.0/600.0; // strafe wheel rpm / cartridge rpm
+constexpr double HDRIVE_TRACK_WIDTH = 10.5; // side wheel track width (in)
+constexpr double HDRIVE_STRAFE_WHEEL_DIAMETER_INCHES = 3.25; // strafe wheel diameter (in)
+constexpr double HDRIVE_STRAFE_OFFSET = 0.0; // strafe wheel forward offset from the robot center (in)
+constexpr double HDRIVE_SIDE_MOTOR_A = MPC_MOTOR_A; // side groups motor time-constant (1/s)
+constexpr double HDRIVE_SIDE_MOTOR_B = MPC_MOTOR_B * HDRIVE_GEAR_RATIO / DRIVE_GEAR_RATIO; // side groups motor gain constant (rad/s^2 per V)
+constexpr double HDRIVE_STRAFE_MOTOR_A = MPC_MOTOR_A; // strafe group motor time-constant (1/s), TODO: identify on the robot
+constexpr double HDRIVE_STRAFE_MOTOR_B = MPC_MOTOR_B * HDRIVE_STRAFE_GEAR_RATIO / DRIVE_GEAR_RATIO; // strafe group motor gain constant (rad/s^2 per V), TODO: identify on the robot
 
 enum class DriveType {
     SPLIT_ARCADE,
@@ -134,6 +216,5 @@ constexpr double FULL_EKF_RECOVERY_THETA_SIGMA = 0.26; // recovery heading std d
 constexpr double LIDAR_TAU_0 = 6.0;       // starting ICP max match distance before any data (in)
 constexpr double LIDAR_DELTA_MIN = 0.5;   // ICP corrections smaller than this are ignored by the adaptive threshold (in)
 constexpr double LIDAR_R_MAX = 204.0;     // max range considered, ~ diagonal of a 12 ft field (in)
-
 
 #endif

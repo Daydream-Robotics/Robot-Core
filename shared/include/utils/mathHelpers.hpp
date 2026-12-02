@@ -1,15 +1,15 @@
 #pragma once
 
-#include <math.h>
-#include <cmath>
 // Math helpers shared by the brain and the Nano. Header-only and std only (no PROS, no Eigen).
 
+#include <cmath>
+
 namespace utils {
+
 /**
  * @brief pi to 20th digit.
  */
 constexpr double PI = 3.14159265358979323846;
-
 
 /**
  * @brief Wraps an angle to (-pi, pi].
