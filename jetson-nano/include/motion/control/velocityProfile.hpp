@@ -133,6 +133,14 @@ class VelocityProfile {
          */
         double accelAt(double v) const;
 
+        /**
+         * @brief The profile at a time, interpolated between the two points around it at constant accel.
+         *
+         * @param t Time from the path start (s).
+         * @return ProfilePoint Arc length, speed and time at t, clamped to the first and last points. All 0 if nothing is planned.
+         */
+        ProfilePoint pointAt(double t) const;
+
         Limits m_limits; ///< limits from the constructor
         kinematics::Mat<N, 3> m_G; ///< group speeds from body twist
         std::array<double, N> m_wheelMax{}; ///< top speed each group plans for (rad/s)

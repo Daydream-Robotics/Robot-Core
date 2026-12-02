@@ -78,29 +78,92 @@ bool VelocityProfile<Drive>::valid() const {
 
 template<class Drive>
 double VelocityProfile<Drive>::duration() const {
-    // TODO: last point's t, 0 if empty
-    return 0.0;
+    // if nothing is planned return 0
+    if (m_pts.empty()) {
+        return 0.0;
+    }
+    // time stamp of the last point
+    return m_pts.back().t;
 }
 
 template<class Drive>
 double VelocityProfile<Drive>::sAt(double t) const {
-    // TODO: binary search t, interpolate s between the two points (constant accel between them)
-    (void)t;
-    return 0.0;
+    return pointAt(t).s;
 }
 
 template<class Drive>
 double VelocityProfile<Drive>::vAt(double t) const {
-    // TODO: binary search t, interpolate v
-    (void)t;
-    return 0.0;
+    return pointAt(t).v;
+}
+
+template<class Drive>
+ProfilePoint VelocityProfile<Drive>::pointAt(double t) const {
+    // if nothing is planned, return all zeros
+    if (m_pts.empty()) {
+        return ProfilePoint{};
+    }
+
+    // if t is before the start or past the end, return the first or last point
+    if (t <= m_pts.front().t) {
+        return m_pts.front();
+    }
+    if (t >= m_pts.back().t) {
+        return m_pts.back();
+    }
+
+    // the two points around t
+    const std::size_t i = utils::findInterval(m_pts, t, [](const ProfilePoint& p) { return p.t; });
+    const ProfilePoint& a = m_pts[i];
+    const ProfilePoint& b = m_pts[i + 1];
+
+    // time since a, and the constant accel from a to b
+    const double dt = t - a.t;
+    const double acc = (b.v - a.v) / std::max(b.t - a.t, 1e-9);
+
+    // arc length and speed at t, arc length at most b's
+    ProfilePoint p;
+    p.t = t;
+    p.v = a.v + acc * dt;
+    p.s = std::min(b.s, a.s + a.v * dt + 0.5 * acc * dt * dt);
+    return p;
 }
 
 template<class Drive>
 double VelocityProfile<Drive>::timeAtS(double s) const {
-    // TODO: binary search s, interpolate t
-    (void)s;
-    return 0.0;
+    // if nothing is planned, return 0
+    if (m_pts.empty()) {
+        return 0.0;
+    }
+
+    // if s is before the start or past the end, return the first or last point's time
+    if (s <= m_pts.front().s) {
+        return m_pts.front().t;
+    }
+    if (s >= m_pts.back().s) {
+        return m_pts.back().t;
+    }
+
+    // the two points around s
+    const std::size_t i = utils::findInterval(m_pts, s, [](const ProfilePoint& p) { return p.s; });
+    const ProfilePoint& a = m_pts[i];
+    const ProfilePoint& b = m_pts[i + 1];
+
+    // if the two points are at the same arc length, return a's time
+    const double ds = b.s - a.s;
+    if (ds < 1e-9) {
+        return a.t;
+    }
+
+    // how far s is from a to b, 0 to 1
+    const double frac = (s - a.s) / ds;
+    // speed at s, speed squared changes linearly with distance at constant accel
+    const double aSquaredVelocity = a.v * a.v;
+    const double vS = std::sqrt(std::max(0.0, aSquaredVelocity + (b.v * b.v - aSquaredVelocity) * frac));
+    // average speed from a to s, at least 1e-3
+    const double vAvg = std::max(1e-3, (a.v + vS) / 2.0);
+
+    // a's time plus distance over the average speed
+    return a.t + (s - a.s) / vAvg;
 }
 
 template<class Drive>
