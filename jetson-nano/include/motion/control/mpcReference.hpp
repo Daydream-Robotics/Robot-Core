@@ -51,10 +51,10 @@ class MPCReference {
          * @brief Builds the F+1 reference poses for this MPC tick.
          *
          * Plans a speed profile once per path (VelocityProfile). Each tick moves the trajectory clock forward one
-         * sample period, holding it MPC_REF_MAX_LAG_IN ahead of the robot when it falls behind, replanning when it
-         * falls MPC_REF_REPLAN_LAG_IN behind, and catching up when the robot is ahead. Stage i is the path pose where
-         * the profile is at clock + i sample periods. Headings are rate-limited so the reference doesn't asks for an
-         * infeasible turn rate.
+         * sample period, holding it MPC_REF_MAX_LAG_IN ahead of the robot when it falls behind, replanning from the
+         * robot's speed when the plan is more than MPC_REF_REPLAN_DV faster than it, and catching up when the robot is
+         * ahead. Stage i is the path pose where the profile is at clock + i sample periods. Headings are rate-limited so
+         * the reference doesn't ask for an infeasible turn rate.
          *
          * @param currentPose Robot pose, Pose convention.
          * @param path Path being followed.

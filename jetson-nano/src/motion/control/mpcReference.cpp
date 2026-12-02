@@ -51,8 +51,8 @@ typename MPCReference<Drive, F>::ZRef MPCReference<Drive, F>::build(const Pose& 
     // arc length the plan says the robot should be at (in)
     const double refS = m_profile.sAt(m_tau);
 
-    // if the robot is more than MPC_REF_REPLAN_LAG_IN behind replan from its position and speed and move the clock to it
-    if (refS - robotS > MPC_REF_REPLAN_LAG_IN) {
+    // if the robot is behind and the plan's speed is more than MPC_REF_REPLAN_DV above its measured speed, replan from its position and speed and move the clock to it
+    if (refS > robotS && m_profile.vAt(m_tau) - v_meas > MPC_REF_REPLAN_DV) {
         m_profile.replanFrom(robotS, v_meas);
         m_tau = m_profile.timeAtS(robotS);
     }
