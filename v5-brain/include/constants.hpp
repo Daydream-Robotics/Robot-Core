@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include "brain/types.hpp"
+
 #include <array>
 #include <cstdint>
 
@@ -38,5 +40,8 @@ inline constexpr char MATCHLOADER_PORT = 'C';
 
 /// Brain three-wire port used by the descorer pneumatic.
 inline constexpr char DESCORER_PORT = 'D';
+
+/// Stick layout manual control uses. Change this to switch drive modes.
+inline constexpr DriveMode DRIVE_MODE = DriveMode::Arcade;
 
 } // namespace brain::constants
