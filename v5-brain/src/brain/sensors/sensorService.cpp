@@ -45,24 +45,26 @@ std::int32_t toCentidegrees(double degrees) {
  * @todo Planned feature: Also map @c packets::fault::DRIVER and @c DRV_OVER_CURRENT if exposed
  *       by firmware/PROS fault bitmasks.
  */
-std::uint8_t readMotorGroupFaults(pros::MotorGroup& group) {
+std::uint8_t readMotorGroupFaults(pros::MotorGroup& group, std::size_t motorCount) {
     std::uint8_t flags = 0;
 
-    errno = 0;
     const std::vector<std::int32_t> OVER_TEMP = group.is_over_temp_all();
-    if (errno == ENODEV || OVER_TEMP.empty()) {
-        return packets::fault::MISSING;
-    }
+    if (motorCount == 0 || OVER_TEMP.size() != motorCount) flags |= packets::fault::MISSING;
 
     for (std::int32_t tempFlag : OVER_TEMP) {
-        if (tempFlag != 0) {
+        if (tempFlag == PROS_ERR) {
+            flags |= packets::fault::MISSING;
+        } else if (tempFlag == 1) {
             flags |= packets::fault::OVER_TEMP;
         }
     }
 
     const std::vector<std::int32_t> OVER_CURRENT = group.is_over_current_all();
+    if (OVER_CURRENT.size() != motorCount) flags |= packets::fault::MISSING;
     for (std::int32_t currentFlag : OVER_CURRENT) {
-        if (currentFlag != 0) {
+        if (currentFlag == PROS_ERR) {
+            flags |= packets::fault::MISSING;
+        } else if (currentFlag == 1) {
             flags |= packets::fault::OVER_CURRENT;
         }
     }
@@ -129,48 +131,57 @@ SensorSnapshot SensorService::sample() {
 
         if (group == nullptr) {
             telemetry.faultFlags = packets::fault::MISSING;
+            m_motorPorts[i].clear();
+            m_hasMotorBaseline[i].clear();
+            m_lastMotorPosDeg[i].clear();
             continue;
         }
 
         // Ensure motor group reports POSITIONS in degrees so centidegree conversion is exact.
-        group->set_encoder_units_all(pros::E_MOTOR_ENCODER_DEGREES);
-
-        telemetry.faultFlags = readMotorGroupFaults(*group);
-        if ((telemetry.faultFlags & packets::fault::MISSING) != 0) {
-            telemetry.positionDelta = 0;
-            telemetry.velocity = 0.0f;
-            m_hasMotorBaseline[i] = false;
-            continue;
+        const bool unitsValid = group->set_encoder_units_all(pros::E_MOTOR_ENCODER_DEGREES) != PROS_ERR;
+        const auto PORTS = group->get_port_all();
+        if (PORTS != m_motorPorts[i]) {
+            m_motorPorts[i] = PORTS;
+            m_hasMotorBaseline[i].assign(PORTS.size(), false);
+            m_lastMotorPosDeg[i].assign(PORTS.size(), 0.0);
         }
+        telemetry.faultFlags = readMotorGroupFaults(*group, PORTS.size());
+        if (!unitsValid) telemetry.faultFlags |= packets::fault::MISSING;
 
-        // Average position across motors in the group (in degrees).
         const std::vector<double> POSITIONS = group->get_position_all();
-        double avgPosDeg = 0.0;
-        if (!POSITIONS.empty()) {
-            for (double pos : POSITIONS) {
-                avgPosDeg += pos;
+        if (POSITIONS.size() != PORTS.size()) telemetry.faultFlags |= packets::fault::MISSING;
+        double positionDeltaDeg = 0.0;
+        std::size_t deltaCount = 0;
+        for (std::size_t motor = 0; motor < PORTS.size(); ++motor) {
+            const bool valid = unitsValid && motor < POSITIONS.size() &&
+                               POSITIONS[motor] != PROS_ERR_F && std::isfinite(POSITIONS[motor]);
+            if (valid) {
+                if (m_hasMotorBaseline[i][motor]) {
+                    positionDeltaDeg += POSITIONS[motor] - m_lastMotorPosDeg[i][motor];
+                    ++deltaCount;
+                }
+                m_lastMotorPosDeg[i][motor] = POSITIONS[motor];
+            } else {
+                telemetry.faultFlags |= packets::fault::MISSING;
             }
-            avgPosDeg /= static_cast<double>(POSITIONS.size());
+            m_hasMotorBaseline[i][motor] = valid;
         }
-
-        if (m_hasMotorBaseline[i]) {
-            telemetry.positionDelta = toCentidegrees(avgPosDeg - m_lastMotorPosDeg[i]);
-        } else {
-            telemetry.positionDelta = 0;
-            m_hasMotorBaseline[i] = true;
-        }
-        m_lastMotorPosDeg[i] = avgPosDeg;
+        if (deltaCount != 0) telemetry.positionDelta = toCentidegrees(positionDeltaDeg / deltaCount);
 
         // Average output-shaft velocity across motors in the group (RPM -> rad/s).
         const std::vector<double> VELOCITIES = group->get_actual_velocity_all();
+        if (VELOCITIES.size() != PORTS.size()) telemetry.faultFlags |= packets::fault::MISSING;
         double avgRpm = 0.0;
-        if (!VELOCITIES.empty()) {
-            for (double rpm : VELOCITIES) {
-                avgRpm += rpm;
+        std::size_t velocityCount = 0;
+        for (std::size_t motor = 0; motor < PORTS.size(); ++motor) {
+            if (motor < VELOCITIES.size() && VELOCITIES[motor] != PROS_ERR_F && std::isfinite(VELOCITIES[motor])) {
+                avgRpm += VELOCITIES[motor];
+                ++velocityCount;
+            } else {
+                telemetry.faultFlags |= packets::fault::MISSING;
             }
-            avgRpm /= static_cast<double>(VELOCITIES.size());
         }
-        telemetry.velocity = static_cast<float>(avgRpm * RPM_TO_RAD_PER_SEC);
+        if (velocityCount != 0) telemetry.velocity = static_cast<float>(avgRpm / velocityCount * RPM_TO_RAD_PER_SEC);
     }
 
     // 3. Sample configured tracking wheels up to protocol maximum.

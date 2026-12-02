@@ -16,6 +16,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace brain {
 
@@ -86,11 +87,14 @@ private:
     /// Previous IMU continuous rotation reading (in degrees) for delta calculation.
     double m_lastHeadingDeg = 0.0;
 
-    /// Tracks whether each motor-group slot has a valid baseline position for deltas.
-    std::array<bool, packets::MAX_GROUPS> m_hasMotorBaseline{};
+    /// Tracks whether each motor has a valid baseline position for deltas.
+    std::array<std::vector<bool>, packets::MAX_GROUPS> m_hasMotorBaseline{};
 
-    /// Previous average encoder position (in degrees) per configured motor-group slot.
-    std::array<double, packets::MAX_GROUPS> m_lastMotorPosDeg{};
+    /// Previous encoder position in degrees for each motor in each group.
+    std::array<std::vector<double>, packets::MAX_GROUPS> m_lastMotorPosDeg{};
+
+    /// Motor ports associated with the current position baselines.
+    std::array<std::vector<std::int8_t>, packets::MAX_GROUPS> m_motorPorts{};
 };
 
 } // namespace brain
