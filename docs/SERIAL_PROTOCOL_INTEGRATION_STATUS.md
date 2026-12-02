@@ -21,7 +21,7 @@ The current build passes `__v5_brain__` for the Brain and `__jetson_nano__` for 
 
 `packets::buildLinkConfig()` builds the same configuration payload on each side and derives its nonzero ID from the payload. It describes left and right drive groups, parallel and perpendicular tracking sensors, and the Brain ADI outputs in `linkConstants.hpp`. The Brain attempts to apply its built-in configuration to the devices supplied by the owner; the Nano sends its config when it sees a different ID. A matching ID is not proof of a working physical link.
 
-The Brain link defaults to Nano control enabled. `setNanoControl(false)` prevents the link from applying motor and ADI commands; while the robot is enabled it also suppresses state frames, although queued logs can still be sent. While disabled, state transmission continues. `setNanoControl(true)` allows link commands to affect the configured motors and ADI outputs; coordinate this with existing Brain subsystems so they do not command the same devices at the same time. One-shot requests are handled separately from that output gate. The watchdog code brakes groups after missing commands in autonomous; verify this behavior with the actual robot before relying on it.
+The Brain runtime uses `setOperatingMode()` to synchronize output ownership with frame processing. In manual mode the link rejects changed configurations and motor-tare requests with `MANUAL_CONTROL`, while controller rumble remains available. Rejected configurations are not queued; the sender may retry after manual mode. State frames are suppressed during enabled manual control, so error reporting may be delayed; queued logs can still be sent. The watchdog brakes groups after missing commands when Nano control is enabled in autonomous; verify this behavior with the actual robot before relying on it.
 
 Keep each `SerialLink` object alive for the duration of its tasks or threads. Construct it once and call `start()` once. Neither constructor opens the port. The Nano destructor stops and joins its threads; the Brain destructor removes its tasks.
 
@@ -57,7 +57,7 @@ void startNanoLink(SerialLink& link) {
 // link.setNanoControl(true);  // Hand output control to the Nano.
 ```
 
-`start()` validates the supplied group and wheel bindings and attempts to apply the boot configuration to those existing devices; it does not create them. Calling `setNanoControl(false)` does not prevent configuration. A `true` return means the bindings and port passed startup checks and task creation was attempted; it does **not** guarantee that the configuration was accepted, the tasks started successfully, or a Nano is connected. A rejected boot configuration is reported in state while the link waits for a usable configuration. `transmitErrors()` counts failed Brain frame writes.
+`start()` validates the supplied group and wheel bindings and attempts to apply the boot configuration to those existing devices; it does not create them. Configuration is allowed outside manual mode even when Nano outputs are disabled. A `true` return means the bindings and port passed startup checks and task creation was attempted; it does **not** guarantee that the configuration was accepted, the tasks started successfully, or a Nano is connected. A rejected boot configuration is reported in state while the link waits for a usable configuration. `transmitErrors()` counts failed Brain frame writes.
 
 ## Outstanding Robot integration and hardware verification
 

@@ -188,7 +188,7 @@ void Robot::initialize() {
     c.acquisitionTask.start();
 
     // start safe: local control disabled, Nano not allowed to drive
-    c.serialLink.setNanoControl(false);
+    c.serialLink.setOperatingMode(RobotMode::Disabled);
     c.controlTask.setMode(RobotMode::Disabled);
     c.controlTask.start();
 
@@ -211,19 +211,20 @@ void Robot::setMode(RobotMode mode) {
             // SerialLink applies Nano commands itself, so stop the local loop first;
             // otherwise it would see no Nano command and brake against the Nano every tick
             c.controlTask.stop();
-            c.serialLink.setNanoControl(true);
+            c.serialLink.setOperatingMode(RobotMode::Autonomous);
             break;
 
         case RobotMode::Manual:
             // take control back from the Nano before the driver gets the motors
-            c.serialLink.setNanoControl(false);
+            c.serialLink.setOperatingMode(RobotMode::Manual);
             c.controlTask.setMode(RobotMode::Manual);
             c.controlTask.start();
             break;
 
         case RobotMode::Disabled:
         default:
-            c.serialLink.setNanoControl(false);
+            c.controlTask.stop();
+            c.serialLink.setOperatingMode(RobotMode::Disabled);
             c.controlTask.setMode(RobotMode::Disabled);
             c.controlTask.start();
             break;

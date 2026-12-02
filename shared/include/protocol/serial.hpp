@@ -152,6 +152,12 @@ public:
      */
     void setNanoControl(bool value);
     /**
+     * @brief Set operating mode and Nano output ownership together.
+     * @details Waits for in-flight frame processing before changing ownership.
+     * @param mode Brain operating mode; Nano outputs are enabled only in autonomous.
+     */
+    void setOperatingMode(brain::RobotMode mode);
+    /**
      * @brief Queues a formatted LOG message for transmission.
      * @param level Log level sent with the text.
      * @param format Printf-style format string and its arguments.
@@ -217,6 +223,7 @@ private:
     pros::Mutex m_logMutex; ///< Protects the log queue.
     std::atomic<bool> m_running{false}; ///< Whether the link tasks should run.
     std::atomic<bool> m_nanoControl{true}; ///< Whether Nano commands control outputs.
+    brain::RobotMode m_mode = brain::RobotMode::Disabled; ///< Operating mode protected by m_mutex.
     std::atomic<uint32_t> m_txErrors{0}; ///< Failed frame writes.
     std::array<Snapshot, 8> m_history{}; ///< Recent state positions for acknowledgment.
     Snapshot m_base{}; ///< Acknowledged position baseline for wire deltas.

@@ -85,7 +85,8 @@ namespace packets {
         CFG_LIMIT = 9, ///< more than 21 motors in total, or another limit exceeded
         REQ_TARGET = 10, ///< request had a bad target slot
         REQ_TYPE = 11, ///< request had an unknown type
-        REQ_DEVICE = 12 ///< the device failed while running the request
+        REQ_DEVICE = 12, ///< the device failed while running the request
+        MANUAL_CONTROL = 13 ///< operation rejected while manual control owns the motors
     };
 
     /// @brief bits of StateFixed::status

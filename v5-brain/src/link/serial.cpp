@@ -49,12 +49,19 @@ void SerialLink::stop() {
 
 void SerialLink::setNanoControl(bool value) {
     std::lock_guard<pros::Mutex> lock(m_mutex);
-    m_nanoControl = value;
+    m_nanoControl = value && m_mode != brain::RobotMode::Manual;
+}
+
+void SerialLink::setOperatingMode(brain::RobotMode mode) {
+    std::lock_guard<pros::Mutex> lock(m_mutex);
+    m_mode = mode;
+    m_nanoControl = mode == brain::RobotMode::Autonomous;
 }
 
 packets::Error SerialLink::applyConfig(const brain::BrainConfiguration& cfg) {
     const auto& f = cfg.fixed;
     if (f.configId && f.configId == m_cfg.fixed.configId) return packets::Error::NONE;
+    if (m_mode == brain::RobotMode::Manual) return packets::Error::MANUAL_CONTROL;
     if (!f.configId || f.statePeriodMs < 5 || f.statePeriodMs > 50 || f.watchdogMs < 20 || f.watchdogMs > 1000 || !f.nGroups || f.nGroups > packets::MAX_GROUPS || f.nRotations > packets::MAX_ROTATIONS) return packets::Error::RANGE;
     if (!f.adiExpanderPort && (f.adiOutEnable & 0xff00)) return packets::Error::CFG_PORT;
     // Reserve the serial port and reject duplicate smart-port assignments.
@@ -137,6 +144,9 @@ packets::Error SerialLink::commandFrame(const uint8_t* data, uint16_t size, uint
     if (cmd.fixed.requestId && cmd.fixed.requestId != m_lastRequest) {
         // Echo attempted requests even on error so the Nano does not execute them repeatedly.
         m_lastRequest = cmd.fixed.requestId;
+        if (m_mode == brain::RobotMode::Manual &&
+            static_cast<packets::Request>(cmd.fixed.requestType) == packets::Request::GROUP_TARE)
+            return packets::Error::MANUAL_CONTROL;
         return m_hw.executeRequest(cmd.fixed);
     }
     return packets::Error::NONE;
@@ -166,7 +176,7 @@ void SerialLink::writeLoop() {
         std::unique_lock<pros::Mutex> lock(m_mutex);
         // The timeout is reported in every mode but only brakes during autonomous.
         const bool watchdog = m_cfg.fixed.configId && pros::millis() - m_cmdMs > m_cfg.fixed.watchdogMs;
-        if (watchdog && pros::competition::is_autonomous() && !m_braked) { m_hw.brakeGroups(); m_braked = true; }
+        if (watchdog && m_nanoControl && pros::competition::is_autonomous() && !m_braked) { m_hw.brakeGroups(); m_braked = true; }
         if (!m_nanoControl && !pros::competition::is_disabled()) { lock.unlock(); flushOneLog(); continue; }
         brain::BrainState state = m_hw.sample();
         if (m_cfg.fixed.configId && (state.sensors.motorGroupCount != m_cfg.fixed.nGroups || state.sensors.trackingWheelCount != m_cfg.fixed.nRotations)) { m_error = packets::Error::GROUP_COUNT; continue; }
