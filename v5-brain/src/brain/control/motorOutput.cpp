@@ -4,17 +4,19 @@
 
 #include "brain/control/motorOutput.hpp"
 
-#include <cmath>   
+#include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace brain {
 
 MotorOutput::MotorOutput(pros::MotorGroup* const* groups, std::size_t groupCount)
-    : groups_(groups), groupCount_(groupCount) {}
+    : m_groups(groups), m_groupCount(groupCount) {}
 
 void MotorOutput::apply(const MotorCommand& command) {
-    
-    for(std::size_t i = 0; i < groupCount_; ++i) {
-        pros::MotorGroup* group = groups_[i];
+    if (m_groups == nullptr) return;
+    for (std::size_t i = 0; i < m_groupCount; ++i) {
+        pros::MotorGroup* group = m_groups[i];
 
         if (group == nullptr) {
             continue; // skip null pointers
@@ -27,7 +29,7 @@ void MotorOutput::apply(const MotorCommand& command) {
             
         const packets::GroupCmd& groupCommand = command.groups[i];
         // never send a NaN or infinite set point to a motor
-        if (!std::isfinite(groupCommand.value)) {
+        if (!std::isfinite(GROUP_COMMAND.value)) {
             group->brake();
             continue;
         }
@@ -51,8 +53,9 @@ void MotorOutput::apply(const MotorCommand& command) {
 }
 
 void MotorOutput::stop() {
-    for(std::size_t i = 0; i < groupCount_; ++i) {
-        pros::MotorGroup* group = groups_[i];
+    if (m_groups == nullptr) return;
+    for (std::size_t i = 0; i < m_groupCount; ++i) {
+        pros::MotorGroup* group = m_groups[i];
         if (group == nullptr) {
             continue; // skip null pointers
         }
