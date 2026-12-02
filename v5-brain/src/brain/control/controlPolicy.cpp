@@ -91,6 +91,13 @@ MotorCommand tank(const DriverInput& input) {
     return toVoltageCommand(power);
 }
 
+MotorCommand hDrive(const DriverInput& input) {
+    const double forward = readAxis(input, AXIS_LEFT_Y);
+    const double strafe = readAxis(input, AXIS_LEFT_X);
+    const double turn = readAxis(input, AXIS_RIGHT_X);
+    return toVoltageCommand(std::array<double, 3>{forward + turn, forward - turn, strafe});
+}
+
 /// left stick forward/back and strafe, right stick turns
 MotorCommand xDrive(const DriverInput& input) {
     double forward = readAxis(input, AXIS_LEFT_Y);
@@ -109,19 +116,24 @@ MotorCommand xDrive(const DriverInput& input) {
 } // namespace
 
 MotorCommand ManualControl::command(const DriverInput& input) {
+    return command(input, drivetrain::CONFIG.type, drivetrain::CONFIG.layout);
+}
+
+MotorCommand ManualControl::command(const DriverInput& input, drivetrain::Type type, drivetrain::Layout layout) {
     // no controller, so stop everything
     if (!input.connected) {
         return MotorCommand{};
     }
 
-    // constants::DRIVE_MODE picks the stick layout
-    switch (constants::DRIVE_MODE) {
-        case DriveMode::Arcade:
-            return arcade(input);
-        case DriveMode::Tank:
-            return tank(input);
-        case DriveMode::XDrive:
-            return xDrive(input);
+    switch (type) {
+        case drivetrain::Type::Differential:
+            if (layout == drivetrain::Layout::Tank) return tank(input);
+            if (layout == drivetrain::Layout::Arcade) return arcade(input);
+            return MotorCommand{};
+        case drivetrain::Type::HDrive:
+            return layout == drivetrain::Layout::Holonomic ? hDrive(input) : MotorCommand{};
+        case drivetrain::Type::XDrive:
+            return layout == drivetrain::Layout::Holonomic ? xDrive(input) : MotorCommand{};
         default:
             // unknown mode, so stop rather than guess
             return MotorCommand{};

@@ -79,7 +79,7 @@ namespace packets {
      * @return std::vector<uint8_t> config payload: fixed part, groups, then rotations
      */
     inline std::vector<uint8_t> buildLinkConfig() {
-        constexpr uint8_t GROUPS = 2;
+        constexpr uint8_t GROUPS = drivetrain::CONFIG.groupCount;
         constexpr uint8_t ROTATIONS = 2;
         std::vector<uint8_t> config(configSize(GROUPS, ROTATIONS));
         PayloadWriter writer{config.data()};
@@ -96,8 +96,15 @@ namespace packets {
         // groups, in slot order
         const uint8_t BLUE = static_cast<uint8_t>(Gearset::BLUE);
         const uint8_t COAST = static_cast<uint8_t>(BrakeMode::COAST);
-        writer.put(GroupCfg{3, BLUE, COAST, LEFT_DRIVE_WHEEL_PORTS});
-        writer.put(GroupCfg{3, BLUE, COAST, RIGHT_DRIVE_WHEEL_PORTS});
+        for (size_t slot = 0; slot < GROUPS; ++slot) {
+            GroupCfg group{};
+            group.nMotors = drivetrain::CONFIG.groups[slot].count;
+            group.gearset = BLUE;
+            group.brakeMode = COAST;
+            for (size_t motor = 0; motor < group.nMotors; ++motor)
+                group.ports[motor] = drivetrain::CONFIG.groups[slot].ports[motor];
+            writer.put(group);
+        }
 
         // tracking wheels, in slot order
         writer.put(RotationCfg{PARALLEL_TRACKING_WHEEL_PORT, 0});

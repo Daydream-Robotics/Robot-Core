@@ -49,18 +49,22 @@ constexpr std::int32_t NANO_BAUD = 0;
 constexpr pros::MotorGears DRIVE_GEARSET = pros::MotorGears::blue;
 
 /// Number of drive motor groups and tracking wheels the robot has.
-constexpr std::size_t DRIVE_GROUP_COUNT = 2;
 constexpr std::size_t TRACKING_WHEEL_COUNT = 2;
 
-/**
- * @brief converts a constants port array into the vector PROS MotorGroup takes
- *
- * @param ports smart ports, negative = reversed
- * @return std::vector<std::int8_t> the same ports
- */
-template <std::size_t N>
-std::vector<std::int8_t> toPortList(const std::array<std::int8_t, N>& ports) {
-    return {ports.begin(), ports.end()};
+std::vector<std::unique_ptr<pros::MotorGroup>> createMotorGroups() {
+    std::vector<std::unique_ptr<pros::MotorGroup>> groups;
+    for (std::size_t slot = 0; slot < drivetrain::CONFIG.groupCount; ++slot) {
+        const auto& config = drivetrain::CONFIG.groups[slot];
+        std::vector<std::int8_t> ports(config.ports.begin(), config.ports.begin() + config.count);
+        groups.push_back(std::make_unique<pros::MotorGroup>(ports, DRIVE_GEARSET));
+    }
+    return groups;
+}
+
+std::vector<pros::MotorGroup*> bindMotorGroups(const std::vector<std::unique_ptr<pros::MotorGroup>>& groups) {
+    std::vector<pros::MotorGroup*> result;
+    for (const auto& group : groups) result.push_back(group.get());
+    return result;
 }
 
 } // namespace
@@ -73,12 +77,11 @@ std::vector<std::int8_t> toPortList(const std::array<std::int8_t, N>& ports) {
 class Robot::Components {
 public:
     Components()
-        : leftDrive(toPortList(constants::LEFT_DRIVE_MOTOR_PORTS), DRIVE_GEARSET),
-          rightDrive(toPortList(constants::RIGHT_DRIVE_MOTOR_PORTS), DRIVE_GEARSET),
+        : ownedMotorGroups(createMotorGroups()),
           imu(static_cast<std::uint8_t>(constants::IMU_PORT)),
           parallelRotation(constants::PARALLEL_TRACKING_WHEEL_PORT),
           perpendicularRotation(constants::PERPENDICULAR_TRACKING_WHEEL_PORT),
-          motorGroups{&leftDrive, &rightDrive},
+          motorGroups(bindMotorGroups(ownedMotorGroups)),
           parallelEncoder(constants::PARALLEL_TRACKING_WHEEL_PORT),
           perpendicularEncoder(constants::PERPENDICULAR_TRACKING_WHEEL_PORT),
           parallelWheel(parallelEncoder, constants::ROBOT_CONFIG.parallelTrackingWheel),
@@ -91,21 +94,20 @@ public:
           motorOutput(motorGroups.data(), motorGroups.size()),
           acquisitionTask(sensors, driverInput, states, backupOdometry),
           controlTask(coordinator, motorOutput, states),
-          nanoLink(controller, {&leftDrive, &rightDrive}, {&parallelRotation, &perpendicularRotation}, {}),
+          nanoLink(controller, motorGroups, {&parallelRotation, &perpendicularRotation}, {}),
           // no boot config: the link starts unconfigured and the Nano sends CONFIG
           serialLink(nanoLink, {}, NANO_PORT, NANO_BAUD, NANO_TRANSPORT),
           communicationTask(serialLink) {}
 
     // --- devices (owned here; everything below holds references to them) ---
     pros::Controller controller{pros::E_CONTROLLER_MASTER};
-    pros::MotorGroup leftDrive;
-    pros::MotorGroup rightDrive;
+    std::vector<std::unique_ptr<pros::MotorGroup>> ownedMotorGroups;
     pros::IMU imu;
     /// Rotation sensors for NanoLink. The Encoders below open their own handle to the same ports.
     pros::Rotation parallelRotation;
     pros::Rotation perpendicularRotation;
-    /// Motor groups in slot order: 0 = left drive, 1 = right drive.
-    std::array<pros::MotorGroup*, DRIVE_GROUP_COUNT> motorGroups;
+    /// Motor groups in configured protocol slot order.
+    std::vector<pros::MotorGroup*> motorGroups;
 
     // --- sensing ---
     Encoder parallelEncoder;

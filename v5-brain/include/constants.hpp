@@ -9,6 +9,7 @@
 
 #include "brain/types.hpp"
 #include "robotConfig.hpp"
+#include "config/linkConstants.hpp"
 
 #include <array>
 #include <cstdint>
@@ -16,22 +17,13 @@
 namespace brain::constants {
 
 /// V5 smart port connected to the heading IMU.
-inline constexpr std::int8_t IMU_PORT = 1;
+inline constexpr std::int8_t IMU_PORT = ::IMU_PORT;
 
 /// V5 smart port connected to the parallel tracking-wheel rotation sensor.
-inline constexpr std::int8_t PARALLEL_TRACKING_WHEEL_PORT = 6;
+inline constexpr std::int8_t PARALLEL_TRACKING_WHEEL_PORT = ::PARALLEL_TRACKING_WHEEL_PORT;
 
 /// V5 smart port connected to the perpendicular tracking-wheel rotation sensor.
-inline constexpr std::int8_t PERPENDICULAR_TRACKING_WHEEL_PORT = 10;
-
-/// V5 smart ports for the left drivetrain motors; negative entries are reversed.
-inline constexpr std::array<std::int8_t, 3> LEFT_DRIVE_MOTOR_PORTS{{-14, -12, -13}};
-
-/// V5 smart ports for the right drivetrain motors.
-inline constexpr std::array<std::int8_t, 3> RIGHT_DRIVE_MOTOR_PORTS{{17, 18, 19}};
-
-/// Stick layout manual control uses. Change this to switch drive modes.
-inline constexpr DriveMode DRIVE_MODE = DriveMode::Arcade;
+inline constexpr std::int8_t PERPENDICULAR_TRACKING_WHEEL_PORT = ::PERPENDICULAR_TRACKING_WHEEL_PORT;
 
 /// Robot geometry used by odometry and the tracking wheels, in inches.
 /// Carried over from the archived constants.h; re-measure if the robot has changed.

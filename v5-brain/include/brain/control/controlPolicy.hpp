@@ -5,6 +5,7 @@
 #pragma once
 
 #include "brain/types.hpp"
+#include "config/linkConstants.hpp"
 
 namespace brain {
 
@@ -16,6 +17,7 @@ public:
      *  @return Motor-group command for manual operation.
      */
     static MotorCommand command(const DriverInput& input);
+    static MotorCommand command(const DriverInput& input, drivetrain::Type type, drivetrain::Layout layout);
 };
 
 /** @brief Selects the command source appropriate for the robot's current mode. */
