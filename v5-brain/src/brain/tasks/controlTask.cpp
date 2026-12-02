@@ -14,6 +14,8 @@ namespace {
 /// Default control loop period in milliseconds (matches default 10 ms protocol tick).
 constexpr std::uint32_t CONTROL_PERIOD_MS = 10;
 
+constexpr std::uint32_t DRIVER_INPUT_TIMEOUT_MS = 100;
+
 /// Poll interval in milliseconds while waiting for the task to exit cleanly.
 constexpr std::uint32_t STOP_POLL_MS = 2;
 
@@ -76,7 +78,9 @@ void ControlTask::run() {
         BrainState state{};
         const bool hasState = states_.read(state);
 
-        const DriverInput driverInput = hasState ? state.driver : DriverInput{};
+        const bool freshInput = hasState &&
+            static_cast<std::uint32_t>(pros::millis() - state.driver.sampledAtMs) < DRIVER_INPUT_TIMEOUT_MS;
+        const DriverInput driverInput = freshInput ? state.driver : DriverInput{};
 
         const RobotMode currentMode = mode_.load();
         const MotorCommand selectedCommand =

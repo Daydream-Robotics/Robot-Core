@@ -41,6 +41,8 @@ struct DriverInput {
     std::uint16_t buttons = 0;
     /// Whether the master controller is currently connected.
     bool connected = false;
+    /// Brain millisecond clock when the controller read completed.
+    std::uint32_t sampledAtMs = 0;
 };
 
 /** @brief Telemetry collected for one configured motor group. */

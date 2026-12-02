@@ -137,8 +137,6 @@ SensorSnapshot SensorService::sample() {
             continue;
         }
 
-        // Ensure motor group reports POSITIONS in degrees so centidegree conversion is exact.
-        const bool unitsValid = group->set_encoder_units_all(pros::E_MOTOR_ENCODER_DEGREES) != PROS_ERR;
         const auto PORTS = group->get_port_all();
         if (PORTS != m_motorPorts[i]) {
             m_motorPorts[i] = PORTS;
@@ -146,14 +144,17 @@ SensorSnapshot SensorService::sample() {
             m_lastMotorPosDeg[i].assign(PORTS.size(), 0.0);
         }
         telemetry.faultFlags = readMotorGroupFaults(*group, PORTS.size());
-        if (!unitsValid) telemetry.faultFlags |= packets::fault::MISSING;
-
+        std::vector<bool> unitsValid(PORTS.size(), false);
+        for (std::size_t motor = 0; motor < PORTS.size(); ++motor) {
+            unitsValid[motor] = group->set_encoder_units(pros::E_MOTOR_ENCODER_DEGREES,
+                                                         static_cast<std::uint8_t>(motor)) != PROS_ERR;
+        }
         const std::vector<double> POSITIONS = group->get_position_all();
         if (POSITIONS.size() != PORTS.size()) telemetry.faultFlags |= packets::fault::MISSING;
         double positionDeltaDeg = 0.0;
         std::size_t deltaCount = 0;
         for (std::size_t motor = 0; motor < PORTS.size(); ++motor) {
-            const bool valid = unitsValid && motor < POSITIONS.size() &&
+            const bool valid = unitsValid[motor] && motor < POSITIONS.size() &&
                                POSITIONS[motor] != PROS_ERR_F && std::isfinite(POSITIONS[motor]);
             if (valid) {
                 if (m_hasMotorBaseline[i][motor]) {

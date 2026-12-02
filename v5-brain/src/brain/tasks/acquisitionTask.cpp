@@ -36,6 +36,7 @@ void AcquisitionTask::run() {
         BrainState state{};
         state.sensors = m_sensors.sample();
         state.driver = m_driverInput.read();
+        state.driver.sampledAtMs = pros::millis();
         const auto VOLTAGE = pros::battery::get_voltage();
         if (VOLTAGE != PROS_ERR) state.batteryVoltage = static_cast<std::uint16_t>(VOLTAGE);
         m_odometry.update(state.sensors);
