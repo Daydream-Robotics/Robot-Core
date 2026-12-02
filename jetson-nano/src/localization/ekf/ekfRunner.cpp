@@ -6,7 +6,10 @@ EkfRunner::EkfRunner(SerialLink& link, const BNO085& imu)
     : m_link(link),
       m_imu(imu),
       m_main(FullEkfNoise{}) {
-    // TODO: m_odom.onIncrement -> m_main.predict
+        // every odom_ekf_ step moves main_ekf_ forward by the same increment
+        m_odom.onIncrement([this](const PoseIncrement& inc) {
+            m_main.predict(inc);
+        });
 }
 
 EkfRunner::~EkfRunner() {
