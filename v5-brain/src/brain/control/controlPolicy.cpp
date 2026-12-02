@@ -105,7 +105,7 @@ MotorCommand xDrive(const DriverInput& input) {
 
 } // namespace
 
-MotorCommand ManualControl::command(const DriverInput& input) const {
+MotorCommand ManualControl::command(const DriverInput& input) {
     // no controller, so stop everything
     if (!input.connected) {
         return MotorCommand{};
@@ -132,7 +132,7 @@ MotorCommand ControlModeCoordinator::select(RobotMode mode,
     switch (mode) {
         case RobotMode::Manual:
             // the driver is in charge
-            return ManualControl{}.command(input);
+            return ManualControl::command(input);
 
         case RobotMode::Autonomous:
             // only trust the Nano when there is a command, it passed validation, and the link is up
