@@ -55,9 +55,13 @@ All MPC constants are in shared/include/config/constants.h: the `[MPC]` section 
 The brain and the Nano must be built from the same shared/ folder (packet layouts and the built-in link config). Changing only the `[MPC]` constants needs just the Nano rebuilt.
 
 ## State input (#191)
-- Pose: `main_ekf_`'s newest pose from `EkfRunner::mainPose()`. The EKFs run at 100 Hz and the MPC at 50 Hz, so each MPC step uses the newest estimate, about one EKF cycle old at most. The age is logged every step.
+- Pose: `main_ekf_`'s newest pose from `EkfLoop::mainPose()`. The EKFs run at 100 Hz and the MPC at 50 Hz, so each MPC step uses the newest estimate, about one EKF cycle old at most. The age is checked every step and a warning is printed when it's over `EKF_POSE_MAX_AGE_US`.
 - Unhealthy EKF (not started, link down, no sample for `EKF_STALE_US`): no pose, so the MPC stops the drive.
-- Wheel speeds: TODO (#191), decide between the brain's `omegaRadS` and `odom_ekf_`'s `twist()`. Proposed: keep `omegaRadS`, since the MPC needs each group's speed and `twist()` only gives `(v, ω)`, which can't give per-wheel speeds on the H and X drives. Compare both on the robot in #193.
+- Wheel speeds: the MPC uses the brain's `omegaRadS` (times each group's gear ratio), not `odom_ekf_`'s `twist()`.
+  - The state has one speed per drive group. `twist()` only gives `(v, ω)`, which can't give those on the H and X drives (no `vy`).
+  - The motor model is about wheel speed, which differs from ground speed when the wheels slip.
+  - `twist()` adds filter lag on top of the delay that `drive.age` already covers.
+  - `EkfLoop::odomTwist()` stays in for comparing against `omegaRadS` during #193.
 
 
 ## Tuning:

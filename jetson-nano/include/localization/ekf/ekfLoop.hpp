@@ -14,11 +14,11 @@
 /**
  * @brief Runs odom_ekf_ and main_ekf_ on the Nano and hands main_ekf_'s pose to the MPC
  *
- * A thread at EKF_RUNNER_RATE_HZ takes the newest link sample, converts it with
+ * A thread at EKF_LOOP_RATE_HZ takes the newest link sample, converts it with
  * OdomInputAdapter, steps odom_ekf_, and feeds its increments to main_ekf_'s predict().
  * mainPose() may be called from any thread.
  */
-class EkfRunner {
+class EkfLoop {
 public:
     /**
      * @brief Wires the filters to the brain link and the IMU. Nothing runs until start().
@@ -26,12 +26,12 @@ public:
      * @param link Brain link, for odometry samples and link health.
      * @param imu BNO085 driver, for heading increments.
      */
-    EkfRunner(SerialLink& link, const BNO085& imu);
+    EkfLoop(SerialLink& link, const BNO085& imu);
 
     /**
      * @brief Stops the thread if it is running.
      */
-    ~EkfRunner();
+    ~EkfLoop();
 
     /**
      * @brief Seeds main_ekf_ with the start pose and starts the EKF thread.
@@ -63,7 +63,7 @@ public:
 
 private:
     /**
-     * @brief The EKF thread: one cycle every 1 / EKF_RUNNER_RATE_HZ until stop().
+     * @brief The EKF thread: one cycle every 1 / EKF_LOOP_RATE_HZ until stop().
      */
     void run();
 

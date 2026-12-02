@@ -1,4 +1,4 @@
-#include "localization/ekf/ekfRunner.hpp"
+#include "localization/ekf/ekfLoop.hpp"
 
 #include <chrono>
 
@@ -14,7 +14,7 @@ static int64_t nowUs() {
         std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-EkfRunner::EkfRunner(SerialLink& link, const BNO085& imu)
+EkfLoop::EkfLoop(SerialLink& link, const BNO085& imu)
     : m_link(link),
       m_imu(imu),
       m_main(FullEkfNoise{}) {
@@ -24,11 +24,11 @@ EkfRunner::EkfRunner(SerialLink& link, const BNO085& imu)
     });
 }
 
-EkfRunner::~EkfRunner() {
+EkfLoop::~EkfLoop() {
     stop();
 }
 
-bool EkfRunner::start(const Pose& startPose) {
+bool EkfLoop::start(const Pose& startPose) {
     if (m_running) {
         return false;
     }
@@ -45,11 +45,11 @@ bool EkfRunner::start(const Pose& startPose) {
     m_seeded = true;
 
     m_running = true;
-    m_thread = std::thread(&EkfRunner::run, this);
+    m_thread = std::thread(&EkfLoop::run, this);
     return true;
 }
 
-void EkfRunner::stop() {
+void EkfLoop::stop() {
     // run() exits after its current cycle
     m_running = false;
 
@@ -62,7 +62,7 @@ void EkfRunner::stop() {
     m_seeded = false;
 }
 
-std::optional<StampedPose> EkfRunner::mainPose(int64_t nowUs) const {
+std::optional<StampedPose> EkfLoop::mainPose(int64_t nowUs) const {
     // read once, cycle() can write it at any time
     const int64_t lastSampleUs = m_lastSampleUs;
 
@@ -74,12 +74,12 @@ std::optional<StampedPose> EkfRunner::mainPose(int64_t nowUs) const {
     return m_main.latest();
 }
 
-Twist EkfRunner::odomTwist() const {
+Twist EkfLoop::odomTwist() const {
     return m_odom.twist();
 }
 
-void EkfRunner::run() {
-    const std::chrono::microseconds period = std::chrono::microseconds(1000000 / EKF_RUNNER_RATE_HZ);
+void EkfLoop::run() {
+    const std::chrono::microseconds period = std::chrono::microseconds(1000000 / EKF_LOOP_RATE_HZ);
     std::chrono::steady_clock::time_point next = std::chrono::steady_clock::now();
 
     while (m_running) {
@@ -96,7 +96,7 @@ void EkfRunner::run() {
     }
 }
 
-void EkfRunner::cycle() {
+void EkfLoop::cycle() {
     // nothing from the brain yet
     const std::optional<SerialLink::Sample> sample = m_link.latestSample();
     if (!sample) {

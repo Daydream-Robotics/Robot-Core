@@ -110,7 +110,7 @@ if(ROBOTCORE_BUILD_NANO_EXE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         src/link/serialProtocol.cpp
         src/localization/imu/bno085.cpp
         src/localization/ekf/odomInputs.cpp
-        src/localization/ekf/ekfRunner.cpp
+        src/localization/ekf/ekfLoop.cpp
         ../shared/src/protocol/serialProtocol.cpp
     )
     target_compile_definitions(MPCController PRIVATE __jetson_nano__)

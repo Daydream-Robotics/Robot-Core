@@ -6,6 +6,8 @@
 
 #include "autonomous/autonomous.hpp"
 #include "config/constants.h"
+#include "localization/ekf/ekfLoop.hpp"
+#include "localization/imu/bno085.hpp"
 #include "localization/odometry.hpp"
 #include "motion/control/mpc.hpp"
 #include "motion/pathFollower.hpp"
@@ -16,26 +18,7 @@
 // The Nano runs everything: it reads the brain's STATE through SerialLink, runs the path
 // following controller and sends drive commands back in COMMAND. the brain only does I/O.
 
-/**
- * @brief the robot's latest pose, for the path follower
- *
- * the pose estimate (EKF) runs on the Nano but isn't part of this program yet.
- * replace the body with the EKF's latest pose: same frame as Pose (+x forward, +y left,
- * theta 0 along +y and pi/2 along +x) and the same field frame as the JerryIO paths
- * (seeded from the start pose Path::buildAllPathsFromJerryIO returns).
- * until then it returns nothing and the robot holds still
- *
- * @returns latest pose, or nothing if there isn't a good one
- */
- // TODO: remove this when EKF is addded
-static std::optional<Pose> latestPose() {
-    return std::nullopt;
-}
 
-// TODO (#191): once dev/EKF's main.cpp (latestPose, PathFollower) is merged into this stack:
-//   build an EkfRunner from the link and the BNO085, start() it with the auton's startPose
-//   latestPose() returns runner.mainPose(now), nothing keeps the MPC's stop-drive behavior
-//   log the pose age (now - tUs) each MPC step and flag it past EKF_POSE_MAX_AGE_US
 int main() {
     // link and path file settings are in config/constants.h ([NANO])
     Pose startPose{0.0, 0.0, 0.0};
@@ -48,6 +31,9 @@ int main() {
 
     const SerialProtocol::Transport transport = NANO_LINK_USE_USB ? SerialProtocol::Transport::USB : SerialProtocol::Transport::RS485;
     SerialLink link(NANO_LINK_DEVICE, NANO_LINK_BAUD, NANO_DE_GPIO, packets::buildLinkConfig(), transport);
+
+    BNO085 imu(BNO085::Config{});
+    EkfLoop ekfLoop(link, imu);
 
     // motion controllers (tuning in config/constants.h).
     MPC mpc;
