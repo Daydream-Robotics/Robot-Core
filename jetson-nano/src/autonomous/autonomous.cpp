@@ -1,9 +1,12 @@
 #include "autonomous/autonomous.hpp"
-#include "config/constants.h"
-#include <iostream>
 
-Autonomous::Autonomous(PathFollower& pathFollower, const SerialLink& link, const std::vector<ALS_Path>& paths, const std::vector<PathFlag>& flags)
-    : m_pathFollower(pathFollower), m_link(link), m_paths(paths), m_flags(flags), m_ticker(MPC_SAMPLE_PERIOD) {}
+#include "config/constants.h"
+
+#include <iostream>
+#include <utility>
+
+Autonomous::Autonomous(PathFollower& pathFollower, const SerialLink& link, const std::vector<ALS_Path>& paths, const std::vector<PathFlag>& flags, StartCallback onStart)
+    : m_pathFollower(pathFollower), m_link(link), m_paths(paths), m_flags(flags), m_ticker(MPC_SAMPLE_PERIOD), m_onStart(std::move(onStart)) {}
 
 bool Autonomous::enabled() const {
     const std::optional<SerialLink::Sample> sample = m_link.latestSample();
@@ -72,6 +75,10 @@ void Autonomous::run() {
         }
 
         std::cerr << "Autonomous started\n";
+        // reseed the pose before the first path
+        if (m_onStart) {
+            m_onStart();
+        }
         m_linkLost = false;
         for (std::size_t i = 0; i < m_paths.size(); i++) {
             if (!runPath(i)) {
