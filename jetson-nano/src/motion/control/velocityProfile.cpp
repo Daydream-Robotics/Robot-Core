@@ -1,13 +1,19 @@
 #include "motion/control/velocityProfile.hpp"
+
 #include "utils/mathHelpers.hpp"
+
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 template<class Drive>
 VelocityProfile<Drive>::VelocityProfile(const Limits& limits)
     : m_limits(limits),
       m_G(Drive::G(limits.geom)) {
-    // TODO: m_wheelMax[j] = 0.9 * 12 V steady state, same as MPCReference::build
+    // top speed each group plans for, 90% of its 12 V steady state (rad/s)
+    for (std::size_t i = 0; i < N; ++i) {
+        m_wheelMax[i] = 0.9 * 12.0 * m_limits.b[i] / m_limits.a[i];
+    }
 }
 
 template<class Drive>
@@ -66,15 +72,52 @@ double VelocityProfile<Drive>::timeAtS(double s) const {
 
 template<class Drive>
 double VelocityProfile<Drive>::capAt(const Sample& smp, bool reverse, HeadingMode mode, double holdTheta) const {
-    // TODO: heading the robot holds here: TANGENT follows smp.heading (+pi if reverse), HOLD keeps holdTheta
-    // TODO: turn per inch: |curvature| for TANGENT, 0 for HOLD
-    // TODO: per group: per_v = |G_x dx + G_y dy| + |G_w| kappa_h, cap = min(wheelMax / per_v)
-    // TODO: grip: cap = min(cap, sqrt(a_lat_max / |curvature|))
-    (void)smp;
-    (void)reverse;
-    (void)mode;
-    (void)holdTheta;
-    return 0.0;
+    // heading the robot holds at this sample
+    double robotHeading = 0.0;
+    // heading change per inch of travel (rad/in)
+    double kappaH = 0.0;
+    if (mode == HeadingMode::HOLD) {
+        robotHeading = holdTheta;
+        kappaH = 0.0;
+    }
+    else {
+        // TANGENT faces along the path, backwards on a reverse path
+        if (!reverse) {
+            robotHeading = smp.heading;
+        }
+        else {
+            robotHeading = utils::wrapAngle(smp.heading + M_PI);
+        }
+        kappaH = std::abs(smp.curvature);
+    }
+
+    // direction of travel relative to the robot (rad)
+    const double rel = smp.heading - robotHeading;
+    // forward and left parts of the travel, body frame
+    const double dx = std::cos(rel);
+    const double dy = -std::sin(rel);
+
+    // fastest the robot can go here (in/s)
+    double cap = std::numeric_limits<double>::infinity();
+
+    // motor limit: no group past its top speed
+    for (std::size_t i = 0; i < N; ++i) {
+        // group speed per 1 in/s of robot speed, travel plus the outside-wheel turn
+        const double perV = std::abs(m_G[i][0] * dx + m_G[i][1] * dy) + std::abs(m_G[i][2]) * kappaH;
+        // group doesn't move for this motion
+        if (perV < 1e-9) {
+            continue;
+        }
+        cap = std::min(cap, m_wheelMax[i] / perV);
+    }
+
+    // grip limit: sideways accel v^2 * curvature under a_lat_max
+    const double curv = std::abs(smp.curvature);
+    if (curv > 1e-6) {
+        cap = std::min(cap, std::sqrt(m_limits.a_lat_max / curv));
+    }
+
+    return cap;
 }
 
 template<class Drive>
