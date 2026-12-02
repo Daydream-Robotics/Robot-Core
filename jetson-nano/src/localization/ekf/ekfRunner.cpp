@@ -92,8 +92,20 @@ void EkfRunner::run() {
 }
 
 void EkfRunner::cycle() {
-    // TODO: newest link sample, skip if it is the same one as last cycle
-    // TODO: m_adapter.reset() if the link dropped since the last sample
-    // TODO: m_adapter.convert(sample, m_imu), m_odom.step(inputs) if it returned one
-    // TODO: m_lastSampleUs = the sample's time
+    // nothing from the brain yet
+    const std::optional<SerialLink::Sample> sample = m_link.latestSample();
+    if (!sample) {
+        return;
+    }
+
+    // newest sample time, for mainPose()'s stale check
+    if (sample->tNanoUs > m_lastSampleUs) {
+        m_lastSampleUs = sample->tNanoUs;
+    }
+
+    // the adapter skips repeats and restarts after a stall, onIncrement then feeds main_ekf_
+    const std::optional<OdomInputs> inputs = m_adapter.convert(*sample, m_imu);
+    if (inputs) {
+        m_odom.step(*inputs);
+    }
 }
