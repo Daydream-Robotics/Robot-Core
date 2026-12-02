@@ -120,7 +120,7 @@ public:
     std::optional<StampedPose> poseAt(int64_t tUs) const;
 
     /**
-     * @brief Measurements dropped for being older than the history (thread-safe).
+     * @brief Number of measurements dropped for being older than the history (thread-safe).
      *
      * @return int Count since construction.
      */
