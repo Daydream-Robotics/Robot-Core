@@ -42,11 +42,7 @@ bool StaticLayer::load(
             return false; 
     }
 
-    // Overrides are not supported in this version.
-    // Reject them rather than silently ignoring them.
-    if (!overrideFile.empty()) {
-        return false;
-    }
+
 
     try {
         // Open and parse the YAML configuration
@@ -58,6 +54,64 @@ bool StaticLayer::load(
         if (!walls || !walls.IsSequence()) {
             return false; 
         }
+
+        // Store field-specific offsets by shape name. 
+        std::unordered_map<std::string, Point> offsets; 
+
+        // Only load overrides if a file was provided. 
+        if (!overrideFile.empty()) {
+            const YAML::Node overrideConfig = 
+                YAML::LoadFile(overrideFile); 
+
+            const YAML::Node entries = 
+                overrideConfig["overrides"]; 
+
+            if (!entries || !entries.IsSequence()) {
+                return false; 
+            }
+
+            for (const auto& entry : entries) {
+                const std::string name =
+                    entry["name"].as<std::string>(); 
+
+                const double dx =
+                    entry["dx"].as<double>(); 
+
+                const double dy = 
+                    entry["dy"].as<double>(); 
+
+                // Reject invalid or duplicate offsets. 
+                if (name.empty() ||
+                    !std::isfinite(dx) ||
+                    !std::isfinite(dy) ||
+                    !offsets.emplace(
+                        name, Point{dx, dy}
+                    ).second) {
+                    return false; 
+                }
+            }
+        }
+
+        // Apply an offset to a coordinate if one exists. 
+        auto applyOffset = [&](Point point, 
+                                const std::string& name) {
+
+            const auto it = offsets.find(name); 
+
+            if (it != offsets.end()) {
+                point.x += it->second.x; 
+                point.y += it->second.y; 
+            }
+
+            if (!std::isfinite(point.x) ||
+                !std::isfinite(point.y)) {
+                throw std::invalid_argument(
+                    "Invalid coordinate after field offset"
+                ); 
+            }
+
+            return point; 
+        };
 
         // Build the replacement map separately
         StaticLayer newMap; 
@@ -114,7 +168,10 @@ bool StaticLayer::load(
             }
 
             newMap.sampleSegment(
-                start, end, spacingIn, name
+                applyOffset(start, name), 
+                applyOffset(end, name), 
+                spacingIn,
+                name
             ); 
         }
 
@@ -176,8 +233,12 @@ bool StaticLayer::load(
                     }
 
                     newMap.sampleCircle(
-                        center, radius, spacingIn, name
+                        applyOffset(center, name),
+                        radius,
+                        spacingIn, 
+                        name
                     ); 
+
                 } else if (type == "polygon") {
 
                     const YAML::Node points = 
@@ -193,7 +254,7 @@ bool StaticLayer::load(
 
                     for (const auto& coordinate : points) {
                         vertices.push_back(
-                            readPoint(coordinate)
+                            applyOffset(readPoint(coordinate), name)
                         ); 
                     }
 

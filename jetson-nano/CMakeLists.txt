@@ -109,6 +109,14 @@ target_link_libraries(static_layer_geometry_test PRIVATE
     robotcore_static_map
 )
 
+add_executable(static_layer_override_test
+        tests/staticLayerOverrideTest.cpp
+)
+
+target_link_libraries(static_layer_override_test PRIVATE
+        robotcore_static_map
+)
+
 # - - - - - - - - - - - - - - [NANO EXECUTABLE] - - - - - - - - - - - - - -
 # only built when jetson-nano/ is the top-level project (DreamSim's add_subdirectory skips it)
 # CMAKE_SOURCE_DIR check instead of PROJECT_IS_TOP_LEVEL, which needs cmake 3.21
