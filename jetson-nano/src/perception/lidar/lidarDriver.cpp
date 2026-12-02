@@ -1,4 +1,5 @@
 #include "perception/lidar/lidarDriver.hpp"
+#include "config/constants.h"
 
 #include <algorithm>
 #include <chrono>
@@ -17,8 +18,6 @@
 #endif
 
 namespace {
-constexpr double PI = 3.14159265358979323846;
-constexpr double TWO_PI = 2.0 * PI;
 constexpr double INCHES_PER_MM = 1.0 / 25.4;
 constexpr size_t MAX_SAMPLES = 4096;
 // Sync times are fitted over this many recent sweeps (~1.6 s at 10 Hz).
@@ -194,13 +193,15 @@ bool LidarDriver::connectAndStart() {
     return true;
 }
 
-void LidarDriver::shutdownConnection(bool reset) {
+void LidarDriver::shutdownConnection(bool reset)
+{
     pollUartCounters();
     pollChecksumErrors();
     closeUartCounters();
     m_connected = false;
-    if (m_channel && m_drv && m_drv->isConnected())
-        m_channel->clearReadCache(); // flush buffered incoming bytes
+    if (m_channel && m_drv && m_drv->isConnected()){
+        m_channel->clearReadCache();
+    } // flush buffered incoming bytes
     if (m_drv) {
         // These calls can fail on a physically disconnected sensor; still clean up.
         if (m_drv->isConnected()) {

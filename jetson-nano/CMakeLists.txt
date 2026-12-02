@@ -228,6 +228,7 @@ if((WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
 
     target_include_directories(robotcore_lidar_driver PUBLIC
             "${CMAKE_CURRENT_SOURCE_DIR}/include"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../shared/include"
     )
 
     target_link_libraries(robotcore_lidar_driver PUBLIC
