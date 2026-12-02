@@ -37,7 +37,25 @@ int main() {
 
     // motion controllers (tuning in config/constants.h).
     MPC mpc;
-    PathFollower pathFollower(mpc, link, latestPose);
+    
+    // main_ekf_'s pose in the field frame for the MPC
+    PathFollower pathFollower(mpc, link, [&ekfLoop]() -> std::optional<Pose> {
+        const int64_t nowUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+
+        const std::optional<StampedPose> stamped = ekfLoop.mainPose(nowUs);
+        // unhealthy or not started yet
+        if (!stamped) {
+            return std::nullopt;
+        }
+
+        // should stay under one EKF cycle
+        const int64_t ageUs = nowUs - stamped->tUs;
+        if (ageUs > EKF_POSE_MAX_AGE_US) {
+            std::cerr << "EKF pose is " << ageUs << " us old, over the " << EKF_POSE_MAX_AGE_US << " us limit\n";
+        }
+
+        return stamped->pose;
+    });
     Autonomous autonomous(pathFollower, link, paths, pathFlags);
 
     if (!link.start()) {
