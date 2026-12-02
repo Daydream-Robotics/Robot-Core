@@ -29,7 +29,7 @@ void MotorOutput::apply(const MotorCommand& command) {
             
         const packets::GroupCmd& groupCommand = command.groups[i];
         // never send a NaN or infinite set point to a motor
-        if (!std::isfinite(GROUP_COMMAND.value)) {
+        if (!std::isfinite(groupCommand.value)) {
             group->brake();
             continue;
         }
