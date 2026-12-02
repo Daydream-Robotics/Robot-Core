@@ -147,6 +147,7 @@ public:
     void stop();
     /**
      * @brief Enables or disables Nano control of motor and ADI outputs.
+     * @details Waits for any in-flight command application to finish before returning.
      * @param value True to allow Nano outputs; false for local control.
      */
     void setNanoControl(bool value);

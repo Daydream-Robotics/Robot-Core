@@ -47,7 +47,10 @@ void SerialLink::stop() {
     m_serial.reset();
 }
 
-void SerialLink::setNanoControl(bool value) { m_nanoControl = value; }
+void SerialLink::setNanoControl(bool value) {
+    std::lock_guard<pros::Mutex> lock(m_mutex);
+    m_nanoControl = value;
+}
 
 packets::Error SerialLink::applyConfig(const brain::BrainConfiguration& cfg) {
     const auto& f = cfg.fixed;
