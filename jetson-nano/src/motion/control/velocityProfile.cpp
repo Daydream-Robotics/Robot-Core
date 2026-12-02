@@ -18,16 +18,49 @@ VelocityProfile<Drive>::VelocityProfile(const Limits& limits)
 
 template<class Drive>
 void VelocityProfile<Drive>::build(const ALS_Path& path, bool reverse, HeadingMode mode, double holdTheta, double vStart) {
-    // TODO: one ProfilePoint per sample, s from samples[i].s
-    // TODO: m_cap[i] = capAt(samples[i], ...)
-    // TODO: backward pass from the end at 0: v[i] = min(cap[i], sqrt(v[i+1]^2 + 2 a_max ds))
-    // TODO: forward pass from vStart: v[i] = min(v[i], sqrt(v[i-1]^2 + 2 accelAt(v[i-1]) ds))
-    // TODO: timestamps: t[i+1] = t[i] + 2 ds / (v[i] + v[i+1]), guard v = 0 at the ends
-    (void)path;
-    (void)reverse;
-    (void)mode;
-    (void)holdTheta;
-    (void)vStart;
+    const std::vector<Sample>& samples = path.getSamples();
+
+    // if there are no samples, clear the points and caps and return so valid() reports false
+    if (samples.empty()) {
+        m_pts.clear();
+        m_cap.clear();
+        return;
+    }
+
+    const std::size_t n = samples.size();
+    m_pts.assign(n, ProfilePoint{});
+    m_cap.assign(n, 0.0);
+
+    // start every point at its cap
+    for (std::size_t i = 0; i < n; ++i) {
+        m_pts[i].s = samples[i].s;
+        m_cap[i] = capAt(samples[i], reverse, mode, holdTheta);
+        m_pts[i].v = m_cap[i];
+    }
+
+    // backward pass: stopped at the end, and slow enough everywhere to brake for what's ahead
+    m_pts[n - 1].v = 0.0;
+    for (std::size_t i = n - 1; i-- > 0;) {
+        const double ds = m_pts[i + 1].s - m_pts[i].s;
+        m_pts[i].v = std::min(m_pts[i].v, std::sqrt(m_pts[i + 1].v * m_pts[i + 1].v + 2.0 * m_limits.a_max * ds));
+    }
+
+    // forward pass: start at the robot's speed and accelerate no faster than the motors allow
+    m_pts[0].v = std::min(m_pts[0].v, vStart);
+    for (std::size_t i = 1; i < n; ++i) {
+        const double ds = m_pts[i].s - m_pts[i - 1].s;
+        const double vPrev = m_pts[i - 1].v;
+        m_pts[i].v = std::min(m_pts[i].v, std::sqrt(vPrev * vPrev + 2.0 * accelAt(vPrev) * ds));
+    }
+
+    // timestamps: time to each point is distance over the average speed
+    m_pts[0].t = 0.0;
+    for (std::size_t i = 1; i < n; ++i) {
+        const double ds = m_pts[i].s - m_pts[i - 1].s;
+        // average speed, at least 1e-3
+        const double vAvg = std::max(1e-3, (m_pts[i - 1].v + m_pts[i].v) / 2.0);
+        m_pts[i].t = m_pts[i - 1].t + ds / vAvg;
+    }
 }
 
 template<class Drive>
@@ -104,7 +137,7 @@ double VelocityProfile<Drive>::capAt(const Sample& smp, bool reverse, HeadingMod
     for (std::size_t i = 0; i < N; ++i) {
         // group speed per 1 in/s of robot speed, travel plus the outside-wheel turn
         const double perV = std::abs(m_G[i][0] * dx + m_G[i][1] * dy) + std::abs(m_G[i][2]) * kappaH;
-        // group doesn't move for this motion
+        // if this group doesn't move for this motion, skip it
         if (perV < 1e-9) {
             continue;
         }
