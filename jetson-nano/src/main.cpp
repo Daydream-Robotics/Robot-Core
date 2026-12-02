@@ -64,7 +64,17 @@ int main() {
     }
     installShutdownHandlers();
 
+    if (!imu.start()) {
+        std::cerr << "Could not start the BNO085\n";
+        return 1;
+    }
+
+    ekfLoop.start(startPose);
+
     autonomous.run();
+
+    ekfLoop.stop();
+    imu.stop();
 
     // give the link a few ticks to send the final stop
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
