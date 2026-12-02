@@ -485,7 +485,7 @@ private:
     #ifdef __jetson_nano__
     using Clock = std::chrono::steady_clock;
 
-    static constexpr size_t POS_HISTORY_SIZE = 16; ///< received positions kept, by stateSeq
+    static constexpr size_t POS_HISTORY_SIZE = 128; ///< received positions kept, by stateSeq, covers a gap up to ODOM_INPUT_STALL_DT
     static constexpr size_t CMD_TIMES_SIZE = 64; ///< command send times kept, by cmdSeq
     static constexpr int CONFIG_RETRY_TICKS = 20; ///< ticks between config resends
     static constexpr int LINK_DOWN_PERIODS = 5; ///< state periods without state before the link is down

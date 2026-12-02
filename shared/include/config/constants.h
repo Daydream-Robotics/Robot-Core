@@ -178,8 +178,8 @@ enum class DriveType {
 // starting values from the EKF design doc, tune with robot logs (jetson-nano/src/localization/ekf/odomEkf.cpp)
 
 // process noise, how fast the velocities can change between cycles
-constexpr double ODOM_EKF_ACCEL_SIGMA = 200.0; // linear acceleration std dev (in/s^2), about 0 to 60 in/s in 0.3 s
-constexpr double ODOM_EKF_ANG_ACCEL_SIGMA = 20.0; // angular acceleration std dev (rad/s^2), about 0 to 4 rad/s in 0.2 s
+constexpr double ODOM_EKF_ACCEL_SIGMA = 600.0; // linear acceleration std dev (in/s^2)
+constexpr double ODOM_EKF_ANG_ACCEL_SIGMA = 200.0; // angular acceleration std dev (rad/s^2)
 constexpr double ODOM_EKF_MAX_DT = 0.1; // longer gap between cycles is a link stall (s), velocity uncertainty is reopened
 
 // measurement noise per row, sigma = SIGMA_PER_IN * |ds| + FLOOR (+ IME turn term)
