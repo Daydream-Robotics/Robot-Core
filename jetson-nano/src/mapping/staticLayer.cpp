@@ -118,6 +118,115 @@ bool StaticLayer::load(
             ); 
         }
 
+        // Read fixed field elements, if present
+        const YAML::Node elements = config["elements"]; 
+
+        if (elements) {
+            if (!elements.IsSequence()) {
+                return false; 
+            }
+
+            // Convert a YAML coordinate pair into a Point
+            auto readPoint = [](const YAML::Node& node) -> Point {
+                if (!node || !node.IsSequence() || node.size() != 2) {
+                    throw std::invalid_argument(
+                        "Expected a 2D coordinate pair"
+                    ); 
+                }
+
+                Point point{
+                    node[0].as<double>(), 
+                    node[1].as<double>()
+                }; 
+
+                if (!std::isfinite(point.x) ||
+                    !std::isfinite(point.y) ||
+                    std::abs(point.x) > 10000.0 ||
+                    std::abs(point.y) > 10000.0) {
+                        throw std::invalid_argument(
+                            "Invalid field coordinate"
+                    );
+                }
+
+                return point; 
+            };
+
+            // Process each fixed field element
+            for (const auto& element : elements) {
+                const std::string name =
+                    element["name"].as<std::string>(); 
+
+                const std::string type = 
+                    element["type"].as<std::string>(); 
+
+                if (type == "circle") {
+
+                    const Point center =
+                        readPoint(element["center"]); 
+
+                    const double radius =
+                        element["radius"].as<double>(); 
+
+                    if (!std::isfinite(radius) ||
+                        radius <= 0.0 ||
+                        radius > 10000.0 ||
+                        (2.0 * std::acos(-1.0) * radius)
+                            / spacingIn > 100000.0) {
+                        return false; 
+                    }
+
+                    newMap.sampleCircle(
+                        center, radius, spacingIn, name
+                    ); 
+                } else if (type == "polygon") {
+
+                    const YAML::Node points = 
+                        element["points"]; 
+
+                    if (!points || !points.IsSequence() ||
+                        points.size() < 3 ||
+                        points.size() > 10000) {
+                        return false; 
+                    }
+
+                    std::vector<Point> vertices; 
+
+                    for (const auto& coordinate : points) {
+                        vertices.push_back(
+                            readPoint(coordinate)
+                        ); 
+                    }
+
+                    // Limit the total samples generated
+                    double perimeter = 0.0; 
+
+                    for (size_t i = 0; i < vertices.size(); ++i) {
+                        const Point& a = vertices[i]; 
+                        const Point& b =
+                            vertices[(i+1) % vertices.size()]; 
+
+                        perimeter += std::hypot(
+                            b.x - a.x, b.y - a.y
+                        ); 
+                    }
+
+                    if (!std::isfinite(perimeter) ||
+                        perimeter / spacingIn +
+                            2.0 * vertices.size() > 100000.0) {
+                        return false; 
+                    }
+
+                    newMap.samplePolygon(
+                        vertices, spacingIn, name
+                    ); 
+
+                } else {
+                    // Unknown geometry type
+                    return false; 
+                }
+            }
+        }
+
         // Build the new grid only after sampling succeeds
         newMap.buildGrid(); 
 
