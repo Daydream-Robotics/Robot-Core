@@ -9,6 +9,7 @@
 
 #include "config/linkConstants.hpp"
 #include <cstddef>
+#include <cstdint>
 
 /* - - - - - - - - - - - - - - [PORTS] - - - - - - - - - - - - - - */
 
@@ -235,6 +236,13 @@ constexpr int FULL_EKF_HISTORY_SIZE = 100;
 // start pose covariance for setPose() at a known start position
 constexpr double FULL_EKF_INIT_XY_SIGMA = 1.0; // start position std dev (in)
 constexpr double FULL_EKF_INIT_THETA_SIGMA = 0.035; // start heading std dev (rad), about 2 deg
+
+/* - - - - - - - - - - - - - - [EKF RUNNER] - - - - - - - - - - - - - - */
+// runs both EKFs on the Nano and feeds main_ekf_ to the MPC (jetson-nano/src/localization/ekf/ekfRunner.cpp)
+
+constexpr int EKF_RUNNER_RATE_HZ = 100; // EKF cycle rate (Hz), the MPC runs at 1 / MPC_SAMPLE_PERIOD
+constexpr int64_t EKF_POSE_MAX_AGE_US = 10000; // pose age the MPC should see, one EKF cycle (us)
+constexpr int64_t EKF_STALE_US = 100000; // no sample for this long means unhealthy, so the MPC stops (us)
 
 
 /* - - - - - - - - - - - - - - [LIDAR] - - - - - - - - - - - - - - */

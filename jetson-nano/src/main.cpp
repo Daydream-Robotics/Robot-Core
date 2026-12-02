@@ -32,6 +32,10 @@ static std::optional<Pose> latestPose() {
     return std::nullopt;
 }
 
+// TODO (#191): once dev/EKF's main.cpp (latestPose, PathFollower) is merged into this stack:
+//   build an EkfRunner from the link and the BNO085, start() it with the auton's startPose
+//   latestPose() returns runner.mainPose(now), nothing keeps the MPC's stop-drive behavior
+//   log the pose age (now - tUs) each MPC step and flag it past EKF_POSE_MAX_AGE_US
 int main() {
     // link and path file settings are in config/constants.h ([NANO])
     Pose startPose{0.0, 0.0, 0.0};
