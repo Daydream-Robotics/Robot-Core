@@ -1,6 +1,7 @@
 #include "localization/ekf/ekfLoop.hpp"
 
 #include <chrono>
+#include <iostream>
 
 #include "config/constants.h"
 
@@ -33,12 +34,9 @@ bool EkfLoop::start(const Pose& startPose) {
         return false;
     }
 
-    // seed main_ekf_ at the start pose with the known start uncertainty
-    const Eigen::Matrix3d cov = Eigen::Vector3d(FULL_EKF_INIT_XY_SIGMA * FULL_EKF_INIT_XY_SIGMA,
-                                                FULL_EKF_INIT_XY_SIGMA * FULL_EKF_INIT_XY_SIGMA,
-                                                FULL_EKF_INIT_THETA_SIGMA * FULL_EKF_INIT_THETA_SIGMA).asDiagonal();
-    const StampedPose pose = {nowUs(), startPose, cov};
-    m_main.setPose(pose);
+    // seed main_ekf_ at the start pose, reset() goes back to it at each auton start
+    m_startPose = startPose;
+    reset();
 
     // forget any sample from before the start
     m_adapter.reset();
@@ -113,4 +111,48 @@ void EkfLoop::cycle() {
     if (inputs != std::nullopt) {
         m_odom.step(*inputs);
     }
+}
+
+void EkfLoop::reset() {
+    // seed main_ekf_ at the start pose with the known start uncertainty
+    const Eigen::Matrix3d cov = Eigen::Vector3d(FULL_EKF_INIT_XY_SIGMA * FULL_EKF_INIT_XY_SIGMA,
+                                                FULL_EKF_INIT_XY_SIGMA * FULL_EKF_INIT_XY_SIGMA,
+                                                FULL_EKF_INIT_THETA_SIGMA * FULL_EKF_INIT_THETA_SIGMA).asDiagonal();
+    const StampedPose pose = {nowUs(), m_startPose, cov};
+
+    // also clears main_ekf_'s history and queued measurements
+    m_main.setPose(pose);
+}
+
+std::optional<Pose> EkfLoop::latestPose() const {
+    // same clock as the link samples and main_ekf_'s stamps
+    const int64_t timeUs = nowUs();
+
+    // unhealthy or not started yet
+    const std::optional<StampedPose> stamped = mainPose(timeUs);
+    if (!stamped) {
+        return std::nullopt;
+    }
+
+    // ensure we're under one EKF cycle
+    const int64_t ageUs = timeUs - stamped->tUs;
+    if (ageUs > EKF_POSE_MAX_AGE_US) {
+        std::cerr << "EKF pose is " << ageUs << " us old, over the " << EKF_POSE_MAX_AGE_US << " us limit\n";
+    }
+
+    return stamped->pose;
+}
+
+std::function<std::optional<Pose>()> EkfLoop::poseSource() {
+    // PathFollower calls this every MPC step
+    return [this]() {
+        return latestPose();
+    };
+}
+
+std::function<void()> EkfLoop::resetCallback() {
+    // Autonomous calls this at the start of each auton
+    return [this]() {
+        reset();
+    };
 }

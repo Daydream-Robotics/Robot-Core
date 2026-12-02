@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <thread>
 
@@ -61,6 +62,32 @@ public:
      */
     Twist odomTwist() const;
 
+    /**
+     * @brief Puts main_ekf_ back at the start pose from start(), with the start covariance.
+     */
+    void reset();
+
+    /**
+     * @brief main_ekf_'s pose in the field frame for the MPC, warns when older than EKF_POSE_MAX_AGE_US.
+     *
+     * @return std::optional<Pose> Nothing while unhealthy, which makes PathFollower stop the drive.
+     */
+    std::optional<Pose> latestPose() const;
+
+    /**
+     * @brief Pose source for PathFollower. Must not outlive this EkfLoop.
+     *
+     * @return std::function<std::optional<Pose>()> Calls latestPose().
+     */
+    std::function<std::optional<Pose>()> poseSource();
+
+    /**
+     * @brief Callback for Autonomous that reseeds main_ekf_ when an auton starts. Must not outlive this EkfLoop.
+     *
+     * @return std::function<void()> Calls reset().
+     */
+    std::function<void()> resetCallback();
+
 private:
     /**
      * @brief The EKF thread: one cycle every 1 / EKF_LOOP_RATE_HZ until stop().
@@ -77,6 +104,7 @@ private:
     OdomInputAdapter m_adapter; ///< link samples to OdomInputs
     OdomEkf m_odom; ///< odom_ekf_
     FullEkf m_main; ///< main_ekf_
+    Pose m_startPose{0.0, 0.0, 0.0}; ///< pose from start(), reset() goes back to it
     std::thread m_thread; ///< runs run()
     std::atomic<bool> m_running{false}; ///< true while the thread should keep going
     std::atomic<bool> m_seeded{false}; ///< main_ekf_ has a start pose
