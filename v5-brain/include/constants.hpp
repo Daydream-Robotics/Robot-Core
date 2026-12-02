@@ -8,6 +8,7 @@
 #pragma once
 
 #include "brain/types.hpp"
+#include "robotConfig.hpp"
 
 #include <array>
 #include <cstdint>
@@ -43,5 +44,15 @@ inline constexpr char DESCORER_PORT = 'D';
 
 /// Stick layout manual control uses. Change this to switch drive modes.
 inline constexpr DriveMode DRIVE_MODE = DriveMode::Arcade;
+
+/// Robot geometry used by odometry and the tracking wheels, in inches.
+/// Carried over from the archived constants.h; re-measure if the robot has changed.
+inline constexpr shared::RobotConfig ROBOT_CONFIG{
+    .driveWheelDiameter = 3.25,
+    .driveGearRatio = 450.0 / 600.0, // 450 rpm wheel / 600 rpm cartridge
+    .trackWidth = 10.5,
+    .parallelTrackingWheel = {.diameter = 2.03895, .offset = 0.0},      // positive offset is right of tracking center
+    .perpendicularTrackingWheel = {.diameter = 2.0425, .offset = 0.0}  // positive offset is behind tracking center
+};
 
 } // namespace brain::constants

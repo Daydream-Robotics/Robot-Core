@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
+#include <utility>
 
 namespace brain {
 
@@ -64,7 +65,9 @@ MotorCommand toVoltageCommand(const std::array<double, N>& power) {
     MotorCommand command{};
     command.groupCount = static_cast<std::uint8_t>(N);
     for (std::size_t i = 0; i < N; ++i) {
-        command.groups[i] = {MotorCommandMode::Voltage, static_cast<float>(power[i] / largest * MAX_VOLTAGE_MV), 0};
+        command.groups[i] = {.mode = std::to_underlying(packets::GroupMode::VOLTAGE),
+                             .aux = 0,
+                             .value = static_cast<float>(power[i] / largest * MAX_VOLTAGE_MV)};
     }
     return command;
 }
@@ -103,6 +106,20 @@ MotorCommand xDrive(const DriverInput& input) {
     return toVoltageCommand(power);
 }
 
+/**
+ * @brief copies a Nano command's group commands into a MotorCommand
+ *
+ * @param nano validated command from the Nano; fixed.nGroups is its group count
+ * @return MotorCommand the same group commands
+ */
+MotorCommand fromNano(const NanoCommand& nano) {
+    MotorCommand command{};
+    // never trust a count past the array
+    command.groupCount = std::min<std::uint8_t>(nano.fixed.nGroups, packets::MAX_GROUPS);
+    command.groups = nano.groups;
+    return command;
+}
+
 } // namespace
 
 MotorCommand ManualControl::command(const DriverInput& input) {
@@ -137,7 +154,7 @@ MotorCommand ControlModeCoordinator::select(RobotMode mode,
         case RobotMode::Autonomous:
             // only trust the Nano when there is a command, it passed validation, and the link is up
             if (nanoCommand != nullptr && nanoCommand->valid && linkHealthy) {
-                return nanoCommand->motors;
+                return fromNano(*nanoCommand);
             }
             // otherwise stop rather than drive on a missing or stale command
             return MotorCommand{};
