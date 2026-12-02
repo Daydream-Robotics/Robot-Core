@@ -2,7 +2,10 @@
 
 // Math helpers shared by the brain and the Nano. Header-only and std only (no PROS, no Eigen).
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <vector>
 
 namespace utils {
 
@@ -16,6 +19,36 @@ inline double wrapAngle(double a) {
     while (a > M_PI) a -= 2.0 * M_PI;
     while (a < -M_PI) a += 2.0 * M_PI;
     return a;
+}
+
+/**
+ * @brief Finds the two neighbouring items a value falls between, by binary search.
+ *
+ * @tparam T Item type.
+ * @tparam Key Callable that returns an item's sorted value as a double.
+ * @param items Items sorted by key, low to high.
+ * @param x Value to look up.
+ * @param key Returns the sorted value of an item, e.g. [](const ProfilePoint& p) { return p.t; }.
+ * @return std::size_t Index i where x lies between key(items[i]) and key(items[i + 1]), clamped to [0, size - 2]. 0 when there are fewer than 2 items.
+ */
+template<class T, class Key>
+inline std::size_t findInterval(const std::vector<T>& items, double x, Key key) {
+    // if there are fewer than 2 items, there is no pair to bracket, return 0
+    if (items.size() < 2) {
+        return 0;
+    }
+
+    // first item whose key is above x
+    const auto above = std::upper_bound(items.begin(), items.end(), x, [&key](double value, const T& item) {
+        return value < key(item);
+    });
+
+    // the item before it is the left side of the bracket, clamped to [0, size - 2]
+    const std::size_t aboveIdx = static_cast<std::size_t>(above - items.begin());
+    if (aboveIdx == 0) {
+        return 0;
+    }
+    return std::min(aboveIdx - 1, items.size() - 2);
 }
 
 } // namespace utils
