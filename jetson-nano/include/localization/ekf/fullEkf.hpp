@@ -89,7 +89,7 @@ public:
     /**
      * @brief Subscribes to pose resets (LiDAR A10). Called once per accepted setPose(), after the state is set.
      *
-     * Register before the EKF thread starts.
+     * Register before the EKF thread starts. Callbacks must not call setPose().
      *
      * @param cb Called with the new pose.
      */
@@ -98,6 +98,8 @@ public:
 
     /**
      * @brief Applies queued measurements, then predicts forward by one odometry increment.
+     *
+     * Increments that start before the last setPose() are dropped.
      *
      * @param inc One cycle's motion in the previous pose's frame, from OdomEkf::onIncrement().
      */
@@ -197,6 +199,7 @@ private:
     Pose m_x{0.0, 0.0, 0.0}; ///< field pose
     Eigen::Matrix3d m_P = Eigen::Matrix3d::Identity(); ///< covariance of m_x (x, y, θ order, in² and rad²)
     int64_t m_tUs = 0; ///< time of the latest predict, Nano steady_clock (us)
+    int64_t m_resetUs = 0; ///< time of the last setPose(), increments starting before it are dropped (us)
     FullEkfNoise m_noise; ///< process inflation and gate
     UpdateResult m_lastUpdate; ///< most recent update, for lastUpdate()
     int m_rejectStreak = 0; ///< consecutive gate rejections, reset on an accepted update
@@ -204,7 +207,7 @@ private:
     int m_histHead = 0; ///< slot the next entry is written to
     int m_histCount = 0; ///< number of stored entries, up to FULL_EKF_HISTORY_SIZE
     int m_tooOld = 0; ///< measurements dropped for being older than the history
-    mutable std::mutex m_stateMutex; ///< guards m_x, m_P, m_tUs, m_lastUpdate, m_rejectStreak, history
+    mutable std::mutex m_stateMutex; ///< guards m_x, m_P, m_tUs, m_resetUs, m_lastUpdate, m_rejectStreak, history
     std::vector<PoseMeasurement> m_pending; ///< measurements waiting for the next predict()
     std::mutex m_pendingMutex; ///< guards m_pending, submit() runs on other threads
     std::vector<PoseCallback> m_resetCallbacks; ///< onPoseReset() subscribers

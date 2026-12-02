@@ -44,6 +44,8 @@ void FullEkf::setPose(const StampedPose& p) {
 
         // measurements stamped before the reset now count as too old
         m_tUs = p.tUs;
+        // increments that started before this reset are dropped
+        m_resetUs = p.tUs;
         // start state as the first history entry, no motion led to it
         pushHistory(PoseIncrement{p.tUs, p.tUs, Pose{0.0, 0.0, 0.0}, Eigen::Matrix3d::Zero()});
 
@@ -54,10 +56,15 @@ void FullEkf::setPose(const StampedPose& p) {
         reset = StampedPose{m_tUs, m_x, m_P};
     }
 
-    // onPoseReset() may add subscribers from another thread
-    std::lock_guard<std::mutex> lock(m_callbackMutex);
-    // tell subscribers after the state is set, outside m_stateMutex
-    for (const PoseCallback& cb : m_resetCallbacks) {
+    // copy the subscribers under the lock so a callback can call onPoseReset()
+    std::vector<PoseCallback> callbacks;
+    {
+        std::lock_guard<std::mutex> lock(m_callbackMutex);
+        callbacks = m_resetCallbacks;
+    }
+
+    // tell subscribers after both locks are released
+    for (const PoseCallback& cb : callbacks) {
         cb(reset);
     }
 }
@@ -79,6 +86,11 @@ void FullEkf::predict(const PoseIncrement& inc) {
     }
 
     std::lock_guard<std::mutex> lock(m_stateMutex);
+
+    // if the increment started before the last reset, drop it
+    if (inc.t0Us < m_resetUs) {
+        return;
+    }
 
     // move the state forward one cycle
     propagate(inc);
