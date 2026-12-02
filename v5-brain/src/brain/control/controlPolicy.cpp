@@ -64,7 +64,8 @@ MotorCommand toVoltageCommand(const std::array<double, N>& power) {
     MotorCommand command{};
     command.groupCount = static_cast<std::uint8_t>(N);
     for (std::size_t i = 0; i < N; ++i) {
-        command.groups[i] = {MotorCommandMode::Voltage, static_cast<float>(power[i] / largest * MAX_VOLTAGE_MV), 0};
+        command.groups[i] = {static_cast<std::uint8_t>(packets::GroupMode::VOLTAGE), 0,
+                             static_cast<float>(power[i] / largest * MAX_VOLTAGE_MV)};
     }
     return command;
 }
@@ -137,7 +138,10 @@ MotorCommand ControlModeCoordinator::select(RobotMode mode,
         case RobotMode::Autonomous:
             // only trust the Nano when there is a command, it passed validation, and the link is up
             if (nanoCommand != nullptr && nanoCommand->valid && linkHealthy) {
-                return nanoCommand->motors;
+                MotorCommand command{};
+                command.groupCount = nanoCommand->fixed.nGroups;
+                command.groups = nanoCommand->groups;
+                return command;
             }
             // otherwise stop rather than drive on a missing or stale command
             return MotorCommand{};

@@ -20,29 +20,29 @@ void MotorOutput::apply(const MotorCommand& command) {
             continue; // skip null pointers
         }
 
-        if (i >= command.groupCount) {
+        if (i >= command.groupCount || i >= command.groups.size()) {
             group->brake(); // stop if no command for this group
             continue;
         }
             
-        const MotorGroupCommand& groupCommand = command.groups[i];
+        const packets::GroupCmd& groupCommand = command.groups[i];
         // never send a NaN or infinite set point to a motor
         if (!std::isfinite(groupCommand.value)) {
             group->brake();
             continue;
         }
 
-        switch (groupCommand.mode) {
-            case MotorCommandMode::Voltage:
+        switch (static_cast<packets::GroupMode>(groupCommand.mode)) {
+            case packets::GroupMode::VOLTAGE:
                 group->move_voltage(static_cast<std::int32_t>(std::lround(groupCommand.value)));
                 break;
-            case MotorCommandMode::Velocity:
+            case packets::GroupMode::VELOCITY:
                 group->move_velocity(static_cast<std::int32_t>(std::lround(groupCommand.value))); 
                 break;
-            case MotorCommandMode::Position:
-                group->move_absolute(groupCommand.value, groupCommand.auxiliary);
+            case packets::GroupMode::POSITION:
+                group->move_absolute(groupCommand.value, groupCommand.aux);
                 break;
-            case MotorCommandMode::Stop:
+            case packets::GroupMode::STOP:
             default:
                 group->brake();
                 break;
