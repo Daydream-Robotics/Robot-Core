@@ -51,7 +51,7 @@ public:
      * @brief main_ekf_'s newest pose for the MPC.
      *
      * @param nowUs Current Nano steady_clock time (us).
-     * @return std::optional<StampedPose> Nothing while unhealthy (not started, link down, or no sample for EKF_STALE_US).
+     * @return std::optional<StampedPose> Nothing while unhealthy (not started, link down, no sample for EKF_STALE_US, or main_ekf_'s pose older than EKF_STALE_US).
      */
     std::optional<StampedPose> mainPose(int64_t nowUs) const;
 

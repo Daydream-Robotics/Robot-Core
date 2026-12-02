@@ -69,7 +69,15 @@ std::optional<StampedPose> EkfLoop::mainPose(int64_t nowUs) const {
         return std::nullopt;
     }
 
-    return m_main.latest();
+    // read once so the stamp checked is the one returned
+    const StampedPose latest = m_main.latest();
+
+    // if main_ekf_ stopped moving return nullopt
+    if (nowUs - latest.tUs > EKF_STALE_US) {
+        return std::nullopt;
+    }
+
+    return latest;
 }
 
 Twist EkfLoop::odomTwist() const {
