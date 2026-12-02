@@ -18,10 +18,10 @@ EkfRunner::EkfRunner(SerialLink& link, const BNO085& imu)
     : m_link(link),
       m_imu(imu),
       m_main(FullEkfNoise{}) {
-        // every odom_ekf_ step moves main_ekf_ forward by the same increment
-        m_odom.onIncrement([this](const PoseIncrement& inc) {
-            m_main.predict(inc);
-        });
+    // every odom_ekf_ step moves main_ekf_ forward by the same increment
+    m_odom.onIncrement([this](const PoseIncrement& inc) {
+        m_main.predict(inc);
+    });
 }
 
 EkfRunner::~EkfRunner() {
@@ -50,7 +50,16 @@ bool EkfRunner::start(const Pose& startPose) {
 }
 
 void EkfRunner::stop() {
-    // TODO: m_running = false, join m_thread if joinable
+    // run() exits after its current cycle
+    m_running = false;
+
+    // the destructor calls this even if start() never ran
+    if (m_thread.joinable()) {
+        m_thread.join();
+    }
+
+    // no pose for the MPC once stopped
+    m_seeded = false;
 }
 
 std::optional<StampedPose> EkfRunner::mainPose(int64_t nowUs) const {
@@ -65,7 +74,21 @@ Twist EkfRunner::odomTwist() const {
 }
 
 void EkfRunner::run() {
-    // TODO: while m_running, cycle() then sleep until the next 1 / EKF_RUNNER_RATE_HZ tick
+    const std::chrono::microseconds period = std::chrono::microseconds(1000000 / EKF_RUNNER_RATE_HZ);
+    std::chrono::steady_clock::time_point next = std::chrono::steady_clock::now();
+
+    while (m_running) {
+        cycle();
+
+        // fixed ticks, so the time cycle() takes doesn't slow the rate
+        next += period;
+
+        // after a stall, restart the ticks from now
+        if (std::chrono::steady_clock::now() > next) {
+            next = std::chrono::steady_clock::now();
+        }
+        std::this_thread::sleep_until(next);
+    }
 }
 
 void EkfRunner::cycle() {
