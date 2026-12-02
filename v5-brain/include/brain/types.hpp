@@ -21,6 +21,17 @@ enum class RobotMode : std::uint8_t {
     Autonomous
 };
 
+/** @brief Stick layout used by manual control to drive the drivetrain. */
+enum class DriveMode : std::uint8_t {
+    /// Left stick Y drives forward/back, right stick X turns. Uses the left and right drive groups.
+    Arcade,
+    /// Left stick Y drives the left side, right stick Y drives the right side.
+    Tank,
+    /// Holonomic X-drive: left stick Y forward/back, left stick X strafes, right stick X turns.
+    /// Uses four groups, one per wheel.
+    XDrive
+};
+
 /** @brief Snapshot of the master controller's current input. */
 struct DriverInput {
     /// Controller axes in LX, LY, RX, RY order, each in the range -127 to 127.
