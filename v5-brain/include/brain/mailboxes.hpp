@@ -32,26 +32,4 @@ private:
     bool hasValue_ = false;
 };
 
-/** @brief Shares the most recently received NanoCommand between tasks. */
-class NanoCommandMailbox {
-public:
-    /** @brief Publish a new Nano command for readers.
-     *  @param command Command value to copy into the mailbox.
-     */
-    void publish(const NanoCommand& command);
-    /** @brief Read the most recently published Nano command.
-     *  @param command Receives the copied command when one has been published.
-     *  @return True if a command value is available; false before the first publish.
-     */
-    bool read(NanoCommand& command) const;
-
-private:
-    /// Protects the command and availability flag during cross-task access.
-    mutable pros::Mutex mutex_;
-    /// Latest value supplied to @ref publish.
-    NanoCommand command_{};
-    /// True after the first successful publication.
-    bool hasValue_ = false;
-};
-
 } // namespace brain

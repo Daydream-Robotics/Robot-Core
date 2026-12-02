@@ -105,7 +105,7 @@ public:
           driverInput(controller),
           motorOutput(motorGroups.data(), motorGroups.size()),
           acquisitionTask(sensors, driverInput, states, backupOdometry),
-          controlTask(coordinator, motorOutput, states, commands),
+          controlTask(coordinator, motorOutput, states),
           nanoLink(controller, {&leftDrive, &rightDrive}, {&parallelRotation, &perpendicularRotation}, adiOutputs()),
           // no boot config: the link starts unconfigured and the Nano sends CONFIG
           serialLink(nanoLink, {}, NANO_PORT, NANO_BAUD, NANO_TRANSPORT),
@@ -142,7 +142,6 @@ public:
     MotorOutput motorOutput;
     ControlModeCoordinator coordinator;
     BrainStateMailbox states;
-    NanoCommandMailbox commands;
     AcquisitionTask acquisitionTask;
     ControlTask controlTask;
 
@@ -185,6 +184,7 @@ void Robot::initialize() {
     c.imu.reset(true);
 
     c.backupOdometry.setEnabled(true);
+    c.backupOdometry.reset(shared::Pose{ .x = 0.0, .y = 0.0, .heading = 0.0 });
     c.acquisitionTask.start();
 
     // start safe: local control disabled, Nano not allowed to drive

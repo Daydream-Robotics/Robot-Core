@@ -87,9 +87,8 @@ names concise while the include paths group files by responsibility.
   requested motor outputs.
 - **`NanoCommand`** carries a motor command received from the Nano.
 
-The mailbox classes in `brain/mailboxes.hpp` provide latest-value handoffs
-between concurrent tasks: **`BrainStateMailbox`** publishes and reads
-`BrainState`, and **`NanoCommandMailbox`** publishes and reads `NanoCommand`.
+**`BrainStateMailbox`** in `brain/mailboxes.hpp` provides a latest-value
+handoff of `BrainState` between concurrent tasks.
 
 ### Sensor acquisition
 
@@ -114,23 +113,21 @@ not a physical sensor.
   the PROS master controller to a `DriverInput` snapshot.
 - **`brain::ManualControl`** (`brain/control/controlPolicy.hpp`) maps driver
   input to a motor command.
-- **`brain::ControlModeCoordinator`** selects the command source for the
-  current robot mode using Brain state, driver input, and Nano-link health.
+- **`brain::ControlModeCoordinator`** selects local motor commands based on
+  the current robot mode and driver input.
 - **`brain::MotorOutput`** (`brain/control/motorOutput.hpp`) adapts abstract
   motor commands to the configured PROS motor groups and provides a stop
   operation.
-- **`brain::ControlTask`** periodically reads the latest state and Nano
-  command, selects the applicable command through the coordinator, and applies
+- **`brain::ControlTask`** periodically reads the latest state, selects the
+  applicable local command through the coordinator, and applies
   it through `MotorOutput`.
 
 ### Nano communication
 
-- **`brain::NanoLink`** (`brain/communication/nanoLink.hpp`) is the Brain-side
-  adapter over the shared `SerialProtocol`. It sends Brain configuration and
-  exchanges Brain state for a Nano response. **`brain::LinkExchange`** describes
-  the result of one exchange.
-- **`brain::CommunicationTask`** periodically performs link exchanges and
-  publishes received Nano commands through `NanoCommandMailbox`.
+- **`brain::NanoLink`** (`brain/communication/nanoLink.hpp`) provides the
+  hardware interface used by `SerialLink` to sample devices and apply commands.
+- **`brain::CommunicationTask`** starts and stops the serial link, which
+  exchanges state and commands and applies Nano outputs directly.
 - **`packets`** in `shared/include/protocol/packets.hpp` defines the common wire
   structures. Transport and packet definitions are shared so each project
   uses the same protocol contract.
@@ -158,22 +155,22 @@ flowchart LR
     Acquire --> Driver[DriverInputReader]
     Acquire --> StateBox[BrainStateMailbox]
     StateBox --> Control[ControlTask]
-    StateBox --> Comms[CommunicationTask]
-    Comms <--> Link[NanoLink / SerialProtocol]
+    Robot --> Comms[CommunicationTask]
+    Comms <--> Link[SerialLink / NanoLink]
     Link <--> Nano[Jetson Nano]
-    Comms --> CmdBox[NanoCommandMailbox]
-    CmdBox --> Control
+    Link --> Motors[Motor groups]
     Control --> Policy[ControlModeCoordinator]
     Policy --> Output[MotorOutput]
+    Output --> Motors
     Sensors -. optional snapshot input .-> Odom[BackupOdometry]
     Odom --> SharedOdom[shared::Odometry]
 ```
 
 At a high level, PROS calls into `Robot`; the Brain gathers sensor and
-controller input into a published state; the control task combines that state
-with the current mode and any Nano command before sending a command to the
-motor output adapter. The communication task exchanges state and commands with
-the Nano. Backup odometry is a separate optional local estimate based on Brain
+controller input into a published state; the control task uses that state and
+the current mode to drive local motor output. The serial link exchanges state
+and commands with the Nano and applies its outputs directly. Backup odometry is
+a separate optional local estimate based on Brain
 sensor data. Exact task rates, fallback policy, and control algorithms belong
 to the implementation work for those interfaces.
 

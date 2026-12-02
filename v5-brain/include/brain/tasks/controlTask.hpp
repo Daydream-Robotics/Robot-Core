@@ -19,8 +19,8 @@ namespace brain {
 /**
  * @brief Coordinates control-mode selection and motor output in its own task.
  *
- * Periodically reads the latest @ref BrainState and @ref NanoCommand snapshots,
- * evaluates link health, delegates command selection to @ref ControlModeCoordinator,
+ * Periodically reads the latest @ref BrainState snapshot,
+ * delegates command selection to @ref ControlModeCoordinator,
  * and applies the resulting @ref MotorCommand via @ref MotorOutput.
  */
 class ControlTask {
@@ -28,16 +28,14 @@ public:
     /**
      * @brief Bind command selection, output, and task mailboxes.
      *
-     * @param coordinator Selects manual or Nano command behavior.
+     * @param coordinator Selects local command behavior.
      * @param output Applies selected commands to the motor groups.
      * @param states Source mailbox for current BrainState values.
-     * @param commands Source mailbox for NanoCommand values.
      * @note Referenced objects must outlive this task.
      */
     ControlTask(ControlModeCoordinator& coordinator,
                 MotorOutput& output,
-                BrainStateMailbox& states,
-                NanoCommandMailbox& commands);
+                BrainStateMailbox& states);
 
     /**
      * @brief Stop the control loop and clean up task resources on destruction.
@@ -81,9 +79,6 @@ private:
     MotorOutput& output_;
     /// Source of current controller and sensor state.
     BrainStateMailbox& states_;
-    /// Source of the latest command received from the Nano.
-    NanoCommandMailbox& commands_;
-
     /// Active operating mode shared safely with the task loop.
     std::atomic<RobotMode> mode_{RobotMode::Disabled};
     /// Lifecycle flag indicating whether the periodic loop should continue running.

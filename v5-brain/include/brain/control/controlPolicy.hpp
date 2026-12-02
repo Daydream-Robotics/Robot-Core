@@ -1,5 +1,5 @@
 /** @file controlPolicy.hpp
- *  @brief Interfaces for converting operator or Nano input into motor commands.
+ *  @brief Interfaces for converting operator input into motor commands.
  */
 
 #pragma once
@@ -21,17 +21,13 @@ public:
 /** @brief Selects the command source appropriate for the robot's current mode. */
 class ControlModeCoordinator {
 public:
-    /** @brief Select a motor command using mode, operator input, and Nano health.
+    /** @brief Select a local motor command using mode and operator input.
      *  @param mode Current robot mode.
      *  @param input Latest driver input, used when the selected mode requires it.
-     *  @param nanoCommand Optional latest command from the Nano; may be null when absent.
-     *  @param linkHealthy Whether the Nano link is considered usable by the caller.
      *  @return Motor command selected for the current mode and available inputs.
      */
     MotorCommand select(RobotMode mode,
-                        const DriverInput& input,
-                        const NanoCommand* nanoCommand,
-                        bool linkHealthy) const;
+                        const DriverInput& input) const;
 };
 
 } // namespace brain
