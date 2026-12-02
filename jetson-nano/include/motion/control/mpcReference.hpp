@@ -2,6 +2,7 @@
 #define _MPC_REFERENCE_HPP_
 
 #include "motion/pathing/arclengthSplining.hpp"
+#include "motion/control/velocityProfile.hpp"
 #include "config/constants.h"
 #include "localization/odometry.hpp"
 #include "mpc/drivetrain.hpp"
@@ -10,12 +11,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-
-//how the reference heading is chosen along the path
-enum class HeadingMode : uint8_t {
-    TANGENT, //face along the path (backwards on a reverse path), the only mode a diff drive can follow
-    HOLD //keep the heading the robot had on the first build after reset(), X and H drives only
-};
 
 //builds the MPC reference trajectory: F+1 target poses (x, y, theta) rolled out along an ALS path
 //headings use the Pose convention (0 along +y, pi/2 along +x), the same as ALS_Path headings
@@ -46,6 +41,7 @@ class MPCReference {
         void reset() {
             m_v_ref = -1.0;
             m_have_hold = false;
+            // TODO: m_path = nullptr so the next build() plans a new profile, m_tau = 0
         }
 
         //roll out F+1 reference poses from the closest sample idx (idx must be a valid sample index)
@@ -67,6 +63,9 @@ class MPCReference {
         //heading HOLD keeps, latched on the first build after reset()
         double m_hold_theta = 0.0;
         bool m_have_hold = false;
+        VelocityProfile<Drive> m_profile; ///< speed and time along the current path, planned once per path
+        const ALS_Path* m_path = nullptr; ///< path the profile was planned for, nullptr plans on the next build()
+        double m_tau = 0.0; ///< trajectory clock: time along the profile the first stage targets (s)
 };
 
 #endif

@@ -8,7 +8,8 @@ template<class Drive, std::size_t F>
 MPCReference<Drive, F>::MPCReference(const Params& params)
     : m_params(params),
       m_G(Drive::G(params.geom)),
-      m_K(Drive::K(params.geom)) {
+      m_K(Drive::K(params.geom)),
+      m_profile(typename VelocityProfile<Drive>::Limits{params.geom, params.a, params.b, params.a_max, params.a_lat_max}) {
     //a diff drive can only face along its path
     if constexpr (!Drive::HOLONOMIC) {
         m_params.heading = HeadingMode::TANGENT;
@@ -18,6 +19,12 @@ MPCReference<Drive, F>::MPCReference(const Params& params)
 //build reference trajectory
 template<class Drive, std::size_t F>
 typename MPCReference<Drive, F>::ZRef MPCReference<Drive, F>::build(const Pose& currentPose, const ALS_Path& path, std::size_t idx, bool reverse, const VecM& omega) {
+    // TODO (velocity profile): replace the rollout below with
+    //   1. new path (m_path != &path): latch HOLD, m_profile.build(path, reverse, mode, hold, measured speed), m_tau = 0, m_path = &path
+    //   2. advance the clock: m_tau += h
+    //      robot's s (samples[idx].s) behind sAt(m_tau) by more than MPC_REF_MAX_LAG_IN: m_tau = timeAtS(robot s)
+    //      behind by more than MPC_REF_REPLAN_LAG_IN: m_profile.replanFrom(robot s, measured speed) first
+    //   3. stage i: s = sAt(m_tau + i h), pose = sampleAtArcLength(s), heading and rate limit as below
     const std::vector<Sample>& samples = path.getSamples();
     const double s_end = samples.back().s;
     constexpr double INF = std::numeric_limits<double>::infinity();
