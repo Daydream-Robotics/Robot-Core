@@ -63,10 +63,15 @@ void EkfRunner::stop() {
 }
 
 std::optional<StampedPose> EkfRunner::mainPose(int64_t nowUs) const {
-    // TODO: nothing if not seeded, the link is down, or nowUs - m_lastSampleUs > EKF_STALE_US
-    // TODO: otherwise m_main.latest()
-    (void)nowUs;
-    return std::nullopt;
+    // read once, cycle() can write it at any time
+    const int64_t lastSampleUs = m_lastSampleUs;
+
+    // unhealthy: not started, link down, no sample yet, or the EKF stopped getting samples
+    if (!m_seeded || !m_link.linkUp() || lastSampleUs == 0 || nowUs - lastSampleUs > EKF_STALE_US) {
+        return std::nullopt;
+    }
+
+    return m_main.latest();
 }
 
 Twist EkfRunner::odomTwist() const {
@@ -105,7 +110,7 @@ void EkfRunner::cycle() {
 
     // the adapter skips repeats and restarts after a stall, onIncrement then feeds main_ekf_
     const std::optional<OdomInputs> inputs = m_adapter.convert(*sample, m_imu);
-    if (inputs) {
+    if (inputs != std::nullopt) {
         m_odom.step(*inputs);
     }
 }
