@@ -37,27 +37,39 @@ int main() {
 
     // motion controllers (tuning in config/constants.h).
     MPC mpc;
-    
+
     // main_ekf_'s pose in the field frame for the MPC
     PathFollower pathFollower(mpc, link, ekfLoop.poseSource());
-    
-    Autonomous autonomous(pathFollower, link, paths, pathFlags);
 
-    if (!link.start()) {
-        std::cerr << "Could not start the brain link\n";
-        return 1;
-    }
+    // reseeds main_ekf_ at the start pose when each auton starts
+    Autonomous autonomous(pathFollower, link, paths, pathFlags, ekfLoop.resetCallback());
+
     installShutdownHandlers();
 
-    if (!imu.start()) {
-        std::cerr << "Could not start the BNO085\n";
-        return 1;
+    // keep trying until the brain link opens
+    while (!link.start()) {
+        if (shutdownRequested()) {
+            return 0;
+        }
+        std::cerr << "Could not start the brain link, retrying\n";
+        std::this_thread::sleep_for(std::chrono::milliseconds(NANO_START_RETRY_MS));
     }
 
+    // heading for odom_ekf_, retried the same way
+    while (!imu.start()) {
+        if (shutdownRequested()) {
+            return 0;
+        }
+        std::cerr << "Could not start the BNO085, retrying\n";
+        std::this_thread::sleep_for(std::chrono::milliseconds(NANO_START_RETRY_MS));
+    }
+
+    // start main_ekf_ at the auton's first pose
     ekfLoop.start(startPose);
 
     autonomous.run();
 
+    // stop the loop before the IMU it reads
     ekfLoop.stop();
     imu.stop();
 

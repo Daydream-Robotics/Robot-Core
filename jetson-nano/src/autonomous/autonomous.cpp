@@ -6,7 +6,7 @@
 #include <utility>
 
 Autonomous::Autonomous(PathFollower& pathFollower, const SerialLink& link, const std::vector<ALS_Path>& paths, const std::vector<PathFlag>& flags, StartCallback onStart)
-    : m_pathFollower(pathFollower), m_link(link), m_paths(paths), m_flags(flags), m_ticker(MPC_SAMPLE_PERIOD), m_onStart(std::move(onStart)) {}
+    : m_pathFollower(pathFollower), m_link(link), m_onStart(std::move(onStart)), m_paths(paths), m_flags(flags), m_ticker(MPC_SAMPLE_PERIOD) {}
 
 bool Autonomous::enabled() const {
     const std::optional<SerialLink::Sample> sample = m_link.latestSample();
