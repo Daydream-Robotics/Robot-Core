@@ -90,7 +90,8 @@ IcpResult Icp::align(const std::vector<Eigen::Vector2d>& points,
                      const Pose& tInit, double tau, double sigma) const {
     IcpResult result;
     result.pose = tInit;
-    const double kappa = sigma / 3.0;
+    // kernel scale (in²), so kappa + e^2 adds two squared lengths
+    const double kappa = (sigma / 3.0) * (sigma / 3.0);
     if (points.size() < LIDAR_ICP_MIN_CORRESPONDENCES ||
         !std::isfinite(tInit.x) || !std::isfinite(tInit.y) || !std::isfinite(tInit.theta) ||
         !std::isfinite(tau) || tau <= 0.0 ||
@@ -233,11 +234,12 @@ std::optional<MapPoint> Icp::match(const Eigen::Vector2d& source, double tau) co
 }
 
 double Icp::weight(double error, double kappa) {
+    // if the error or kappa isn't usable, give the point no weight
     if (!std::isfinite(error) || !std::isfinite(kappa) || kappa <= 0.0) {
         return 0.0;
     }
-    // Geman-McClure: w = [kappa^2 / (kappa^2 + error^2)]^2.
-    const double ratio = kappa / std::hypot(kappa, error);
-    const double ratio2 = ratio * ratio;
-    return ratio2 * ratio2;
+
+    // Geman–McClure IRLS weight, rho'(e) / e = kappa / (kappa + e^2)^2
+    const double denom = kappa + error * error;
+    return kappa / (denom * denom);
 }
