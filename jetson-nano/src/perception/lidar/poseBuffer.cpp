@@ -8,7 +8,7 @@
 #include "config/constants.h"
 #include "utils/mathHelpers.hpp"
 
-void PoseBuffer::push(uint64_t tUs, const Pose& pose) {
+void PoseBuffer::push(int64_t tUs, const Pose& pose) {
     // one writer, readers wait
     std::lock_guard<std::mutex> lock(m_mutex);
 
@@ -28,9 +28,17 @@ void PoseBuffer::push(uint64_t tUs, const Pose& pose) {
             return;
         }
 
-        // odometry stalled, log it and still store the sample
+        // odometry stalled, count it and still store the sample
         if ((tUs - latestSample.tUs) > LIDAR_POSE_GAP_US) {
-            std::fprintf(stderr, "[PoseBuffer] odom gap of %" PRIu64 " us\n", tUs - latestSample.tUs);
+            ++m_gapsSinceLog;
+
+            // if nothing was logged yet or the last gap log was LIDAR_POSE_GAP_LOG_US ago, print this gap and the count since then
+            if (m_lastGapLogUs == 0 || tUs - m_lastGapLogUs >= LIDAR_POSE_GAP_LOG_US) {
+                std::fprintf(stderr, "[PoseBuffer] odom gap of %" PRId64 " us (%d since the last log)\n",
+                             tUs - latestSample.tUs, m_gapsSinceLog);
+                m_lastGapLogUs = tUs;
+                m_gapsSinceLog = 0;
+            }
         }
     }
 
@@ -44,7 +52,7 @@ void PoseBuffer::push(uint64_t tUs, const Pose& pose) {
     // average odom rate over the full buffer
     if (m_count == LIDAR_POSE_BUFFER_CAPACITY) {
         const int oldest = m_head;
-        const uint64_t spanUs = tUs - m_samples[oldest].tUs;
+        const int64_t spanUs = tUs - m_samples[oldest].tUs;
         const double hz = (LIDAR_POSE_BUFFER_CAPACITY - 1) * 1e6 / static_cast<double>(spanUs);
 
         // log once when the rate drops, again only after it recovers
@@ -58,7 +66,7 @@ void PoseBuffer::push(uint64_t tUs, const Pose& pose) {
     }
 }
 
-std::optional<Pose> PoseBuffer::poseAt(uint64_t tUs) const {
+std::optional<Pose> PoseBuffer::poseAt(int64_t tUs) const {
     std::lock_guard<std::mutex> lock(m_mutex);
 
     // nothing stored yet
@@ -124,6 +132,9 @@ void PoseBuffer::clear() {
     m_head = 0;
     m_count = 0;
     m_lowRateLogged = false;
+    // the first gap after a clear is logged
+    m_lastGapLogUs = 0;
+    m_gapsSinceLog = 0;
 }
 
 Pose PoseBuffer::interpolate(const Sample& a, const Sample& b, double alpha) {

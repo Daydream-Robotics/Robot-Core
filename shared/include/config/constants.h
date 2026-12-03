@@ -119,8 +119,9 @@ constexpr double LIDAR_1_HEIGHT_IN = 8.0; // scan plane height, below the field 
 
 // odom_ekf_ pose buffer
 constexpr int LIDAR_POSE_BUFFER_CAPACITY = 200; // poses kept, 1 s at 200 Hz
-constexpr uint64_t LIDAR_POSE_EXTRAPOLATE_US = 5000; // poseAt() returns the newest pose up to this far past it (us)
-constexpr uint64_t LIDAR_POSE_GAP_US = 30000; // gap between odom poses that gets logged (us)
+constexpr int64_t LIDAR_POSE_EXTRAPOLATE_US = 5000; // poseAt() returns the newest pose up to this far past it (us)
+constexpr int64_t LIDAR_POSE_GAP_US = 30000; // gap between odom poses that gets logged (us)
+constexpr int64_t LIDAR_POSE_GAP_LOG_US = 1000000; // at most one odom gap log per this long (us)
 constexpr double LIDAR_POSE_MIN_HZ = 50.0; // odom rate below this gets logged once (Hz)
 
 // deskew and scan merge
