@@ -107,8 +107,9 @@ constexpr double LIDAR_1_PSI_RAD = 0.0; // mount yaw plus the C1's 0 deg offset,
 constexpr double LIDAR_1_HEIGHT_IN = 8.0; // scan plane height, below the field wall top (#144)
 
 // odom_ekf_ pose buffer
-constexpr uint64_t LIDAR_POSE_EXTRAPOLATE_US = 5000; // poseAt() returns the newest pose up to this far past it (us)
-constexpr uint64_t LIDAR_POSE_GAP_US = 30000; // gap between odom poses that gets logged (us)
+constexpr int64_t LIDAR_POSE_EXTRAPOLATE_US = 5000; // poseAt() returns the newest pose up to this far past it (us)
+constexpr int64_t LIDAR_POSE_GAP_US = 30000; // gap between odom poses that gets logged (us)
+constexpr int64_t LIDAR_POSE_GAP_LOG_US = 1000000; // at most one odom gap log per this long (us)
 constexpr double LIDAR_POSE_MIN_HZ = 50.0; // odom rate below this gets logged once (Hz)
 
 
