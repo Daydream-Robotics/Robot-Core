@@ -26,7 +26,7 @@ uint64_t ScanMerger::deskewScan(const RobotScan& scan, const PoseBuffer& poses, 
         }
 
         // heading change from the point's time to the reference
-        const double dTheta = utils::normalizeAngle(pose->theta - ref.theta);
+        const double dTheta = utils::wrapAngle(pose->theta - ref.theta);
         const double c = std::cos(dTheta);
         const double s = std::sin(dTheta);
 
