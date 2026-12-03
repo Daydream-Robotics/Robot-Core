@@ -77,10 +77,14 @@ void FullEkf::onPoseReset(PoseCallback cb) {
     m_resetCallbacks.push_back(std::move(cb));
 }
 
+void FullEkf::onUpdate(UpdateCallback cb) {
+    // TODO(#192): add cb to m_updateCallbacks under m_callbackMutex, same as onPoseReset()
+    (void)cb;
+}
 
 void FullEkf::predict(const PoseIncrement& inc) {
-    // apply queued measurements first
-    drainQueue();
+    // apply queued measurements first, tagged with this cycle for the log
+    drainQueue(inc.t1Us);
 
     // skip an increment with a NaN or infinity
     if (!(std::isfinite(inc.delta.x) && std::isfinite(inc.delta.y) && std::isfinite(inc.delta.theta) && inc.cov.allFinite())) {
@@ -204,7 +208,12 @@ UpdateResult FullEkf::update(const PoseMeasurement& m) {
     return result;
 }
 
-void FullEkf::drainQueue() {
+void FullEkf::drainQueue(int64_t cycleUs) {
+    // TODO(#192): build an UpdateRecord per measurement (cycleUs, the measurement, its UpdateResult,
+    // tooOld if applyLate() dropped it), then after the state lock is released copy m_updateCallbacks
+    // under m_callbackMutex and call each one with every record, same pattern as setPose()
+    (void)cycleUs;
+
     // take every queued measurement, m_pending is left empty
     std::vector<PoseMeasurement> batch;
     {

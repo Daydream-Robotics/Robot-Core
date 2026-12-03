@@ -15,14 +15,19 @@ static int64_t nowUs() {
         std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-EkfLoop::EkfLoop(SerialLink& link, const BNO085& imu)
+EkfLoop::EkfLoop(SerialLink& link, const BNO085& imu, EkfLogger* log)
     : m_link(link),
       m_imu(imu),
+      m_log(log),
+      m_heading(imu, log),
       m_main(FullEkfNoise{}) {
     // every odom_ekf_ step moves main_ekf_ forward by the same increment
     m_odom.onIncrement([this](const PoseIncrement& inc) {
         m_main.predict(inc);
+        // TODO(#192): if m_log isn't nullptr, logMain(m_main.latest())
     });
+
+    // TODO(#192): if m_log isn't nullptr, m_main.onUpdate() -> logUpdate(record), and m_main.onPoseReset() -> logReset(pose)
 }
 
 EkfLoop::~EkfLoop() {
@@ -112,12 +117,18 @@ void EkfLoop::cycle() {
     // newest sample time, for mainPose()'s stale check
     if (sample->tNanoUs > m_lastSampleUs) {
         m_lastSampleUs = sample->tNanoUs;
+        // TODO(#192): if m_log isn't nullptr, setPaused(sample->status & packets::status::DISABLED, sample->tNanoUs)
+        //             first, so a disabled robot's rows are skipped from this sample on
+        // TODO(#192): if m_log isn't nullptr, logSample(*sample), only new samples so repeats aren't logged twice
     }
 
     // the adapter skips repeats and restarts after a stall, onIncrement then feeds main_ekf_
-    const std::optional<OdomInputs> inputs = m_adapter.convert(*sample, m_imu);
+    // m_heading answers from m_imu and logs each answer for replay
+    const std::optional<OdomInputs> inputs = m_adapter.convert(*sample, m_heading);
     if (inputs != std::nullopt) {
+        // TODO(#192): if m_log isn't nullptr, logInputs(*inputs)
         m_odom.step(*inputs);
+        // TODO(#192): if m_log isn't nullptr, logOdom(inputs->tUs, m_odom.state(), m_odom.covariance(), m_odom.health())
     }
 }
 

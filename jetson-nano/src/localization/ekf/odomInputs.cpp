@@ -5,7 +5,7 @@
 #include "config/constants.h"
 #include "protocol/packets.hpp"
 
-std::optional<OdomInputs> OdomInputAdapter::convert(const SerialLink::Sample& sample, const BNO085& imu) {
+std::optional<OdomInputs> OdomInputAdapter::convert(const SerialLink::Sample& sample, const HeadingSource& imu) {
     // if the sample's positions are unknown, start over from it and return nothing
     if (!sample.positionsKnown) {
         rememberSample(sample);

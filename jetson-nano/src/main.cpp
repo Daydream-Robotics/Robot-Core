@@ -32,7 +32,10 @@ int main() {
     SerialLink link(NANO_LINK_DEVICE, NANO_LINK_BAUD, NANO_DE_GPIO, packets::buildLinkConfig(), transport);
 
     BNO085 imu(BNO085::Config{});
-    EkfLoop ekfLoop(link, imu);
+
+    // TODO(#192): open an EkfLogger on EKF_LOG_ROOT + "/" + EkfLogger::runDirName(), warn and carry on unlogged if it fails
+    EkfLogger ekfLog;
+    EkfLoop ekfLoop(link, imu, &ekfLog);
 
     // motion controllers (tuning in config/constants.h).
     MPC mpc;

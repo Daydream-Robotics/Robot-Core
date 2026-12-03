@@ -4,7 +4,7 @@
 
 #include <Eigen/Dense>
 
-#include "localization/odometry.hpp"
+#include "localization/pose.hpp"
 
 // SE(2) pose math shared by both EKFs and the LiDAR pipeline, in the compass frame from
 // docs/FIELD_FRAME.md (+X forward, +Y left, theta 0 along +Y and CW positive), x/y in inches,

@@ -7,7 +7,7 @@
 #include <Eigen/Dense>
 
 #include "localization/ekf/se2.hpp"
-#include "localization/odometry.hpp"
+#include "localization/pose.hpp"
 
 /**
  * @brief Absolute pose from the LiDAR, sent to main_ekf_. Mirrors FullEkf's PoseMeasurement.

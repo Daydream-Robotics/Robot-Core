@@ -82,6 +82,14 @@ OdomEkf::Cov OdomEkf::covariance() const {
     return m_P;
 }
 
+void OdomEkf::restore(const State& state, const Cov& cov, int64_t tUs) {
+    // TODO(#192): if state or cov isn't all finite, return
+    // TODO(#192): under m_mutex set m_s, m_P and m_tUs, zero m_Pstep and clear the increment history, same as reset() does
+    (void)state;
+    (void)cov;
+    (void)tUs;
+}
+
 void OdomEkf::reset(const Pose& pose) {
     if (!std::isfinite(pose.x) || !std::isfinite(pose.y) || !std::isfinite(pose.theta)) {
         return;

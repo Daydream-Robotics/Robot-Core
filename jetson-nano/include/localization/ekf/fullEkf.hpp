@@ -12,7 +12,7 @@
 
 #include "config/constants.h"
 #include "localization/ekf/se2.hpp"
-#include "localization/odometry.hpp"
+#include "localization/pose.hpp"
 
 /**
  * @brief Where an absolute pose measurement came from. Each source has its own SourceConfig and SourceStats.
@@ -72,6 +72,19 @@ struct UpdateResult {
 };
 
 /**
+ * @brief One measurement taken off the queue and what the filter did with it, for logging and replay.
+ *
+ * Replay submits the measurement right before the predict() with the same cycleUs, so main_ekf_ sees
+ * the same measurements in the same cycles as on the robot.
+ */
+struct UpdateRecord {
+    int64_t cycleUs = 0; ///< t1Us of the increment whose predict() applied it, Nano steady_clock (us)
+    PoseMeasurement measurement; ///< as submitted, before the covariance floor
+    UpdateResult result; ///< gate decision and NIS
+    bool tooOld = false; ///< older than the history, dropped without an update
+};
+
+/**
  * @brief Noise settings for FullEkf. Starting values go in constants.h ([FULL EKF] section).
  */
 struct FullEkfNoise {
@@ -96,6 +109,7 @@ struct FullEkfNoise {
 class FullEkf {
 public:
     using PoseCallback = std::function<void(const StampedPose&)>;
+    using UpdateCallback = std::function<void(const UpdateRecord&)>;
 
     /**
      * @brief Constructs the filter at the field origin. Call setPose() with the start pose before use.
@@ -125,6 +139,15 @@ public:
      */
     void onPoseReset(PoseCallback cb);
 
+    /**
+     * @brief Subscribes to every measurement taken off the queue, accepted, rejected or too old (Phase E logging).
+     *
+     * Called on the predict() thread after the state lock is released. Register before the EKF thread
+     * starts. Callbacks must not call predict() or setPose().
+     *
+     * @param cb Called once per measurement with its cycle, the measurement and the gate result.
+     */
+    void onUpdate(UpdateCallback cb);
 
     /**
      * @brief Applies queued measurements, then predicts forward by one odometry increment.
@@ -241,8 +264,10 @@ private:
 
     /**
      * @brief Takes every queued measurement and applies it with update(), oldest first.
+     *
+     * @param cycleUs t1Us of the increment about to be predicted, stamped on each UpdateRecord.
      */
-    void drainQueue();
+    void drainQueue(int64_t cycleUs);
 
     /**
      * @brief Array slot for a source.
@@ -268,5 +293,6 @@ private:
     std::vector<PoseMeasurement> m_pending; ///< measurements waiting for the next predict()
     std::mutex m_pendingMutex; ///< guards m_pending, submit() runs on other threads
     std::vector<PoseCallback> m_resetCallbacks; ///< onPoseReset() subscribers
-    std::mutex m_callbackMutex; ///< guards m_resetCallbacks
+    std::vector<UpdateCallback> m_updateCallbacks; ///< onUpdate() subscribers
+    std::mutex m_callbackMutex; ///< guards m_resetCallbacks and m_updateCallbacks
 };
