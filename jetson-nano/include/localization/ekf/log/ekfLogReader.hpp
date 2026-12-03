@@ -7,8 +7,8 @@
 #include <utility>
 #include <vector>
 
-#include "localization/ekf/ekfLog.hpp"
 #include "localization/ekf/fullEkf.hpp"
+#include "localization/ekf/log/ekfLog.hpp"
 #include "localization/ekf/odomEkf.hpp"
 #include "localization/ekf/odomInputs.hpp"
 #include "localization/imu/headingSource.hpp"

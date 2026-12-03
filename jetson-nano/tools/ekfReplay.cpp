@@ -10,9 +10,9 @@
 #include <cstdio>
 #include <string>
 
-#include "localization/ekf/ekfConsistency.hpp"
-#include "localization/ekf/ekfLogReader.hpp"
-#include "localization/ekf/ekfReplay.hpp"
+#include "localization/ekf/log/ekfConsistency.hpp"
+#include "localization/ekf/log/ekfLogReader.hpp"
+#include "localization/ekf/log/ekfReplay.hpp"
 
 int main(int argc, char** argv) {
     // need at least the log folder

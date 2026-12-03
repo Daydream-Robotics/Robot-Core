@@ -2,8 +2,8 @@
 
 #include <cstddef>
 
-#include "localization/ekf/ekfLogReader.hpp"
 #include "localization/ekf/fullEkf.hpp"
+#include "localization/ekf/log/ekfLogReader.hpp"
 
 /**
  * @brief What a replay produced, and how far it was from the logged run.

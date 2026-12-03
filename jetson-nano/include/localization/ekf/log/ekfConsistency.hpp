@@ -6,8 +6,8 @@
 #include <string>
 #include <utility>
 
-#include "localization/ekf/ekfLogReader.hpp"
 #include "localization/ekf/fullEkf.hpp"
+#include "localization/ekf/log/ekfLogReader.hpp"
 
 /**
  * @brief NIS summary for one measurement source over a run.

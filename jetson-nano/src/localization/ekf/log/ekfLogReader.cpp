@@ -1,4 +1,4 @@
-#include "localization/ekf/ekfLogReader.hpp"
+#include "localization/ekf/log/ekfLogReader.hpp"
 
 std::optional<EkfLog> readEkfLog(const std::string& dir) {
     // TODO(#192): for each stream, open dir/ekfLogFileName(stream), check the first line equals ekfLogHeader(stream)

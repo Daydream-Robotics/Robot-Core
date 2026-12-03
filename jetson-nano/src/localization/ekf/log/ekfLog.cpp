@@ -1,4 +1,4 @@
-#include "localization/ekf/ekfLog.hpp"
+#include "localization/ekf/log/ekfLog.hpp"
 
 #include "config/constants.h"
 
