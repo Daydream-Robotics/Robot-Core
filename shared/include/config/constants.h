@@ -244,7 +244,7 @@ constexpr double FULL_EKF_INIT_THETA_SIGMA = 0.035; // start heading std dev (ra
 constexpr int EKF_LOOP_RATE_HZ = 100; // EKF cycle rate (Hz), the MPC runs at 1 / MPC_SAMPLE_PERIOD
 constexpr int64_t EKF_POSE_MAX_AGE_US = 30000; // normal pose age: link latency + up to two 10 ms periods, the EKF tick wait and the time since the last step (us)
 constexpr int64_t EKF_POSE_AGE_WARN_US = 1000000; // at most one pose-age warning per this long (us)
-constexpr int64_t EKF_STALE_US = 100000; // no sample for this long means unhealthy, so the MPC stops (us)
+constexpr int64_t EKF_STALE_US = 100000; // no sample, or no main_ekf_ update, for this long means unhealthy, so the MPC stops (us)
 
 
 /* - - - - - - - - - - - - - - [LIDAR] - - - - - - - - - - - - - - */

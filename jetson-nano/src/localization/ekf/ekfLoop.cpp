@@ -72,7 +72,7 @@ std::optional<StampedPose> EkfLoop::mainPose(int64_t nowUs) const {
     // read once so the stamp checked is the one returned
     const StampedPose latest = m_main.latest();
 
-    // if main_ekf_ stopped moving return nullopt
+    // if main_ekf_ stopped getting increments return nullopt (a still robot still moves the stamp forward)
     if (nowUs - latest.tUs > EKF_STALE_US) {
         return std::nullopt;
     }
