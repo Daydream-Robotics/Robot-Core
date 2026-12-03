@@ -3,8 +3,26 @@
 #include "config/constants.h"
 
 const char* ekfLogFileName(EkfLogStream stream) {
-    // TODO(#192): return "sample.csv", "heading.csv", ... for each stream
-    (void)stream;
+    switch (stream) {
+        case EkfLogStream::SAMPLE:
+            return "sample.csv";
+        case EkfLogStream::HEADING:
+            return "heading.csv";
+        case EkfLogStream::INPUTS:
+            return "inputs.csv";
+        case EkfLogStream::ODOM:
+            return "odom.csv";
+        case EkfLogStream::MAIN:
+            return "main.csv";
+        case EkfLogStream::UPDATE:
+            return "update.csv";
+        case EkfLogStream::RESET:
+            return "reset.csv";
+        case EkfLogStream::TRUTH:
+            return "truth.csv";
+        case EkfLogStream::EVENT:
+            return "event.csv";
+    }
     return "";
 }
 
