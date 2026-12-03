@@ -110,8 +110,9 @@ if(ROBOTCORE_BUILD_NANO_EXE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         src/link/serialProtocol.cpp
         src/localization/imu/bno085.cpp
         src/localization/ekf/odomInputs.cpp
+        src/localization/ekf/ekfLoop.cpp
         ../shared/src/protocol/serialProtocol.cpp
     )
     target_compile_definitions(MPCController PRIVATE __jetson_nano__)
-    target_link_libraries(MPCController PRIVATE robotcore_mpc robotcore_lidar Threads::Threads m)
+    target_link_libraries(MPCController PRIVATE robotcore_mpc robotcore_lidar robotcore_ekf Threads::Threads m)
 endif()

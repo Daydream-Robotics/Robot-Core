@@ -9,6 +9,7 @@
 
 #include "config/linkConstants.hpp"
 #include <cstddef>
+#include <cstdint>
 
 /* - - - - - - - - - - - - - - [PORTS] - - - - - - - - - - - - - - */
 
@@ -102,6 +103,7 @@ constexpr const char* NANO_LINK_DEVICE = "/dev/ttyACM1"; // brain USB port, or t
 constexpr int NANO_LINK_BAUD = 921600; // RS-485 baud, ignored over USB
 constexpr int NANO_DE_GPIO = -1; // sysfs GPIO for the RS-485 DE and /RE pins, -1 = none
 constexpr const char* NANO_PATH_FILE = "path.jerryio.txt"; // JerryIO path file, relative to where the program runs
+constexpr int NANO_START_RETRY_MS = 1000; // wait between tries when the link or IMU won't start (ms)
 constexpr int BRAIN_LINK_PORT = 0; // brain smart port of the RS-485 link, ignored over USB. not confirmed yet
 
 /* - - - - - - - - - - - - - - [MPC] - - - - - - - - - - - - - - */
@@ -176,8 +178,8 @@ enum class DriveType {
 // starting values from the EKF design doc, tune with robot logs (jetson-nano/src/localization/ekf/odomEkf.cpp)
 
 // process noise, how fast the velocities can change between cycles
-constexpr double ODOM_EKF_ACCEL_SIGMA = 200.0; // linear acceleration std dev (in/s^2), about 0 to 60 in/s in 0.3 s
-constexpr double ODOM_EKF_ANG_ACCEL_SIGMA = 20.0; // angular acceleration std dev (rad/s^2), about 0 to 4 rad/s in 0.2 s
+constexpr double ODOM_EKF_ACCEL_SIGMA = 600.0; // linear acceleration std dev (in/s^2)
+constexpr double ODOM_EKF_ANG_ACCEL_SIGMA = 200.0; // angular acceleration std dev (rad/s^2)
 constexpr double ODOM_EKF_MAX_DT = 0.1; // longer gap between cycles is a link stall (s), velocity uncertainty is reopened
 
 // measurement noise per row, sigma = SIGMA_PER_IN * |ds| + FLOOR (+ IME turn term)
@@ -207,7 +209,7 @@ constexpr int ODOM_PERP_WHEEL = 1; // perpendicular tracking wheel rotation sens
 // sanity limits, faster than this can't be real motion
 constexpr double ODOM_INPUT_MAX_SPEED = 200.0; // in/s, 2 in per 10 ms
 constexpr double ODOM_INPUT_MAX_OMEGA = 20.0; // rad/s
-constexpr double ODOM_INPUT_STALL_DT = 0.2; // s, longer gap means the link stalled
+constexpr double ODOM_INPUT_STALL_DT = 0.8 * NANO_IMU_HISTORY_SEC; // s, longest gap the adapter bridges
 
 
 /* - - - - - - - - - - - - - - [FULL EKF] - - - - - - - - - - - - - - */
@@ -235,6 +237,14 @@ constexpr int FULL_EKF_HISTORY_SIZE = 100;
 // start pose covariance for setPose() at a known start position
 constexpr double FULL_EKF_INIT_XY_SIGMA = 1.0; // start position std dev (in)
 constexpr double FULL_EKF_INIT_THETA_SIGMA = 0.035; // start heading std dev (rad), about 2 deg
+
+/* - - - - - - - - - - - - - - [EKF LOOP] - - - - - - - - - - - - - - */
+// runs both EKFs on the Nano and feeds main_ekf_ to the MPC (jetson-nano/src/localization/ekf/ekfLoop.cpp)
+
+constexpr int EKF_LOOP_RATE_HZ = 100; // EKF cycle rate (Hz), the MPC runs at 1 / MPC_SAMPLE_PERIOD
+constexpr int64_t EKF_POSE_MAX_AGE_US = 30000; // normal pose age: link latency + up to two 10 ms periods, the EKF tick wait and the time since the last step (us)
+constexpr int64_t EKF_POSE_AGE_WARN_US = 1000000; // at most one pose-age warning per this long (us)
+constexpr int64_t EKF_STALE_US = 100000; // no sample, or no main_ekf_ update, for this long means unhealthy, so the MPC stops (us)
 
 
 /* - - - - - - - - - - - - - - [LIDAR] - - - - - - - - - - - - - - */

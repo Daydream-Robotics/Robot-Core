@@ -6,9 +6,23 @@
 #include "protocol/packets.hpp"
 
 std::optional<OdomInputs> OdomInputAdapter::convert(const SerialLink::Sample& sample, const BNO085& imu) {
-    // first sample, nothing to difference against yet
+    // if the sample's positions are unknown, start over from it and return nothing
+    if (!sample.positionsKnown) {
+        rememberSample(sample);
+        return std::nullopt;
+    }
+
+    // if this is the first sample, start from it and return nothing
     if (!m_lastTUs) {
-        m_lastTUs = sample.tNanoUs;
+        rememberSample(sample);
+        return std::nullopt;
+    }
+
+    // if the positions restarted from 0 (brain reboot or config change) or the channel count changed,
+    // start over from this sample and return nothing, the sanity check can't catch a small or slow jump
+    if (sample.positionEpoch != m_lastEpoch ||
+        sample.imeRad.size() != m_lastImeRad.size() || sample.wheelRad.size() != m_lastWheelRad.size()) {
+        rememberSample(sample);
         return std::nullopt;
     }
 
@@ -24,9 +38,9 @@ std::optional<OdomInputs> OdomInputAdapter::convert(const SerialLink::Sample& sa
         return std::nullopt;
     }
 
-    // link stalled, start over from this sample
+    // gap past the IMU history, start over from this sample
     if (dt > ODOM_INPUT_STALL_DT) {
-        m_lastTUs = t1Us;
+        rememberSample(sample);
         return std::nullopt;
     }
 
@@ -41,12 +55,12 @@ std::optional<OdomInputs> OdomInputAdapter::convert(const SerialLink::Sample& sa
     // one tracking wheel: rad -> in, valid if present, not missing, finite, and possible
     const auto wheel = [&](int slot, double diameter, double& ds, bool& valid) {
         // no reading for this slot yet
-        if (slot >= static_cast<int>(sample.wheelStepRad.size()) ||
+        if (slot >= static_cast<int>(sample.wheelRad.size()) ||
             slot >= static_cast<int>(sample.wheelFlags.size())) {
             return;
         }
-        // arc length, angle times radius
-        ds = sample.wheelStepRad[slot] * (diameter / 2.0);
+        // arc length since the previous converted sample, angle change times radius
+        ds = (sample.wheelRad[slot] - m_lastWheelRad[slot]) * (diameter / 2.0);
         valid = !(sample.wheelFlags[slot] & packets::fault::MISSING) && std::isfinite(ds) && std::abs(ds) <= maxDs;
     };
     wheel(ODOM_PAR_WHEEL, PARALLEL_TRACKING_WHEEL_DIAMETER, in.dsPar, in.parValid);
@@ -55,14 +69,15 @@ std::optional<OdomInputs> OdomInputAdapter::convert(const SerialLink::Sample& sa
     in.dsPerp = -in.dsPerp;
 
     // drive IMEs: output shaft rad -> wheel in, one value per group
-    if (ODOM_LEFT_GROUP < static_cast<int>(sample.imeStepRad.size()) &&
-        ODOM_RIGHT_GROUP < static_cast<int>(sample.imeStepRad.size()) &&
+    if (ODOM_LEFT_GROUP < static_cast<int>(sample.imeRad.size()) &&
+        ODOM_RIGHT_GROUP < static_cast<int>(sample.imeRad.size()) &&
         ODOM_LEFT_GROUP < static_cast<int>(sample.groupFlags.size()) &&
         ODOM_RIGHT_GROUP < static_cast<int>(sample.groupFlags.size())) {
         // inches of wheel travel per radian of output shaft
         const double inPerRad = DRIVE_GEAR_RATIO * (DRIVE_WHEEL_DIAMETER_INCHES / 2.0);
-        in.dsLeft = sample.imeStepRad[ODOM_LEFT_GROUP] * inPerRad;
-        in.dsRight = sample.imeStepRad[ODOM_RIGHT_GROUP] * inPerRad;
+        // travel since the previous converted sample, each side
+        in.dsLeft = (sample.imeRad[ODOM_LEFT_GROUP] - m_lastImeRad[ODOM_LEFT_GROUP]) * inPerRad;
+        in.dsRight = (sample.imeRad[ODOM_RIGHT_GROUP] - m_lastImeRad[ODOM_RIGHT_GROUP]) * inPerRad;
         // each side present, finite, and possible
         const bool leftOk = !(sample.groupFlags[ODOM_LEFT_GROUP] & packets::fault::MISSING) &&
                             std::isfinite(in.dsLeft) && std::abs(in.dsLeft) <= maxDs;
@@ -80,11 +95,21 @@ std::optional<OdomInputs> OdomInputAdapter::convert(const SerialLink::Sample& sa
     }
 
     // this cycle's end is the next cycle's start
-    m_lastTUs = t1Us;
+    rememberSample(sample);
     return in;
 }
 
+void OdomInputAdapter::rememberSample(const SerialLink::Sample& sample) {
+    // store the sample's time and positions as the next cycle's start
+    m_lastTUs = sample.tNanoUs;
+    m_lastImeRad = sample.imeRad;
+    m_lastWheelRad = sample.wheelRad;
+    m_lastEpoch = sample.positionEpoch;
+}
+
 void OdomInputAdapter::reset() {
-    // the next sample is treated as the first
+    // clear the time and positions so the next sample is treated as the first
     m_lastTUs.reset();
+    m_lastImeRad.clear();
+    m_lastWheelRad.clear();
 }
