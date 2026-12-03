@@ -1,5 +1,6 @@
 #include "localization/ekf/mockEkf.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -30,9 +31,30 @@ void MockEkf::step(const StampedPose& truth) {
         delta.y += m_drift.randomWalkIn * m_noise(m_rng);
         delta.theta += m_drift.headingBiasRadPerS * dt;
 
-        // move both poses by the drifted motion
+        // move odom by the full drifted motion
         m_odom = se2::compose(m_odom, delta);
-        m_main = se2::compose(m_main, delta);
+
+        // if there was a reset since the last step, move main by only the part of the motion after it
+        if (m_resetUs.has_value()) {
+            // fraction of this step after the reset, 0 to 1
+            const double afterReset = std::clamp(static_cast<double>(truth.tUs - *m_resetUs) /
+                                                 static_cast<double>(truth.tUs - m_lastTruth.tUs), 0.0, 1.0);
+
+            // the drifted motion scaled to that fraction
+            Pose mainDelta = delta;
+            mainDelta.x *= afterReset;
+            mainDelta.y *= afterReset;
+            mainDelta.theta *= afterReset;
+
+            m_main = se2::compose(m_main, mainDelta);
+
+            // clear the reset so the next step moves main by the full motion
+            m_resetUs.reset();
+        }
+        // otherwise move main by the full drifted motion
+        else {
+            m_main = se2::compose(m_main, delta);
+        }
     }
 
     // save main and drop entries older than the history window
@@ -148,15 +170,17 @@ const std::vector<LidarMeasurement>& MockEkf::submitted() const {
 }
 
 void MockEkf::firePoseReset(const StampedPose& p) {
-    // if this is before the first step(), start odom at p and publish from p.tUs
+    // if this is before the first step(), start odom and truth at p and publish from p.tUs
     if (!m_started) {
         m_odom = p.pose;
+        m_lastTruth = p;
         m_nextPublishUs = p.tUs;
         m_started = true;
     }
-
-    // the next step() measures its motion from p
-    m_lastTruth = p;
+    // if already started, mark the reset time for the next step()
+    else {
+        m_resetUs = p.tUs;
+    }
 
     // main starts over at the new pose, odom continues unchanged
     m_main = p.pose;

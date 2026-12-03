@@ -75,7 +75,8 @@ public:
      *
      * odom_ekf_ continues unchanged, its frame is arbitrary (A10).
      *
-     * @param p True field pose at p.tUs, the next step() measures its motion from it.
+     * @param p Pose main_ekf_ is reset to and its time, it doesn't have to be truth. p.tUs should be
+     * between the last and the next step() times. Before the first step(), p is also the starting truth.
      */
     void firePoseReset(const StampedPose& p);
 
@@ -93,6 +94,7 @@ private:
 
     bool m_started = false; ///< false until the first step()
     StampedPose m_lastTruth; ///< truth from the previous step()
+    std::optional<int64_t> m_resetUs; ///< time of a reset since the last step(), empty if there wasn't one (us)
     Pose m_odom{0.0, 0.0, 0.0}; ///< odom_ekf_ pose, truth plus drift
     Pose m_main{0.0, 0.0, 0.0}; ///< main_ekf_ pose
     int64_t m_nextPublishUs = 0; ///< time of the next odom publish (us)
