@@ -148,3 +148,10 @@ Pose PoseBuffer::interpolate(const Sample& a, const Sample& b, double alpha) {
 
     return Pose{x, y, theta};
 }
+
+void PoseBuffer::subscribe(EkfInterface& ekf) {
+    // every odom_ekf_ pose goes into this buffer
+    ekf.onOdomPose([this](const StampedPose& p) {
+        push(p.tUs, p.pose);
+    });
+}
