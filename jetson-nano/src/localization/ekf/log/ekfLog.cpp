@@ -36,10 +36,11 @@ const char* ekfLogFileName(EkfLogStream stream) {
 
 const char* ekfLogHeader(EkfLogStream stream) {
     // column order the log calls write, covariances row by row
-    // the per-group and per-wheel vectors in sample.csv are one column each, values joined with ';'
+    // sample.csv has every Sample field in declaration order, each vector or array is one column with its values joined with ';'
     switch (stream) {
         case EkfLogStream::SAMPLE:
-            return "tNanoUs,stateSeq,positionsKnown,status,batteryMv,imeStepRad,groupFlags,wheelStepRad,wheelFlags,omegaRadS";
+            return "tNanoUs,stateSeq,imeRad,wheelRad,imeStepRad,wheelStepRad,positionsKnown,omegaRadS,groupFlags,wheelFlags,"
+                   "status,lastRequestId,lastError,batteryMv,ctrlAxes,ctrlButtons,rxErrors";
         case EkfLogStream::HEADING:
             return "t0Us,t1Us,valid,dTheta";
         case EkfLogStream::INPUTS:
@@ -315,8 +316,33 @@ static_assert(utils::fieldCount<UpdateRecord>() == 4 && utils::fieldCount<PoseMe
               "UpdateRecord, PoseMeasurement or UpdateResult changed: update logUpdate(), the update.csv header in ekfLogHeader() and readEkfLog()");
 
 void EkfLogger::logUpdate(const UpdateRecord& record) {
-    // TODO(#192): format in the update.csv column order and push()
-    (void)record;
+    // write the measurement to update.csv in its column order, starting with its cycle and time
+    std::string row = std::to_string(record.cycleUs);
+    row += "," + std::to_string(record.measurement.tUs);
+
+    // source as its number, 0 is ICP
+    row += "," + std::to_string(static_cast<int>(record.measurement.source));
+
+    // measured pose
+    row += "," + exactString(record.measurement.pose.x);
+    row += "," + exactString(record.measurement.pose.y);
+    row += "," + exactString(record.measurement.pose.theta);
+
+    // measurement covariance as submitted, row by row
+    for (Eigen::Index r = 0; r < record.measurement.cov.rows(); ++r) {
+        for (Eigen::Index c = 0; c < record.measurement.cov.cols(); ++c) {
+            row += "," + exactString(record.measurement.cov(r, c));
+        }
+    }
+
+    row += "," + std::to_string(record.measurement.healthFlags);
+
+    // gate decision, NIS, and whether it was dropped as too old
+    row += "," + boolString(record.result.accepted);
+    row += "," + exactString(record.result.nis);
+    row += "," + boolString(record.tooOld);
+
+    push(EkfLogStream::UPDATE, std::move(row));
 }
 
 void EkfLogger::logReset(const StampedPose& pose) {
