@@ -49,7 +49,18 @@ public:
     void onOdomPose(PoseCallback cb) override;
     std::optional<StampedPose> mainPoseAt(int64_t tUs) const override;
     StampedPose mainPoseLatest() const override;
+
+    /**
+     * @brief Corrects main_ekf_ by m_fusionGain of the error measured at m.tUs, and records the measurement.
+     *
+     * The correction is added to the current pose and to every history entry from m.tUs on, in place of
+     * FullEkf's replay. It shifts the later path without rotating it, so it doesn't match FullEkf exactly.
+     * Measurements older than the history are recorded but not applied.
+     *
+     * @param m LiDAR pose at its sweep-end time.
+     */
     void submitLidarMeasurement(const LidarMeasurement& m) override;
+
     void onPoseReset(PoseCallback cb) override;
 
     /**
@@ -60,9 +71,11 @@ public:
     const std::vector<LidarMeasurement>& submitted() const;
 
     /**
-     * @brief Simulates auton start or setPose(): moves both poses to p and calls the reset callbacks.
+     * @brief Simulates auton start or setPose(): moves main_ekf_ to p and calls the reset callbacks.
      *
-     * @param p New field pose and its time.
+     * odom_ekf_ continues unchanged, its frame is arbitrary (A10).
+     *
+     * @param p True field pose at p.tUs, the next step() measures its motion from it.
      */
     void firePoseReset(const StampedPose& p);
 

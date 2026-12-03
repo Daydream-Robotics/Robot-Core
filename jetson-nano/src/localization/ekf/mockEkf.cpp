@@ -112,10 +112,31 @@ StampedPose MockEkf::mainPoseLatest() const {
 void MockEkf::submitLidarMeasurement(const LidarMeasurement& m) {
     // record it for test checks
     m_submitted.push_back(m);
-    // move main part of the way toward the measurement, heading the short way around
-    m_main.x += m_fusionGain * (m.pose.x - m_main.x);
-    m_main.y += m_fusionGain * (m.pose.y - m_main.y);
-    m_main.theta = utils::wrapAngle(m_main.theta + m_fusionGain * utils::wrapAngle(m.pose.theta - m_main.theta));
+
+    // main's pose at the measurement's time, if it's outside the history return without correcting
+    const std::optional<StampedPose> mainPose = mainPoseAt(m.tUs);
+    if (mainPose == std::nullopt) {
+        return;
+    }
+
+    // m_fusionGain of the error between the measurement and main at m.tUs, heading the short way around
+    const double dx = m_fusionGain * (m.pose.x - mainPose->pose.x);
+    const double dy = m_fusionGain * (m.pose.y - mainPose->pose.y);
+    const double dTheta = m_fusionGain * utils::wrapAngle(m.pose.theta - mainPose->pose.theta);
+
+    // shift main by the correction
+    m_main.x += dx;
+    m_main.y += dy;
+    m_main.theta = utils::wrapAngle(m_main.theta + dTheta);
+
+    // shift every history entry from m.tUs on by the same correction
+    for (StampedPose& entry : m_history) {
+        if (entry.tUs >= m.tUs) {
+            entry.pose.x += dx;
+            entry.pose.y += dy;
+            entry.pose.theta = utils::wrapAngle(entry.pose.theta + dTheta);
+        }
+    }
 }
 
 void MockEkf::onPoseReset(PoseCallback cb) {
@@ -127,15 +148,17 @@ const std::vector<LidarMeasurement>& MockEkf::submitted() const {
 }
 
 void MockEkf::firePoseReset(const StampedPose& p) {
-    // reset before the first step(), start from p instead of the first truth
+    // if this is before the first step(), start odom at p and publish from p.tUs
     if (!m_started) {
-        m_lastTruth = p;
+        m_odom = p.pose;
         m_nextPublishUs = p.tUs;
         m_started = true;
     }
 
-    // both filters start over at the new pose
-    m_odom = p.pose;
+    // the next step() measures its motion from p
+    m_lastTruth = p;
+
+    // main starts over at the new pose, odom continues unchanged
     m_main = p.pose;
 
     // forget poses from before the reset
