@@ -47,9 +47,12 @@ public:
     /**
      * @brief Deskews the latest sweeps to t_ref = newest sweep end.
      *
+     * Each sweep goes into one cloud only. If a fresh sensor's newest sweep is already used, it
+     * waits for that sensor's next sweep so both sensors land in the same cloud.
+     *
      * @param poses odom_ekf_ pose buffer.
-     * @return std::optional<DeskewedCloud> Nothing if there is no new sweep since the last
-     * cloud, or no pose at t_ref yet.
+     * @return std::optional<DeskewedCloud> Nothing if no sensor has a new sweep, a fresh sensor
+     * hasn't produced a new sweep yet, there is no pose at t_ref yet, or every point was dropped.
      */
     std::optional<DeskewedCloud> build(const PoseBuffer& poses);
 
@@ -70,5 +73,5 @@ public:
 private:
     mutable std::mutex m_mutex; ///< guards m_latest
     std::array<std::optional<RobotScan>, LIDAR_NUM_SENSORS> m_latest{}; ///< newest sweep per sensor
-    uint64_t m_lastRefUs = 0; ///< t_ref of the last built cloud (us)
+    std::array<uint64_t, LIDAR_NUM_SENSORS> m_usedEndUs{}; ///< tEnd of each sensor's last sweep put in a cloud, 0 before the first (us)
 };

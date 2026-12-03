@@ -48,7 +48,7 @@ void sleepInterruptibly(const std::atomic<bool>& running, uint64_t us) {
 
 // Normalize into (-pi, pi]. 2pi and 0 correspond to the same direction.
 double signedBearing(double angleCw) {
-    return utils::normalizeAngle(angleCw);
+    return utils::wrapAngle(angleCw);
 }
 
 // Travel distance in clockwise angle from the start of this revolution.

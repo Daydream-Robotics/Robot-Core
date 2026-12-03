@@ -26,8 +26,8 @@ void validate(const LidarMount& mount) {
     }
     for (const auto& mask : mount.blockedBearings) {
         if (!std::isfinite(mask.startRad) || !std::isfinite(mask.endRad) ||
-            mask.startRad < -M_PI || mask.startRad > M_PI ||
-            mask.endRad < -M_PI || mask.endRad > M_PI ||
+            mask.startRad < -utils::PI || mask.startRad > utils::PI ||
+            mask.endRad < -utils::PI || mask.endRad > utils::PI ||
             mask.startRad == mask.endRad) {
             throw std::invalid_argument("invalid sensor bearing mask");
         }
@@ -102,16 +102,16 @@ RobotScan LidarTransform::toRobotFrame(const Scan& scan) const {
 }
 
 bool LidarTransform::masked(double bearingRad) const {
-    const double angle = utils::normalizeAngle(bearingRad);
+    const double angle = utils::wrapAngle(bearingRad);
     for (const auto& mask : m_mount.blockedBearings) {
         // a -180 to 180 mask blocks the whole circle
-        if ((mask.startRad == -M_PI && mask.endRad == M_PI) ||
-            (mask.startRad == M_PI && mask.endRad == -M_PI)) {
+        if ((mask.startRad == -utils::PI && mask.endRad == utils::PI) ||
+            (mask.startRad == utils::PI && mask.endRad == -utils::PI)) {
             return true;
         }
 
-        const double begin = utils::normalizeAngle(mask.startRad);
-        const double end = utils::normalizeAngle(mask.endRad);
+        const double begin = utils::wrapAngle(mask.startRad);
+        const double end = utils::wrapAngle(mask.endRad);
         if (begin <= end) {
             if (angle >= begin - LIDAR_MASK_EPSILON_RAD && angle <= end + LIDAR_MASK_EPSILON_RAD) {
                 return true;

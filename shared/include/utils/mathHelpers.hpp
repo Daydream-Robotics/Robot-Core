@@ -1,36 +1,25 @@
 #pragma once
 
-#include <math.h>
 // Math helpers shared by the brain and the Nano. Header-only and std only (no PROS, no Eigen).
-// M_PI is not guaranteed by standard C++.
-// Provide a fallback for compilers that don't define it.
-#ifndef M_PI
-#define M_PI 3.14159265358979323846
-#endif
+
+#include <cmath>
 
 namespace utils {
 
 /**
- * @brief Wraps an angle to [-pi, pi].
- *
- * @param a Angle in radians.
- * @return double The same angle in [-pi, pi].
+ * @brief pi to 20th digit.
  */
-inline double wrapAngle(double a) {
-    while (a > M_PI) a -= 2.0 * M_PI;
-    while (a < -M_PI) a += 2.0 * M_PI;
-    return a;
-}
+constexpr double PI = 3.14159265358979323846;
 
 /**
- * @brief Wraps an angle to (-pi, pi], -pi becomes pi.
+ * @brief Wraps an angle to (-pi, pi].
  *
  * @param a Angle in radians.
  * @return double The same angle in (-pi, pi].
  */
-inline double normalizeAngle(double a) {
-    const double wrapped = wrapAngle(a);
-    return wrapped <= -M_PI ? M_PI : wrapped;
+inline double wrapAngle(double a) {
+    a = std::remainder(a, 2.0 * PI);
+    return (a <= -PI) ? a + 2.0 * PI : a;
 }
 
 } // namespace utils
