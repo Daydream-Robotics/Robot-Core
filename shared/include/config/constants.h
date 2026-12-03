@@ -168,6 +168,11 @@ constexpr double LIDAR_TAU_0 = 6.0;       // starting ICP max match distance bef
 constexpr double LIDAR_DELTA_MIN = 0.5;   // ICP corrections smaller than this are ignored by the adaptive threshold (in)
 constexpr double LIDAR_R_MAX = 204.0;     // max range considered, ~ diagonal of a 12 ft field (in)
 
+constexpr int LIDAR_ICP_MIN_CORRESPONDENCES = 3; // fewer matches than this and the 3×3 system isn't solved
+constexpr double LIDAR_ICP_MIN_RELATIVE_PIVOT = 1e-9; // eigenvalues of the scaled H below this fraction of the largest are left out as degenerate
+constexpr int LIDAR_ICP_MAX_ITERS = 30; // ICP iteration cap for real-time safety
+constexpr double LIDAR_ICP_CONVERGENCE = 1e-4; // stop when |delta| is below this (in, rad)
+
 // robot footprint for the self-filter, from the EKF origin (in), TODO (#139/#154): measure on the robot
 constexpr double LIDAR_FOOTPRINT_FRONT_IN = 12.0;
 constexpr double LIDAR_FOOTPRINT_REAR_IN = 12.0;

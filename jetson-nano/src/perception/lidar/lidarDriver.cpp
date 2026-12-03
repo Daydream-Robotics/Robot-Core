@@ -1,4 +1,5 @@
 #include "perception/lidar/lidarDriver.hpp"
+#include "config/constants.h"
 
 #include <algorithm>
 #include <chrono>
@@ -19,9 +20,10 @@
 #include <unistd.h>
 #endif
 
-namespace {
 constexpr double PI = 3.14159265358979323846;
 constexpr double TWO_PI = 2.0 * PI;
+
+namespace {
 constexpr double INCHES_PER_MM = 1.0 / 25.4;
 
 uint64_t nowUs() {
@@ -205,7 +207,8 @@ bool LidarDriver::connectAndStart() {
     return true;
 }
 
-void LidarDriver::shutdownConnection(bool reset) {
+void LidarDriver::shutdownConnection(bool reset)
+{
     pollUartCounters();
     pollChecksumErrors();
     closeUartCounters();

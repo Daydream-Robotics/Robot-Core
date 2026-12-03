@@ -61,6 +61,8 @@ add_library(robotcore_lidar STATIC
     src/perception/lidar/poseBuffer.cpp
     src/perception/lidar/deskew.cpp
     src/perception/lidar/voxelDownsample.cpp
+    src/perception/lidar/icp.cpp
+    src/mapping/staticLayer.cpp
 )
 target_include_directories(robotcore_lidar PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -251,6 +253,7 @@ if((WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
 
     target_include_directories(robotcore_lidar_driver PUBLIC
             "${CMAKE_CURRENT_SOURCE_DIR}/include"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../shared/include"
     )
 
     target_link_libraries(robotcore_lidar_driver PUBLIC
