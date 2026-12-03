@@ -220,14 +220,38 @@ void EkfLogger::logEvent(int64_t tUs, EkfLogEvent event) {
 }
 
 void EkfLogger::push(EkfLogStream stream, std::string text) {
-    // TODO(#192): if not open or capped, return so a closed or full logger costs nothing
-    // TODO(#192): if paused and stream isn't EVENT, return
-    // TODO(#192): if m_bytes + text.size() + 1 is over EKF_LOG_MAX_BYTES, set m_capped, queue a CAP event row
-    //             (bypassing this check) with the time from the row, print one warning, and return
-    // TODO(#192): under m_queueMutex, if m_queue is at EKF_LOG_QUEUE_MAX count a drop and return,
-    //             otherwise add text.size() + 1 to m_bytes, append and notify
-    (void)stream;
-    (void)text;
+    // if closed or capped, or paused and this isn't an event row, skip the row
+    if (!m_open || m_capped || (m_paused && stream != EkfLogStream::EVENT)) {
+        return;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(m_queueMutex);
+
+        // if this row would go past EKF_LOG_MAX_BYTES, queue a cap event at the row's time, warn, and stop logging
+        if (m_bytes + text.size() + 1 > EKF_LOG_MAX_BYTES) {
+            m_capped = true;
+            std::string capRow = text.substr(0, text.find(',')) + ",cap";
+            m_queue.push_back(Row{EkfLogStream::EVENT, std::move(capRow)});
+            std::fprintf(stderr, "[EkfLogger] log reached %llu bytes, logging stopped\n",
+                         static_cast<unsigned long long>(EKF_LOG_MAX_BYTES));
+            m_queueCv.notify_one();
+            return;
+        }
+
+        // if the queue is full, count a dropped row
+        if (m_queue.size() >= EKF_LOG_QUEUE_MAX) {
+            ++m_dropped;
+            return;
+        }
+
+        // queue the row and add its size to the byte count
+        m_bytes += text.size() + 1;
+        m_queue.push_back(Row{stream, std::move(text)});
+    }
+
+    // wake the writer thread
+    m_queueCv.notify_one();
 }
 
 void EkfLogger::writerLoop() {
