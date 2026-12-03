@@ -68,7 +68,7 @@ public:
     void reset();
 
     /**
-     * @brief main_ekf_'s pose in the field frame for the MPC, warns when older than EKF_POSE_MAX_AGE_US.
+     * @brief main_ekf_'s pose in the field frame for the MPC, warns when older than EKF_POSE_MAX_AGE_US, at most once per EKF_POSE_AGE_WARN_US.
      *
      * @return std::optional<Pose> Nothing while unhealthy, which makes PathFollower stop the drive.
      */
@@ -109,4 +109,6 @@ private:
     std::atomic<bool> m_running{false}; ///< true while the thread should keep going
     std::atomic<bool> m_seeded{false}; ///< main_ekf_ has a start pose
     std::atomic<int64_t> m_lastSampleUs{0}; ///< time of the newest sample used (us), 0 before the first
+    mutable std::atomic<int64_t> m_lastAgeWarnUs{0}; ///< time of the last pose-age warning, 0 before the first (us)
+    mutable std::atomic<int> m_ageWarnsSinceLog{0}; ///< pose-age warnings since the last one printed
 };

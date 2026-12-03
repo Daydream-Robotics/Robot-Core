@@ -142,10 +142,18 @@ std::optional<Pose> EkfLoop::latestPose() const {
         return std::nullopt;
     }
 
-    // ensure we're under one EKF cycle
+    // if the pose is older than EKF_POSE_MAX_AGE_US, count it
     const int64_t ageUs = timeUs - stamped->tUs;
     if (ageUs > EKF_POSE_MAX_AGE_US) {
-        std::cerr << "EKF pose is " << ageUs << " us old, over the " << EKF_POSE_MAX_AGE_US << " us limit\n";
+        ++m_ageWarnsSinceLog;
+
+        // if nothing was printed yet or the last warning was EKF_POSE_AGE_WARN_US ago, print it with the count and reset the count
+        if (m_lastAgeWarnUs == 0 || timeUs - m_lastAgeWarnUs >= EKF_POSE_AGE_WARN_US) {
+            std::cerr << "EKF pose is " << ageUs << " us old, over the " << EKF_POSE_MAX_AGE_US << " us limit ("
+                      << m_ageWarnsSinceLog << " since the last warning)\n";
+            m_lastAgeWarnUs = timeUs;
+            m_ageWarnsSinceLog = 0;
+        }
     }
 
     return stamped->pose;
