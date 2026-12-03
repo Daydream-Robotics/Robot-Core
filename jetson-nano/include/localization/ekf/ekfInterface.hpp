@@ -16,7 +16,7 @@ struct LidarMeasurement {
     int64_t tUs = 0; ///< sweep-end time, NOT arrival time, Nano steady_clock (us) (A1, A9)
     Pose pose{0.0, 0.0, 0.0}; ///< field frame (A6)
     Eigen::Matrix3d cov = Eigen::Matrix3d::Zero(); ///< covariance of pose (x, y, θ order, in² and rad²) (A8)
-    uint32_t healthFlags = 0; ///< LiDAR health bits for logging, not used by the EKF
+    uint32_t healthFlags = 0; ///< LiDAR health bits for diagnostics, not used by the EKF
 };
 
 /**

@@ -5,7 +5,7 @@
 DualEkf::DualEkf(OdomEkf& odom, FullEkf& full) : m_odom(odom), m_full(full) {}
 
 void DualEkf::onOdomPose(PoseCallback cb) {
-    // all odom_ekf_ pose to the LiDAR side
+    // every odom_ekf_ pose to the LiDAR side
     m_odom.onPose(std::move(cb));
 }
 
@@ -32,7 +32,7 @@ void DualEkf::onPoseReset(PoseCallback cb) {
 PoseMeasurement DualEkf::toPoseMeasurement(const LidarMeasurement& m) {
     PoseMeasurement result;
 
-    // same sweep-end time, field pose, covariance, and health, the types already match
+    // same sweep-end time, field pose, covariance, and health flags (diagnostic only), the types already match
     result.tUs = m.tUs;
     result.pose = m.pose;
     result.cov = m.cov;

@@ -35,7 +35,7 @@ struct PoseMeasurement {
     Pose pose{0.0, 0.0, 0.0}; ///< field frame
     Eigen::Matrix3d cov = Eigen::Matrix3d::Zero(); ///< covariance of pose (x, y, θ order, in² and rad²)
     MeasurementSource source{}; ///< source
-    uint32_t healthFlags = 0; ///< source health bits, logged only, the gate decides whether it's used
+    uint32_t healthFlags = 0; ///< source health bits, carried for diagnostics, not used by FullEkf (the gate decides whether it's used)
 };
 
 /**
