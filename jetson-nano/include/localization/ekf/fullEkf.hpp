@@ -35,7 +35,7 @@ struct PoseMeasurement {
     Pose pose{0.0, 0.0, 0.0}; ///< field frame
     Eigen::Matrix3d cov = Eigen::Matrix3d::Zero(); ///< covariance of pose (x, y, θ order, in² and rad²)
     MeasurementSource source{}; ///< source
-    uint32_t healthFlags = 0; ///< nonzero means the source flagged it unhealthy, rejected without updating
+    uint32_t healthFlags = 0; ///< source health bits, carried for diagnostics, not used by FullEkf (the gate decides whether it's used)
 };
 
 /**
@@ -55,7 +55,7 @@ struct SourceConfig {
  */
 struct SourceStats {
     uint32_t accepted = 0; ///< passed the gate and were applied
-    uint32_t rejected = 0; ///< disabled, unhealthy, invalid, or above the gate
+    uint32_t rejected = 0; ///< disabled, invalid, or above the gate
     int rejectStreak = 0; ///< consecutive gate rejections
     uint32_t tooOld = 0; ///< older than the history, dropped before update()
     double lastNis = 0.0; ///< d² of the most recent gated measurement

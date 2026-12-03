@@ -127,8 +127,8 @@ UpdateResult FullEkf::update(const PoseMeasurement& m) {
     const SourceConfig& cfg = m_sourceConfig[sourceIndex(m.source)];
     SourceStats& stats = m_sourceStats[sourceIndex(m.source)];
 
-    // skip a disabled source, a measurement it flagged unhealthy, a NaN or infinity, or a variance that isn't positive
-    if (!cfg.enabled || m.healthFlags != 0 || !(std::isfinite(m.pose.x) && std::isfinite(m.pose.y)
+    // skip a disabled source, a NaN or infinity, or a variance that isn't positive
+    if (!cfg.enabled || !(std::isfinite(m.pose.x) && std::isfinite(m.pose.y)
         && std::isfinite(m.pose.theta) && m.cov.allFinite()) || !(m.cov.diagonal().array() > 0.0).all()) {
         ++stats.rejected;
         return result;

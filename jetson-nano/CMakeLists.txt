@@ -78,6 +78,7 @@ add_library(robotcore_ekf STATIC
     src/localization/ekf/se2.cpp
     src/localization/ekf/odomEkf.cpp
     src/localization/ekf/fullEkf.cpp
+    src/localization/ekf/dualEkf.cpp
 )
 # the EKF only runs on the Nano, and OdomInputs pulls in SerialLink::Sample
 target_compile_definitions(robotcore_ekf PRIVATE __jetson_nano__)
