@@ -14,7 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 
-//builds the MPC reference trajectory: F+1 target poses (x, y, theta) rolled out along an ALS path
+//builds the MPC reference trajectory: F+1 target poses (x, y, theta) read off a speed profile planned along an ALS path
 //headings use the Pose convention (0 along +y, pi/2 along +x), the same as ALS_Path headings
 template<class Drive, std::size_t F>
 class MPCReference {
@@ -28,7 +28,7 @@ class MPCReference {
             kinematics::DriveGeometry geom; //drivetrain geometry, read by Drive::G and Drive::K
             std::array<double, N> a{}; //motor time-constant per group
             std::array<double, N> b{}; //motor gain constant per group
-            double a_max = MPC_A_MAX; //max accel of bot (in/s^2)
+            double a_max = MPC_A_MAX; //accel and decel ceiling of the profile (in/s^2)
             double a_lat_max = MPC_A_LAT_MAX; //max sideways accel in corners, every drive and heading mode (in/s^2)
             HeadingMode heading = HeadingMode::TANGENT; //forced to TANGENT on a diff drive
         };
@@ -39,7 +39,9 @@ class MPCReference {
         explicit MPCReference(const Params& params);
 
         /**
-         * @brief Forgets the held heading and the profile, so the next build() replans from the robot's speed. Call on every new path.
+         * @brief Forgets the held heading and the profile, so the next build() plans the profile again.
+         *
+         * MPCController::reset() calls it on a new path and whenever the drive was stopped, which can be mid-path.
          */
         void reset() {
             m_have_hold = false;
@@ -50,7 +52,7 @@ class MPCReference {
         /**
          * @brief Builds the F+1 reference poses for this MPC tick.
          *
-         * Plans a speed profile once per path (VelocityProfile). Each tick moves the trajectory clock forward one
+         * Plans a speed profile (VelocityProfile) when the path changes or after reset(). Each tick moves the trajectory clock forward one
          * sample period, holding it MPC_REF_MAX_LAG_IN ahead of the robot when it falls behind, replanning from the
          * robot's speed when the plan is more than MPC_REF_REPLAN_DV faster than it, and catching up when the robot is
          * ahead. Stage i is the path pose where the profile is at clock + i sample periods. Headings are rate-limited so

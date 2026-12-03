@@ -30,7 +30,7 @@ typename MPCReference<Drive, F>::ZRef MPCReference<Drive, F>::build(const Pose& 
     }
     double v_meas = std::hypot(vx_meas, vy_meas);
 
-    // if a new path, plan its profile and start the clock at 0
+    // if the profile isn't planned for this path (a new path, or after reset()), plan it and start the clock at 0
     if (m_path != &path) {
         // latch the heading HOLD keeps on the first build after reset()
         if (!m_have_hold) {
@@ -84,7 +84,7 @@ typename MPCReference<Drive, F>::ZRef MPCReference<Drive, F>::build(const Pose& 
 
     constexpr double INF = std::numeric_limits<double>::infinity();
 
-    //physical consts and refrence-gen limits
+    //sample period (s)
     const double h = m_params.h;
     //top speed each group plans for: 90% of its 12 V steady state (rad/s)
     std::array<double, N> wheel_max{};

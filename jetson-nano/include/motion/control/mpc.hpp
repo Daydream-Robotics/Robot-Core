@@ -70,7 +70,7 @@ class MPCController : public MotionController {
         explicit MPCController(const Params& params = Params());
         //frees the OSQP workspace
         ~MPCController() override;
-        //full reset to just-constructed state (u_prev, OSQP warm start, reference speed)
+        //full reset to just-constructed state (u_prev, OSQP warm start, reference profile)
         //call it when the drive is stopped, so the delta-u limit restarts from 0 V
         void reset() override;
         //reset() for a new path that keeps u_prev, so the delta-u limit starts from the voltage the drive is still applying

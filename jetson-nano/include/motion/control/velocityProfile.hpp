@@ -63,15 +63,17 @@ class VelocityProfile {
          * @param reverse True when the robot drives the path backwards.
          * @param mode How the heading is chosen, sets the turn each sample needs.
          * @param holdTheta Heading HOLD keeps (rad), ignored for TANGENT.
-         * @param vStart Speed at the path start (in/s).
+         * @param vStart Speed at the path start, capped at the braking limit there (in/s).
          */
         void build(const ALS_Path& path, bool reverse, HeadingMode mode, double holdTheta, double vStart);
 
         /**
-         * @brief Re-runs the forward pass from arc length s at speed v, after a hit or a long stall.
+         * @brief Re-runs the forward pass from the profile point at or before arc length s, starting at speed v.
+         *
+         * Points before it keep their speeds and times, and the point itself keeps its time.
          *
          * @param s Arc length to replan from (in).
-         * @param v Measured speed there (in/s).
+         * @param v Speed to start from there, capped at the braking limit (in/s).
          */
         void replanFrom(double s, double v);
 

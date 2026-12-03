@@ -50,7 +50,7 @@ void VelocityProfile<Drive>::build(const ALS_Path& path, bool reverse, HeadingMo
         m_vMax[i] = m_pts[i].v;
     }
 
-    // forward pass: start at the robot's speed and accelerate no faster than the motors allow
+    // forward pass: start at vStart, at most the braking limit, and accelerate no faster than the motors allow
     m_pts[0].v = std::min(m_pts[0].v, vStart);
     for (std::size_t i = 1; i < n; ++i) {
         const double ds = m_pts[i].s - m_pts[i - 1].s;
@@ -75,7 +75,7 @@ void VelocityProfile<Drive>::replanFrom(double s, double v) {
         return;
     }
 
-    // the point just before s
+    // the point at or before s
     const std::size_t k = utils::findInterval(m_pts, s, [](const ProfilePoint& p) { return p.s; });
     const std::size_t n = m_pts.size();
 
