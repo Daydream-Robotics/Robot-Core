@@ -1,6 +1,6 @@
 #pragma once
-#include "localization/odometry.hpp"
-#include "motion/pathing/arclengthSplining.hpp"
+#include "daydream/motion/odometry.hpp"
+#include "daydream/motion/pathing/arclengthSplining.hpp"
 #include <vector>
 #include <fstream>
 
