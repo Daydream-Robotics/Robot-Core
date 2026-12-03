@@ -105,7 +105,7 @@ constexpr double MPC_MOTOR_B = 41.0; // motor gain constant (rad/s^2 per V)
 
 // reference generation
 constexpr double MPC_A_MAX = 85.0; // max accel/decel of the reference (in/s^2)
-constexpr double MPC_REF_MAX_LAG_IN = 1.0; // robot this far behind the reference: hold the trajectory clock instead of running ahead (in)
+constexpr double MPC_REF_MAX_LAG_IN = 1.0; // robot more than this far behind the reference: move the trajectory clock back so the plan is only this far ahead (in)
 constexpr double MPC_REF_REPLAN_DV = 15.0; // planned speed this far above the measured speed: replan from the robot's speed (in/s)
 constexpr double MPC_A_LAT_MAX = 80.0; // max sideways accel in corners (in/s^2), every drive and heading mode: caps corner speed at sqrt(a_lat / curvature)
 

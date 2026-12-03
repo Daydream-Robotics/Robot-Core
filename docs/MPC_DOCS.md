@@ -20,7 +20,7 @@ Path following is split like on the brain: `PathFollower` (jetson-nano/src/motio
 ## Reference
 `MPCReference::build()` (jetson-nano/src/motion/control/mpcReference.cpp) gives the MPC its F+1 target poses each step.
 
-**Speed profile, planned once per path** (`VelocityProfile`, jetson-nano/src/motion/control/velocityProfile.cpp):
+**Speed profile, planned when a path starts and again after a reset** (`VelocityProfile`, jetson-nano/src/motion/control/velocityProfile.cpp):
 1. Cap each path sample at the fastest the robot can go there: every motor group under 90% of its 12 V top speed (including the turn the heading needs), and sideways accel `v² · curvature` under `MPC_A_LAT_MAX`. The JerryIO speed column is not used.
 2. Braking pass, from the end at 0: slow enough everywhere to brake at `MPC_A_MAX` for every corner ahead and the stop at the end.
 3. Acceleration pass, from the robot's speed along the path: speed up no faster than `MPC_A_MAX`, or what the motor model allows near top speed.
@@ -31,7 +31,7 @@ Path following is split like on the brain: `PathFollower` (jetson-nano/src/motio
 - if the robot is more than `MPC_REF_MAX_LAG_IN` behind, the clock moves back so the plan is that far ahead
 - if the robot is ahead of the plan, the clock moves up to the robot
 
-Each new path is planned from the robot's speed along that path's direction of travel, 0 if it is moving the other way, so a reverse leg doesn't start as if the robot were already backing up. Headings are rate-limited so the reference doesn't ask for an infeasible turn rate.
+Each new path is planned from the robot's speed along that path's direction of travel, 0 if it is moving the other way, so a reverse leg doesn't start as if the robot were already backing up. After a reset in the middle of a path (drive stopped for pose or link loss, or a brain watchdog), the profile is planned again from the robot's place on the path at that speed, and the clock starts there. Headings are rate-limited so the reference doesn't ask for an infeasible turn rate.
 
 The MPC's feedforward voltage for each reference stage is the voltage that moves the wheels from that stage's reference speed to the next one's in one step (from the exact discrete motor model).
 

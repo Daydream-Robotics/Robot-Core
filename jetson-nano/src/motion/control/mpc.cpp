@@ -671,7 +671,7 @@ void MPCController<Drive, V, F>::predictState(Pose& pose, VecM& omega, double ag
     omega = w_end;
 }
 
-//clears all dynamic data for fresh start (ie. new path segment)
+//clears all dynamic data for a fresh start when the drive is stopped (chained paths use startPath(), which keeps u_prev)
 template<class Drive, std::size_t V, std::size_t F>
 void MPCController<Drive, V, F>::reset() {
     m_x_hat.setZero();
