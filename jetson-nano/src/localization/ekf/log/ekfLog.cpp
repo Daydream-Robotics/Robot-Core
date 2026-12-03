@@ -1,5 +1,9 @@
 #include "localization/ekf/log/ekfLog.hpp"
 
+#include <cstring>
+#include <filesystem>
+#include <system_error>
+
 #include "config/constants.h"
 
 const char* ekfLogFileName(EkfLogStream stream) {
@@ -65,17 +69,72 @@ EkfLogger::~EkfLogger() {
 }
 
 bool EkfLogger::open(const std::string& dir) {
-    // TODO(#192): if already open, return false
-    // TODO(#192): create dir (std::filesystem::create_directories), open every stream file, write its header
-    // TODO(#192): if a file fails to open, close the ones already open and return false
-    // TODO(#192): reset m_dropped, m_bytes (then add the header sizes), set m_paused and clear m_capped
-    // TODO(#192): set m_open, start m_writer on writerLoop()
-    (void)dir;
-    return false;
+    // if already open, return false
+    if (m_open) {
+        return false;
+    }
+
+    // make the run folder, and if it can't be made return false
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    if (ec) {
+        return false;
+    }
+
+    // reset the byte count, each header is added to it below
+    m_bytes = 0;
+
+    // one file per stream, each starting with its header
+    for (std::size_t i = 0; i < EKF_LOG_STREAM_COUNT; ++i) {
+        const EkfLogStream stream = static_cast<EkfLogStream>(i);
+        m_files[i] = std::fopen((dir + "/" + ekfLogFileName(stream)).c_str(), "w");
+
+        // if a file can't be opened, close the ones already open and return false
+        if (m_files[i] == nullptr) {
+            closeFiles();
+            return false;
+        }
+
+        // write the header row and add its size to the byte count
+        const char* header = ekfLogHeader(stream);
+        std::fprintf(m_files[i], "%s\n", header);
+        m_bytes += std::strlen(header) + 1;
+    }
+
+    // reset the drop count, start paused and not capped
+    m_dropped = 0;
+    m_paused = true;
+    m_capped = false;
+
+    // mark open, then start the writer thread
+    m_open = true;
+    m_writer = std::thread(&EkfLogger::writerLoop, this);
+
+    return true;
 }
 
 void EkfLogger::close() {
-    // TODO(#192): clear m_open and wake m_writer, join it (it writes what's left), then close every file
+    // mark closed and wake the writer thread
+    m_open = false;
+    m_queueCv.notify_all();
+
+    // if the writer thread is running, wait for it to write what's queued and exit
+    if (m_writer.joinable()) {
+        m_writer.join();
+    }
+
+    // close every file
+    closeFiles();
+}
+
+void EkfLogger::closeFiles() {
+    // close each open file and set its slot back to nullptr
+    for (std::FILE*& file : m_files) {
+        if (file != nullptr) {
+            std::fclose(file);
+            file = nullptr;
+        }
+    }
 }
 
 bool EkfLogger::isOpen() const {

@@ -238,6 +238,11 @@ private:
      */
     void writerLoop();
 
+    /**
+     * @brief Closes every open stream file and sets its slot back to nullptr. Safe to call when none are open.
+     */
+    void closeFiles();
+
     std::array<std::FILE*, EKF_LOG_STREAM_COUNT> m_files{}; ///< one open file per stream, nullptr while closed
     std::deque<Row> m_queue; ///< rows waiting to be written
     std::mutex m_queueMutex; ///< guards m_queue
