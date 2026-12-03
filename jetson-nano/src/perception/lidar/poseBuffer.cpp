@@ -150,8 +150,8 @@ Pose PoseBuffer::interpolate(const Sample& a, const Sample& b, double alpha) {
 }
 
 void PoseBuffer::subscribe(EkfInterface& ekf) {
-    // every odom_ekf_ pose goes into this buffer, time cast to the buffer's uint64_t
+    // every odom_ekf_ pose goes into this buffer
     ekf.onOdomPose([this](const StampedPose& p) {
-        push(static_cast<uint64_t>(p.tUs), p.pose);
+        push(p.tUs, p.pose);
     });
 }
