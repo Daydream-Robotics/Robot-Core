@@ -540,6 +540,9 @@ LoggingHeadingSource::LoggingHeadingSource(const HeadingSource& inner, EkfLogger
 std::optional<double> LoggingHeadingSource::headingIncrement(int64_t t0Us, int64_t t1Us) const {
     const std::optional<double> dTheta = m_inner.headingIncrement(t0Us, t1Us);
 
-    // TODO(#192): if m_log isn't nullptr, logHeading(t0Us, t1Us, dTheta)
+    if (m_log != nullptr) {
+        m_log->logHeading(t0Us, t1Us, dTheta);
+        return dTheta;
+    }
     return dTheta;
 }
