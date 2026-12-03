@@ -22,7 +22,7 @@ public:
      * @param tUs Time of the pose, Nano steady_clock (us).
      * @param pose odom_ekf_ pose at tUs.
      */
-    void push(uint64_t tUs, const Pose& pose);
+    void push(int64_t tUs, const Pose& pose);
 
     /**
      * @brief Pose at time t, linearly interpolated between the two samples around it.
@@ -31,7 +31,7 @@ public:
      * @return std::optional<Pose> Nothing if t is older than the buffer, or newer than the
      * newest sample by more than LIDAR_POSE_EXTRAPOLATE_US.
      */
-    std::optional<Pose> poseAt(uint64_t tUs) const;
+    std::optional<Pose> poseAt(int64_t tUs) const;
 
     /**
      * @brief Clears every sample.
@@ -52,7 +52,7 @@ private:
      * @brief One stored pose.
      */
     struct Sample {
-        uint64_t tUs = 0; ///< Nano steady_clock time (us)
+        int64_t tUs = 0; ///< Nano steady_clock time (us)
         Pose pose{0.0, 0.0, 0.0}; ///< odom_ekf_ pose at tUs
     };
 
@@ -71,4 +71,6 @@ private:
     int m_head = 0; ///< index the next sample is written to
     int m_count = 0; ///< how many of m_samples are filled
     bool m_lowRateLogged = false; ///< low rate already logged
+    int64_t m_lastGapLogUs = 0; ///< time of the last odom gap log, 0 before the first (us)
+    int m_gapsSinceLog = 0; ///< odom gaps since the last gap log
 };

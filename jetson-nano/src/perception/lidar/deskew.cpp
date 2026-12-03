@@ -11,7 +11,7 @@ uint64_t ScanMerger::deskewScan(const RobotScan& scan, const PoseBuffer& poses, 
 
     for (const RobotPoint& p : scan.points) {
         // robot pose when this point was measured
-        const std::optional<Pose> pose = poses.poseAt(p.stampUs);
+        const std::optional<Pose> pose = poses.poseAt(static_cast<int64_t>(p.stampUs));
 
         // no pose, drop the point
         if (pose == std::nullopt) {
@@ -72,7 +72,7 @@ std::optional<DeskewedCloud> ScanMerger::build(const PoseBuffer& poses) {
     }
 
     // odom not caught up to tRef yet
-    const std::optional<Pose> ref = poses.poseAt(tRef);
+    const std::optional<Pose> ref = poses.poseAt(static_cast<int64_t>(tRef));
     if (ref == std::nullopt) {
         return std::nullopt;
     }
