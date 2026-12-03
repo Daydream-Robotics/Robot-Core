@@ -695,6 +695,15 @@ void MPCController<Drive, V, F>::reset() {
     }
 }
 
+template<class Drive, std::size_t V, std::size_t F>
+void MPCController<Drive, V, F>::startPath() {
+    // last voltage sent, still applied by the drive
+    const VecM uPrev = m_u_prev;
+    // clear the old path's reference and warm start
+    reset();
+    // put the voltage back so the first move is limited from it, not from 0 V
+    m_u_prev = uPrev;
+}
 
 template<class Drive, std::size_t V, std::size_t F>
 MPCController<Drive, V, F>::~MPCController() {

@@ -17,13 +17,23 @@ void PathFollower::setPath(const ALS_Path& path, PathFlag flag) {
     if (m_path->isValid()) {
         m_distanceFromEnd = m_path->getTotalLength();
     }
-    m_controller.reset();
+
+    // if the drive is stopped, reset fully, otherwise keep the last command so the controller starts from it
+    if (m_driveStopped) {
+        m_controller.reset();
+    }
+    else {
+        m_controller.startPath();
+    }
 }
 
 void PathFollower::stop() {
     for (std::size_t j = 0; j < packets::DRIVE_GROUPS; j++) {
         m_link.setGroup(packets::driveSlot(j), packets::GroupMode::STOP, 0);
     }
+
+    // the next setPath() does a full reset
+    m_driveStopped = true;
 }
 
 void PathFollower::stopAndReset() {
@@ -86,8 +96,8 @@ bool PathFollower::step() {
     Sample targetSample = m_path->getSamples()[m_currentSampleIdx];
     m_distanceFromEnd = m_path->getTotalLength() - targetSample.s;
 
+    // if the end is reached, finish without stopping so the next path continues from the last command
     if (m_distanceFromEnd < END_TOLERANCE) {
-        stop();
         m_isFinished = true;
         return true;
     }
@@ -98,6 +108,9 @@ bool PathFollower::step() {
     for (std::size_t j = 0; j < packets::DRIVE_GROUPS; j++) {
         m_link.setGroup(packets::driveSlot(j), mode, static_cast<float>(command.value[j]));
     }
+
+    // the drive is running a command again
+    m_driveStopped = false;
 
     return false;
 }
