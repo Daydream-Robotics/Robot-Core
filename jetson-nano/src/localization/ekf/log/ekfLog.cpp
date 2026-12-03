@@ -27,17 +27,36 @@ const char* ekfLogFileName(EkfLogStream stream) {
 }
 
 const char* ekfLogHeader(EkfLogStream stream) {
-    // TODO(#192): one header per stream, matching the column order the log calls write
-    //   sample:  tNanoUs,stateSeq,positionsKnown,status,batteryMv,nGroups,nWheels,imeStepRad...,groupFlags...,wheelStepRad...,wheelFlags...,omegaRadS...
-    //   heading: t0Us,t1Us,valid,dTheta
-    //   inputs:  tUs,dt,dsPar,dsPerp,dsLeft,dsRight,dTheta,parValid,perpValid,imeValid,imuValid
-    //   odom:    tUs,x,y,theta,vx,vy,omega,P00..P55 (row by row),rejectedPar,rejectedPerp,rejectedIme,rejectedImu,offeredPar,offeredPerp,offeredIme,offeredImu,slip,predictOnly
-    //   main:    tUs,x,y,theta,P00..P22 (row by row)
-    //   update:  cycleUs,tUs,source,x,y,theta,R00..R22,healthFlags,accepted,nis,tooOld
-    //   reset:   tUs,x,y,theta,P00..P22
-    //   truth:   tUs,x,y,theta
-    //   event:   tUs,event (resume, pause, cap)
-    (void)stream;
+    // column order the log calls write, covariances row by row
+    // the per-group and per-wheel vectors in sample.csv are one column each, values joined with ';'
+    switch (stream) {
+        case EkfLogStream::SAMPLE:
+            return "tNanoUs,stateSeq,positionsKnown,status,batteryMv,imeStepRad,groupFlags,wheelStepRad,wheelFlags,omegaRadS";
+        case EkfLogStream::HEADING:
+            return "t0Us,t1Us,valid,dTheta";
+        case EkfLogStream::INPUTS:
+            return "tUs,dt,dsPar,dsPerp,dsLeft,dsRight,dTheta,parValid,perpValid,imeValid,imuValid";
+        case EkfLogStream::ODOM:
+            return "tUs,x,y,theta,vx,vy,omega,"
+                   "P00,P01,P02,P03,P04,P05,"
+                   "P10,P11,P12,P13,P14,P15,"
+                   "P20,P21,P22,P23,P24,P25,"
+                   "P30,P31,P32,P33,P34,P35,"
+                   "P40,P41,P42,P43,P44,P45,"
+                   "P50,P51,P52,P53,P54,P55,"
+                   "rejectedPar,rejectedPerp,rejectedIme,rejectedImu,"
+                   "offeredPar,offeredPerp,offeredIme,offeredImu,slip,predictOnly";
+        case EkfLogStream::MAIN:
+            return "tUs,x,y,theta,P00,P01,P02,P10,P11,P12,P20,P21,P22";
+        case EkfLogStream::UPDATE:
+            return "cycleUs,tUs,source,x,y,theta,R00,R01,R02,R10,R11,R12,R20,R21,R22,healthFlags,accepted,nis,tooOld";
+        case EkfLogStream::RESET:
+            return "tUs,x,y,theta,P00,P01,P02,P10,P11,P12,P20,P21,P22";
+        case EkfLogStream::TRUTH:
+            return "tUs,x,y,theta";
+        case EkfLogStream::EVENT:
+            return "tUs,event";
+    }
     return "";
 }
 
