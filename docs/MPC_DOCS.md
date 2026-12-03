@@ -6,7 +6,7 @@ Each 20 ms (`MPC_SAMPLE_PERIOD`) during an enabled autonomous period, `Autonomou
 2. converts the drive group speeds from motor output shaft to wheel (`× DRIVE_GEAR_RATIO`)
 3. predicts the wheel speeds and pose to when the command will apply (`MotionController::predict()`): the speeds are as old as the sample, and the command goes out with the brain's next state, `MPC_COMMAND_DELAY` later. The MPC does this with its motor model and the voltage it last sent
 4. finds the closest point on the path, searching at most `PATH_SEARCH_AHEAD` past the last progress
-5. calls the motion controller (`MPC`: reference rollout + solve)
+5. calls the motion controller (`MPC`: reference from the velocity profile + solve)
 6. sends the left/right voltages as `GroupMode::VOLTAGE` commands
 
 Outside autonomous, or without a pose, it sends `STOP`. A failed solve sends 0 V for that step.
@@ -16,6 +16,22 @@ Each path runs forwards or in reverse from the JerryIO file: when a path's start
 If the brain's `STATE` stops (link dropout), the Nano holds the drive and keeps its progress, then carries on with the same path when the link is back. Only a `STATE` saying autonomous is over (disabled, or not autonomous) ends the routine; the next autonomous starts again from the first path.
 
 Path following is split like on the brain: `PathFollower` (jetson-nano/src/motion/pathFollower.cpp) tracks progress along the path and sends the commands, and any `MotionController` computes them. `MPCController` is the only one on the Nano. To try another controller, implement `MotionController::compute()` (and optionally `predict()`) and pass it to the `PathFollower` in main.cpp.
+
+## Reference
+`MPCReference::build()` (jetson-nano/src/motion/control/mpcReference.cpp) gives the MPC its F+1 target poses each step.
+
+**Speed profile, planned when a path starts and again after a reset** (`VelocityProfile`, jetson-nano/src/motion/control/velocityProfile.cpp):
+1. Cap each path sample at the fastest the robot can go there: every motor group under 90% of its 12 V top speed (including the turn the heading needs), and sideways accel `v² · curvature` under `MPC_A_LAT_MAX`. The JerryIO speed column is not used.
+2. Braking pass, from the end at 0: slow enough everywhere to brake at `MPC_A_MAX` for every corner ahead and the stop at the end.
+3. Acceleration pass, from the robot's speed along the path: speed up no faster than `MPC_A_MAX`, or what the motor model allows near top speed.
+4. Time stamps from distance over the average speed.
+
+**Trajectory clock** (`m_tau`): stage i is the path pose where the profile is at clock + i·`MPC_SAMPLE_PERIOD`. Each step the clock moves forward one sample period, except:
+- if the robot is behind and the plan's speed is more than `MPC_REF_REPLAN_DV` above its measured speed (after a hit or being pinned), the profile is replanned from the robot's position and speed (`VelocityProfile::replanFrom()`) and the clock moves to the robot
+- if the robot is more than `MPC_REF_MAX_LAG_IN` behind, the clock moves back so the plan is that far ahead
+- if the robot is ahead of the plan, the clock moves up to the robot
+
+Each new path is planned from the robot's speed along that path's direction of travel, 0 if it is moving the other way, so a reverse leg doesn't start as if the robot were already backing up. After a reset in the middle of a path (drive stopped for pose or link loss, or a brain watchdog), the profile is planned again from the robot's place on the path at that speed, and the clock starts there. Headings are rate-limited so the reference doesn't ask for an infeasible turn rate.
 
 The MPC's feedforward voltage for each reference stage is the voltage that moves the wheels from that stage's reference speed to the next one's in one step (from the exact discrete motor model).
 
@@ -46,7 +62,7 @@ All MPC constants are in shared/include/config/constants.h: the `[MPC]` section 
 
 1. Get the motor model a and b (the old brain-side `MPCSerial::identifyMotorModel()` is in archive/v5-brain/src/motion/control/mpcSerial.cpp) and set MPC_MOTOR_A and MPC_MOTOR_B
 2. Check DRIVE_WHEEL_DIAMETER_INCHES, TRACK_WIDTH and DRIVE_GEAR_RATIO
-3. If wanted change MPC_P_X, MPC_P_Y, MPC_P_THETA, MPC_Q_U, MPC_Q_ZERO_MULT, MPC_Q_FINAL_MULT, MPC_P_FINAL_MULT, MPC_DELTA_U_MAX, MPC_DELTA_U_MIN (tuning steps below)
+3. If wanted change MPC_P_X, MPC_P_Y, MPC_P_THETA, MPC_Q_U, MPC_Q_ZERO_MULT, MPC_Q_FINAL_MULT, MPC_P_FINAL_MULT, MPC_DELTA_U_MAX, MPC_DELTA_U_MIN, and the reference limits MPC_A_MAX, MPC_A_LAT_MAX, MPC_REF_MAX_LAG_IN, MPC_REF_REPLAN_DV (tuning steps below)
 4. Connect the pose source: make latestPose() in jetson-nano/src/main.cpp return the EKF's latest pose (frame above)
 5. read over jetson-nano/README.md to set up the Nano, copy over jetson-nano/ and shared/ (or clone the repo there) and build
 6. set the link and path file in the `[NANO]` section of shared/include/config/constants.h, then run `./build/MPCController` on the Nano
@@ -81,3 +97,24 @@ This is the penalty weight of change in control input.
 
 ### MPC_P_THETA
 - Start with p_theta = 100.0 If the robot tracks straight lines perfectly but cuts corners on sharp turns, increase by 50
+
+### MPC_A_LAT_MAX (corner grip, in/s²)
+Sets corner speed: the profile keeps `v² · curvature` under it.
+- If the robot slides wide or overshoots in corners, lower it by 10.
+- If it crawls through gentle curves while the wheels clearly have grip to spare, raise it by 10.
+- Start at 80.
+
+### MPC_A_MAX (reference accel and decel, in/s²)
+- If the drive spends a lot of time at ±12 V (brownouts, wheel spin on starts), lower it by 10.
+- If it is slow off the line and the voltage rarely reaches 12 V, raise it by 10.
+- Start at 85.
+
+### MPC_REF_MAX_LAG_IN (how far the plan may run ahead of a lagging robot, in)
+- If the robot lunges or swings off the path when it gets free after a hit, lower it.
+- If it settles behind the plan and finishes paths slowly, raise it a little.
+- Start at 1.0.
+
+### MPC_REF_REPLAN_DV (speed gap that replans, in/s)
+- If the robot still surges after being pinned or slowed hard, lower it so the plan restarts from its real speed sooner.
+- If the plan replans during normal driving (the reference keeps restarting its ramp), raise it.
+- Start at 15.
