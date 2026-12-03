@@ -1,5 +1,6 @@
 #include "localization/ekf/log/ekfLog.hpp"
 
+#include <chrono>
 #include <cstring>
 #include <filesystem>
 #include <system_error>
@@ -230,9 +231,36 @@ void EkfLogger::push(EkfLogStream stream, std::string text) {
 }
 
 void EkfLogger::writerLoop() {
-    // TODO(#192): wait on m_queueCv for rows or EKF_LOG_FLUSH_MS, swap the queue out under the lock,
-    // write each row and a newline to its file outside the lock, fflush every file, and repeat until
-    // closed and the queue is empty
+    while (true) {
+        // wait until a row is queued, the logger is closed, or EKF_LOG_FLUSH_MS passes
+        std::unique_lock<std::mutex> lock(m_queueMutex);
+        m_queueCv.wait_for(lock, std::chrono::milliseconds(EKF_LOG_FLUSH_MS), [this]() { return !m_queue.empty() || !m_open; });
+
+        // move every queued row into batch and read m_open, then release the lock
+        std::deque<Row> batch;
+        batch.swap(m_queue);
+        const bool open = m_open;
+        lock.unlock();
+
+        // write each row and a newline to its stream's file
+        for (const Row& row : batch) {
+            std::FILE* file = m_files[static_cast<std::size_t>(row.stream)];
+            std::fputs(row.text.c_str(), file);
+            std::fputc('\n', file);
+        }
+
+        // flush every open file
+        for (std::FILE* file : m_files) {
+            if (file != nullptr) {
+                std::fflush(file);
+            }
+        }
+
+        // if closed and nothing was left to write, exit the thread
+        if (!open && batch.empty()) {
+            return;
+        }
+    }
 }
 
 LoggingHeadingSource::LoggingHeadingSource(const HeadingSource& inner, EkfLogger* log)
