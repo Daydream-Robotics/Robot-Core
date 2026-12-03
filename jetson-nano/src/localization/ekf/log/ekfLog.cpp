@@ -1,8 +1,10 @@
 #include "localization/ekf/log/ekfLog.hpp"
 
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <string>
 #include <system_error>
 
 #include "config/constants.h"
@@ -64,6 +66,22 @@ const char* ekfLogHeader(EkfLogStream stream) {
     }
     return "";
 }
+
+namespace {
+
+/**
+ * @brief Writes a double with 17 significant digits, so reading it back gives the identical value.
+ *
+ * @param value Double to write.
+ * @return std::string The text, with no padding.
+ */
+std::string exactString(double value) {
+    char text[32];
+    std::snprintf(text, sizeof(text), "%.17g", value);
+    return std::string(text);
+}
+
+} // namespace
 
 EkfLogger::~EkfLogger() {
     close();
@@ -147,11 +165,21 @@ uint64_t EkfLogger::dropped() const {
 }
 
 void EkfLogger::setPaused(bool paused, int64_t tUs) {
-    // TODO(#192): if paused equals m_paused, return so a steady state writes nothing
-    // TODO(#192): if pausing, logEvent(tUs, PAUSE) first and then set m_paused, so the pause row isn't skipped
-    // TODO(#192): if resuming, set m_paused and then logEvent(tUs, RESUME)
-    (void)paused;
-    (void)tUs;
+    // if the state doesn't change, return
+    if (paused == m_paused) {
+        return;
+    }
+
+    // if pausing, write the pause row, then pause
+    if (paused) {
+        logEvent(tUs, EkfLogEvent::PAUSE);
+        m_paused = true;
+    }
+    // otherwise resume, then write the resume row
+    else {
+        m_paused = false;
+        logEvent(tUs, EkfLogEvent::RESUME);
+    }
 }
 
 bool EkfLogger::isPaused() const {
@@ -173,10 +201,13 @@ void EkfLogger::logSample(const SerialLink::Sample& sample) {
 }
 
 void EkfLogger::logHeading(int64_t t0Us, int64_t t1Us, const std::optional<double>& dTheta) {
-    // TODO(#192): valid is 1 with the value, or 0 with 0 for dTheta
-    (void)t0Us;
-    (void)t1Us;
-    (void)dTheta;
+    // 1 with the heading change if the IMU answered, otherwise 0 and 0
+    const std::string valid = dTheta.has_value() ? "1" : "0";
+    const std::string change = dTheta.has_value() ? exactString(*dTheta) : "0";
+
+    // write t0Us,t1Us,valid,dTheta to heading.csv
+    std::string row = std::to_string(t0Us) + "," + std::to_string(t1Us) + "," + valid + "," + change;
+    push(EkfLogStream::HEADING, std::move(row));
 }
 
 void EkfLogger::logInputs(const OdomInputs& in) {
@@ -214,9 +245,23 @@ void EkfLogger::logTruth(int64_t tUs, const Pose& pose) {
 }
 
 void EkfLogger::logEvent(int64_t tUs, EkfLogEvent event) {
-    // TODO(#192): format tUs,resume|pause|cap and push() to EVENT
-    (void)tUs;
-    (void)event;
+    // event name for the row
+    const char* name = "";
+    switch (event) {
+        case EkfLogEvent::RESUME:
+            name = "resume";
+            break;
+        case EkfLogEvent::PAUSE:
+            name = "pause";
+            break;
+        case EkfLogEvent::CAP:
+            name = "cap";
+            break;
+    }
+
+    // write tUs,name to event.csv
+    std::string row = std::to_string(tUs) + "," + name;
+    push(EkfLogStream::EVENT, std::move(row));
 }
 
 void EkfLogger::push(EkfLogStream stream, std::string text) {
