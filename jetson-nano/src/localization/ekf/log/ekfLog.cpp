@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <string>
 #include <system_error>
+#include <type_traits>
 
 #include "config/constants.h"
 #include "utils/fieldCount.hpp"
@@ -114,6 +115,39 @@ std::string stampedPoseRow(const StampedPose& p) {
     }
 
     return row;
+}
+
+/**
+ * @brief Writes a list as one column, its values joined with ';'.
+ *
+ * @tparam List A vector or array of numbers.
+ * @param values Values to write, floats with exactString() and integers as numbers.
+ * @return std::string The joined values, empty for an empty list.
+ */
+template<class List>
+std::string joinedString(const List& values) {
+    std::string text;
+    bool first = true;
+
+    for (const auto& v : values) {
+        // if this isn't the first value, add a ';' before it
+        if (!first) {
+            text += ";";
+        }
+        else {
+            first = false;
+        }
+
+        // floats as exact text, integers as numbers so int8_t and uint8_t aren't written as characters
+        if constexpr (std::is_floating_point_v<std::decay_t<decltype(v)>>) {
+            text += exactString(static_cast<double>(v));
+        }
+        else {
+            text += std::to_string(static_cast<int>(v));
+        }
+    }
+
+    return text;
 }
 
 }
@@ -235,8 +269,34 @@ static_assert(utils::fieldCount<SerialLink::Sample>() == 20,
               "SerialLink::Sample changed: update logSample(), the sample.csv header in ekfLogHeader() and readEkfLog()");
 
 void EkfLogger::logSample(const SerialLink::Sample& sample) {
-    // TODO(#192): format with %.17g in the sample.csv column order and push()
-    (void)sample;
+    // write every Sample field to sample.csv in declaration order, starting with its time and sequence number
+    std::string row = std::to_string(sample.tNanoUs);
+    row += "," + std::to_string(sample.stateSeq);
+
+    // positions since the config was applied, then the change since the previous sample, per group and per wheel
+    row += "," + joinedString(sample.imeRad);
+    row += "," + joinedString(sample.wheelRad);
+    row += "," + joinedString(sample.imeStepRad);
+    row += "," + joinedString(sample.wheelStepRad);
+    row += "," + boolString(sample.positionsKnown);
+
+    // group speeds and fault bits
+    row += "," + joinedString(sample.omegaRadS);
+    row += "," + joinedString(sample.groupFlags);
+    row += "," + joinedString(sample.wheelFlags);
+
+    // brain status, last request and error, battery
+    row += "," + std::to_string(sample.status);
+    row += "," + std::to_string(sample.lastRequestId);
+    row += "," + std::to_string(sample.lastError);
+    row += "," + std::to_string(sample.batteryMv);
+
+    // controller, then dropped frame count
+    row += "," + joinedString(sample.ctrlAxes);
+    row += "," + std::to_string(sample.ctrlButtons);
+    row += "," + std::to_string(sample.rxErrors);
+
+    push(EkfLogStream::SAMPLE, std::move(row));
 }
 
 void EkfLogger::logHeading(int64_t t0Us, int64_t t1Us, const std::optional<double>& dTheta) {
