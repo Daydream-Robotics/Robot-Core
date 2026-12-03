@@ -87,8 +87,8 @@ public:
     /**
      * @brief Creates the run folder and every stream file, writes the headers, and starts the writer thread.
      *
-     * @param dir Run folder to create, e.g. EKF_LOG_ROOT + "/" + runDirName().
-     * @return bool false if the logger is already open or a file couldn't be created.
+     * @param dir Run folder to create, it must not exist yet, e.g. runDir(EKF_LOG_ROOT).
+     * @return bool false if the logger is already open, dir already exists, or a file couldn't be created.
      */
     bool open(const std::string& dir);
 
@@ -137,11 +137,15 @@ public:
     bool isCapped() const;
 
     /**
-     * @brief Folder name for a new run from the wall clock, e.g. "ekf_20261203_141502".
+     * @brief Path for a new run folder under root, named from the wall clock, e.g. "logs/ekf/ekf_20261203_141502".
      *
-     * @return std::string Name only, without EKF_LOG_ROOT.
+     * If that folder already exists (two starts in the same second, or a clock that resets on boot), adds
+     * "_1", "_2", ... until it finds one that doesn't.
+     *
+     * @param root Folder the runs go in, normally EKF_LOG_ROOT.
+     * @return std::string Full path to a folder that doesn't exist yet.
      */
-    static std::string runDirName();
+    static std::string runDir(const std::string& root);
 
     /**
      * @brief Logs a link sample (sample.csv).

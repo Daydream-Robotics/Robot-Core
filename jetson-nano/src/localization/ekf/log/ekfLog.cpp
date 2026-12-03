@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -162,8 +163,13 @@ bool EkfLogger::open(const std::string& dir) {
         return false;
     }
 
-    // make the run folder, and if it can't be made return false
+    // if the folder already exists, return false so an earlier run isn't overwritten
     std::error_code ec;
+    if (std::filesystem::exists(dir, ec) || ec) {
+        return false;
+    }
+
+    // make the run folder, and if it can't be made return false
     std::filesystem::create_directories(dir, ec);
     if (ec) {
         return false;
@@ -259,9 +265,29 @@ bool EkfLogger::isCapped() const {
     return m_capped;
 }
 
-std::string EkfLogger::runDirName() {
-    // TODO(#192): "ekf_" + local wall time as YYYYmmdd_HHMMSS
-    return "ekf_run";
+std::string EkfLogger::runDir(const std::string& root) {
+    // wall-clock time, split into local date and time fields
+    const std::time_t now = std::time(nullptr);
+    const std::tm* local = std::localtime(&now);
+
+    // ekf_ followed by the date and time, e.g. ekf_20261203_141502
+    char text[32];
+    std::strftime(text, sizeof(text), "ekf_%Y%m%d_%H%M%S", local);
+    const std::string base = root + "/" + text;
+
+    // if no folder has that name, use it
+    std::error_code ec;
+    if (!std::filesystem::exists(base, ec)) {
+        return base;
+    }
+
+    // otherwise add _1, _2, ... until a name is free
+    for (int n = 1;; ++n) {
+        const std::string candidate = base + "_" + std::to_string(n);
+        if (!std::filesystem::exists(candidate, ec)) {
+            return candidate;
+        }
+    }
 }
 
 // 17 fields, ctrlAxes[4] counts as 4
