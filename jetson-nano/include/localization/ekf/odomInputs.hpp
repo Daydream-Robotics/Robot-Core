@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 #include "localization/imu/bno085.hpp"
 #include "protocol/serial.hpp"
@@ -33,6 +34,8 @@ public:
     /**
      * @brief Builds the increments since the previous sample.
      *
+     * Wheel and IME travel come from the cumulative positions since the previous converted sample
+     *
      * @param sample Latest sample from the brain.
      * @param imu BNO085 driver, for the heading change over the same interval.
      * @return std::optional<OdomInputs> Nothing for the first sample (no previous one to difference).
@@ -45,5 +48,14 @@ public:
     void reset();
 
 private:
+    /**
+     * @brief Makes sample the start of the next cycle: its time and positions.
+     *
+     * @param sample Sample to start from.
+     */
+    void rememberSample(const SerialLink::Sample& sample);
+
     std::optional<int64_t> m_lastTUs; ///< tNanoUs of the previous sample, empty until the first one
+    std::vector<double> m_lastImeRad; ///< imeRad of the sample m_lastTUs came from
+    std::vector<double> m_lastWheelRad; ///< wheelRad of the sample m_lastTUs came from
 };
