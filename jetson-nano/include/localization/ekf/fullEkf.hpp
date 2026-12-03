@@ -165,6 +165,8 @@ public:
     /**
      * @brief Replaces one source's settings (thread-safe).
      *
+     * Ignored if the gate isn't a positive finite number, or minCov has a NaN, an infinity or a negative variance.
+     *
      * @param source Source to change.
      * @param config New enable flag, gate, and covariance floor.
      */

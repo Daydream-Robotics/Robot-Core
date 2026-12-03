@@ -251,6 +251,16 @@ std::optional<StampedPose> FullEkf::poseAt(int64_t tUs) const {
 }
 
 void FullEkf::setSourceConfig(MeasurementSource source, const SourceConfig& config) {
+    // if the gate is NaN, infinite or not positive, keep the old settings
+    if (!std::isfinite(config.gate) || config.gate <= 0.0) {
+        return;
+    }
+
+    // if the covariance floor has a NaN, an infinity or a negative variance, keep the old settings
+    if (!config.minCov.allFinite() || config.minCov.diagonal().minCoeff() < 0.0) {
+        return;
+    }
+
     std::lock_guard<std::mutex> lock(m_stateMutex);
     // replace this source's settings
     m_sourceConfig[sourceIndex(source)] = config;
