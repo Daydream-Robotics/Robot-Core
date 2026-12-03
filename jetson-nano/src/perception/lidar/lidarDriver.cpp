@@ -17,6 +17,9 @@
 #include <unistd.h>
 #endif
 
+constexpr double PI = 3.14159265358979323846;
+constexpr double TWO_PI = 2.0 * PI;
+
 namespace {
 constexpr double INCHES_PER_MM = 1.0 / 25.4;
 constexpr size_t MAX_SAMPLES = 4096;
@@ -199,7 +202,7 @@ void LidarDriver::shutdownConnection(bool reset)
     pollChecksumErrors();
     closeUartCounters();
     m_connected = false;
-    if (m_channel && m_drv && m_drv->isConnected()){
+    if (m_channel && m_drv && (m_drv->isConnected())){
         m_channel->clearReadCache();
     } // flush buffered incoming bytes
     if (m_drv) {
