@@ -81,6 +81,16 @@ std::string exactString(double value) {
     return std::string(text);
 }
 
+/**
+ * @brief Writes a bool as 1 or 0.
+ *
+ * @param value Bool to write.
+ * @return std::string "1" or "0".
+ */
+std::string boolString(bool value) {
+    return value ? "1" : "0";
+}
+
 } // namespace
 
 EkfLogger::~EkfLogger() {
@@ -201,18 +211,28 @@ void EkfLogger::logSample(const SerialLink::Sample& sample) {
 }
 
 void EkfLogger::logHeading(int64_t t0Us, int64_t t1Us, const std::optional<double>& dTheta) {
-    // 1 with the heading change if the IMU answered, otherwise 0 and 0
-    const std::string valid = dTheta.has_value() ? "1" : "0";
+    // heading change if the IMU answered, otherwise 0
     const std::string change = dTheta.has_value() ? exactString(*dTheta) : "0";
 
     // write t0Us,t1Us,valid,dTheta to heading.csv
-    std::string row = std::to_string(t0Us) + "," + std::to_string(t1Us) + "," + valid + "," + change;
+    std::string row = std::to_string(t0Us) + "," + std::to_string(t1Us) + "," + boolString(dTheta.has_value()) + "," + change;
     push(EkfLogStream::HEADING, std::move(row));
 }
 
 void EkfLogger::logInputs(const OdomInputs& in) {
-    // TODO(#192): format in the inputs.csv column order and push()
-    (void)in;
+    // write the inputs to inputs.csv in its column order
+    std::string row = std::to_string(in.tUs);
+    row += "," + exactString(in.dt);
+    row += "," + exactString(in.dsPar);
+    row += "," + exactString(in.dsPerp);
+    row += "," + exactString(in.dsLeft);
+    row += "," + exactString(in.dsRight);
+    row += "," + exactString(in.dTheta);
+    row += "," + boolString(in.parValid);
+    row += "," + boolString(in.perpValid);
+    row += "," + boolString(in.imeValid);
+    row += "," + boolString(in.imuValid);
+    push(EkfLogStream::INPUTS, std::move(row));
 }
 
 void EkfLogger::logOdom(int64_t tUs, const OdomEkf::State& state, const OdomEkf::Cov& cov, const OdomHealth& health) {
