@@ -247,11 +247,36 @@ static_assert(utils::fieldCount<OdomHealth>() == 10,
               "OdomHealth changed: update logOdom(), the odom.csv header in ekfLogHeader() and readEkfLog()");
 
 void EkfLogger::logOdom(int64_t tUs, const OdomEkf::State& state, const OdomEkf::Cov& cov, const OdomHealth& health) {
-    // TODO(#192): format in the odom.csv column order and push()
-    (void)tUs;
-    (void)state;
-    (void)cov;
-    (void)health;
+    // write the step to odom.csv in its column order, starting with the time
+    std::string row = std::to_string(tUs);
+
+    // state: x, y, theta, v_x, v_y, omega
+    for (Eigen::Index i = 0; i < state.size(); ++i) {
+        row += "," + exactString(state(i));
+    }
+
+    // covariance, row by row
+    for (Eigen::Index r = 0; r < cov.rows(); ++r) {
+        for (Eigen::Index c = 0; c < cov.cols(); ++c) {
+            row += "," + exactString(cov(r, c));
+        }
+    }
+
+    // row gate counters since startup, rejected then offered
+    row += "," + std::to_string(health.rejectedPar);
+    row += "," + std::to_string(health.rejectedPerp);
+    row += "," + std::to_string(health.rejectedIme);
+    row += "," + std::to_string(health.rejectedImu);
+    row += "," + std::to_string(health.offeredPar);
+    row += "," + std::to_string(health.offeredPerp);
+    row += "," + std::to_string(health.offeredIme);
+    row += "," + std::to_string(health.offeredImu);
+
+    // this cycle's flags
+    row += "," + boolString(health.slipThisCycle);
+    row += "," + boolString(health.predictOnly);
+
+    push(EkfLogStream::ODOM, std::move(row));
 }
 
 static_assert(utils::fieldCount<StampedPose>() == 3,
