@@ -41,7 +41,7 @@ struct Fits : std::false_type {};
 template<class T, std::size_t... I>
 struct Fits<T, std::index_sequence<I...>, std::void_t<decltype(T{(void(I), AnyField{})...})>> : std::true_type {};
 
-} // namespace detail
+}
 
 /**
  * @brief Number of values T accepts in a brace initializer, which is its field count.
@@ -64,4 +64,4 @@ constexpr std::size_t fieldCount() {
     }
 }
 
-} // namespace utils
+}

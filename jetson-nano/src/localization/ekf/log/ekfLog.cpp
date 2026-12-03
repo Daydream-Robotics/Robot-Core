@@ -92,7 +92,30 @@ std::string boolString(bool value) {
     return value ? "1" : "0";
 }
 
-} // namespace
+/**
+ * @brief Writes a StampedPose as tUs,x,y,theta, then its covariance row by row.
+ *
+ * @param p Pose, time and covariance to write.
+ * @return std::string The row, without a newline.
+ */
+std::string stampedPoseRow(const StampedPose& p) {
+    // time and pose
+    std::string row = std::to_string(p.tUs);
+    row += "," + exactString(p.pose.x);
+    row += "," + exactString(p.pose.y);
+    row += "," + exactString(p.pose.theta);
+
+    // covariance, row by row
+    for (Eigen::Index r = 0; r < p.cov.rows(); ++r) {
+        for (Eigen::Index c = 0; c < p.cov.cols(); ++c) {
+            row += "," + exactString(p.cov(r, c));
+        }
+    }
+
+    return row;
+}
+
+}
 
 EkfLogger::~EkfLogger() {
     close();
@@ -283,8 +306,8 @@ static_assert(utils::fieldCount<StampedPose>() == 3,
               "StampedPose changed: update logMain(), logReset(), the main.csv and reset.csv headers in ekfLogHeader() and readEkfLog()");
 
 void EkfLogger::logMain(const StampedPose& pose) {
-    // TODO(#192): format in the main.csv column order and push()
-    (void)pose;
+    // write main_ekf_'s pose and covariance to main.csv
+    push(EkfLogStream::MAIN, stampedPoseRow(pose));
 }
 
 static_assert(utils::fieldCount<UpdateRecord>() == 4 && utils::fieldCount<PoseMeasurement>() == 5 &&
@@ -297,14 +320,17 @@ void EkfLogger::logUpdate(const UpdateRecord& record) {
 }
 
 void EkfLogger::logReset(const StampedPose& pose) {
-    // TODO(#192): format in the reset.csv column order and push()
-    (void)pose;
+    // write the pose and covariance main_ekf_ was reset to to reset.csv
+    push(EkfLogStream::RESET, stampedPoseRow(pose));
 }
 
 void EkfLogger::logTruth(int64_t tUs, const Pose& pose) {
-    // TODO(#192): format in the truth.csv column order and push()
-    (void)tUs;
-    (void)pose;
+    // write tUs,x,y,theta of the true pose to truth.csv
+    std::string row = std::to_string(tUs);
+    row += "," + exactString(pose.x);
+    row += "," + exactString(pose.y);
+    row += "," + exactString(pose.theta);
+    push(EkfLogStream::TRUTH, std::move(row));
 }
 
 void EkfLogger::logEvent(int64_t tUs, EkfLogEvent event) {
