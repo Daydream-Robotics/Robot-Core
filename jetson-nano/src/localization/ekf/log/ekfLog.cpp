@@ -8,6 +8,7 @@
 #include <system_error>
 
 #include "config/constants.h"
+#include "utils/fieldCount.hpp"
 
 const char* ekfLogFileName(EkfLogStream stream) {
     switch (stream) {
@@ -205,6 +206,10 @@ std::string EkfLogger::runDirName() {
     return "ekf_run";
 }
 
+// 17 fields, ctrlAxes[4] counts as 4
+static_assert(utils::fieldCount<SerialLink::Sample>() == 20,
+              "SerialLink::Sample changed: update logSample(), the sample.csv header in ekfLogHeader() and readEkfLog()");
+
 void EkfLogger::logSample(const SerialLink::Sample& sample) {
     // TODO(#192): format with %.17g in the sample.csv column order and push()
     (void)sample;
@@ -218,6 +223,9 @@ void EkfLogger::logHeading(int64_t t0Us, int64_t t1Us, const std::optional<doubl
     std::string row = std::to_string(t0Us) + "," + std::to_string(t1Us) + "," + boolString(dTheta.has_value()) + "," + change;
     push(EkfLogStream::HEADING, std::move(row));
 }
+
+static_assert(utils::fieldCount<OdomInputs>() == 11,
+              "OdomInputs changed: update logInputs(), the inputs.csv header in ekfLogHeader() and readEkfLog()");
 
 void EkfLogger::logInputs(const OdomInputs& in) {
     // write the inputs to inputs.csv in its column order
@@ -235,6 +243,9 @@ void EkfLogger::logInputs(const OdomInputs& in) {
     push(EkfLogStream::INPUTS, std::move(row));
 }
 
+static_assert(utils::fieldCount<OdomHealth>() == 10,
+              "OdomHealth changed: update logOdom(), the odom.csv header in ekfLogHeader() and readEkfLog()");
+
 void EkfLogger::logOdom(int64_t tUs, const OdomEkf::State& state, const OdomEkf::Cov& cov, const OdomHealth& health) {
     // TODO(#192): format in the odom.csv column order and push()
     (void)tUs;
@@ -243,10 +254,17 @@ void EkfLogger::logOdom(int64_t tUs, const OdomEkf::State& state, const OdomEkf:
     (void)health;
 }
 
+static_assert(utils::fieldCount<StampedPose>() == 3,
+              "StampedPose changed: update logMain(), logReset(), the main.csv and reset.csv headers in ekfLogHeader() and readEkfLog()");
+
 void EkfLogger::logMain(const StampedPose& pose) {
     // TODO(#192): format in the main.csv column order and push()
     (void)pose;
 }
+
+static_assert(utils::fieldCount<UpdateRecord>() == 4 && utils::fieldCount<PoseMeasurement>() == 5 &&
+              utils::fieldCount<UpdateResult>() == 4,
+              "UpdateRecord, PoseMeasurement or UpdateResult changed: update logUpdate(), the update.csv header in ekfLogHeader() and readEkfLog()");
 
 void EkfLogger::logUpdate(const UpdateRecord& record) {
     // TODO(#192): format in the update.csv column order and push()
