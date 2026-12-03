@@ -39,7 +39,8 @@ class MPCReference {
         explicit MPCReference(const Params& params);
 
         /**
-         * @brief Forgets the held heading and the profile, so the next build() plans the profile again.
+         * @brief Forgets the held heading and the profile, so the next build() plans the profile again from the
+         * robot's position on the path and its speed.
          *
          * MPCController::reset() calls it on a new path and whenever the drive was stopped, which can be mid-path.
          */

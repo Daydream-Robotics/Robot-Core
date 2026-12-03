@@ -30,7 +30,7 @@ typename MPCReference<Drive, F>::ZRef MPCReference<Drive, F>::build(const Pose& 
     }
     double v_meas = std::hypot(vx_meas, vy_meas);
 
-    // if the profile isn't planned for this path (a new path, or after reset()), plan it and start the clock at 0
+    // if the profile isn't planned for this path (a new path, or after reset()), plan it from the robot's place on the path and its speed, and start the clock there
     if (m_path != &path) {
         // latch the heading HOLD keeps on the first build after reset()
         if (!m_have_hold) {
@@ -55,7 +55,17 @@ typename MPCReference<Drive, F>::ZRef MPCReference<Drive, F>::build(const Pose& 
 
         // plan the profile from that speed
         m_profile.build(path, reverse, m_params.heading, m_hold_theta, vAlong);
-        m_tau = 0.0;
+
+        // arc length of the path point closest to the robot (in)
+        const double startS = path.getSamples()[idx].s;
+
+        // if the robot isn't at the path start, redo the speed-up from where it is at that speed
+        if (startS > 0.0) {
+            m_profile.replanFrom(startS, vAlong);
+        }
+
+        // start the clock at the robot's place on the profile
+        m_tau = m_profile.timeAtS(startS);
         m_path = &path;
     }
     else {
