@@ -1,6 +1,7 @@
 #include "perception/lidar/lidarPipeline.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 #include "localization/ekf/se2.hpp"
@@ -11,8 +12,8 @@ LidarPipeline::LidarPipeline(EkfInterface& ekf, const PoseBuffer& odom, const Ma
       m_odom(odom),
       m_localMap(localMap),
       m_icp(staticMap, localMap, IcpMapMode::STATIC_PLUS_LOCAL) {
-        // on a pose reset, only mark it, step() applies it on the registration thread
-        m_ekf.onPoseReset([this](const StampedPose&) {
+    // on a pose reset, only mark it, step() applies it on the registration thread
+    m_ekf.onPoseReset([this](const StampedPose&) {
         m_resetPending = true;
     });
 }
@@ -39,9 +40,24 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
         points.emplace_back(p.xIn, p.yIn);
     }
 
-    // 3. main's pose at t_ref as the guess, if there's none return NO_GUESS
+    // 3. the guess, the track moved forward by odom if tracking, otherwise main's pose at t_ref
     const int64_t tRef = static_cast<int64_t>(cloud->tRefUs);
-    const std::optional<Pose> tInit = initialGuess(tRef);
+    const std::optional<Pose> odomRef = m_odom.poseAt(tRef);
+
+    // if tracking but odom has no pose at t_ref, end the track and use main's guess
+    const bool tracking = m_trackPose.has_value() && odomRef.has_value();
+    const std::optional<Pose> trackPose = m_trackPose;
+    // clear the track, it's only set again if this frame passes every check
+    m_trackPose.reset();
+
+    // if tracking, the last tracked pose moved by odom's motion since then, otherwise main's pose at t_ref
+    std::optional<Pose> tInit;
+    if (tracking) {
+        tInit = se2::compose(*trackPose, se2::between(m_trackOdom, *odomRef));
+    }
+    else {
+        tInit = initialGuess(tRef);
+    }
     if (!tInit) {
         return record(FrameOutcome::NO_GUESS);
     }
@@ -58,8 +74,22 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
         const bool guessOff = gated == FrameOutcome::TOO_FEW_STATIC || gated == FrameOutcome::CORRECTION_TOO_LARGE;
         const bool due = LIDAR_RELOC_ENABLED && guessOff && !m_headingWrong && (stats().rejectStreak + 1) % LIDAR_RELOC_REJECTS == 0;
         if (due) {
-            if (const std::optional<IcpResult> found = relocalize(points, *tInit, sigma)) {
-                return relocalized(*found, sigma, *cloud, tRef, nowUs);
+            // if odom has a pose at t_ref, search, since the track needs it and the buffer won't hold t_ref after the search
+            if (odomRef) {
+                // time the search for the stats
+                const auto searchStart = std::chrono::steady_clock::now();
+                const std::optional<IcpResult> found = relocalize(points, *tInit, sigma);
+                const int64_t searchUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - searchStart).count();
+                // released before relocalized() or record() takes the same lock
+                {
+                    std::lock_guard<std::mutex> lock(m_statsMutex);
+                    m_stats.lastSearchUs = searchUs;
+                    m_stats.maxSearchUs = std::max(m_stats.maxSearchUs, searchUs);
+                }
+                // if the search found the pose, start a track from it
+                if (found) {
+                    return relocalized(*found, *odomRef);
+                }
             }
         }
         return record(gated);
@@ -111,8 +141,24 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
     if (!result.converged) {
         flags |= lidar_health::NOT_CONVERGED;
     }
+    if (tracking) {
+        flags |= lidar_health::RELOCALIZED;
+    }
 
-    return publish(result, sigma, flags, tRef, nowUs, FrameOutcome::PUBLISHED);
+    const FrameOutcome outcome = publish(result, sigma, flags, tRef, nowUs);
+
+    // if this frame was tracked and got a covariance, keep tracking from its pose unless main's guess now passes the
+    // correction gate against it or the track has run LIDAR_RELOC_TRACK_FRAMES frames
+    if (tracking && outcome != FrameOutcome::SINGULAR) {
+        const std::optional<Pose> mainGuess = initialGuess(tRef);
+        const bool caughtUp = mainGuess && gate(result, *mainGuess) == FrameOutcome::PUBLISHED;
+        if (!caughtUp && ++m_trackFrames < LIDAR_RELOC_TRACK_FRAMES) {
+            m_trackPose = result.pose;
+            m_trackOdom = *odomRef;
+        }
+    }
+
+    return outcome;
 }
 
 void LidarPipeline::setPublishing(bool enabled) {
@@ -291,31 +337,23 @@ std::optional<IcpResult> LidarPipeline::relocalize(const std::vector<Eigen::Vect
     return *best;
 }
 
-FrameOutcome LidarPipeline::relocalized(const IcpResult& found, double sigma, const DeskewedCloud& cloud, int64_t tRef, int64_t nowUs) {
-    // health bits, RELOCALIZED plus the cloud's
-    uint32_t flags = lidar_health::RELOCALIZED;
-    if (cloud.singleSensor) {
-        flags |= lidar_health::SINGLE_SENSOR;
-    }
-    if (cloud.dropped > 0) {
-        flags |= lidar_health::DROPPED_POINTS;
-    }
-    const FrameOutcome outcome = publish(found, sigma, flags, tRef, nowUs, FrameOutcome::RELOCALIZED);
+FrameOutcome LidarPipeline::relocalized(const IcpResult& found, const Pose& odomAtRef) {
+    // start tracking from the found pose, the next frames use it moved forward by odom as their guess
+    m_trackPose = found.pose;
+    m_trackOdom = odomAtRef;
+    m_trackFrames = 0;
 
-    // if the found pose had a covariance, reset the threshold and local map since they were built at the wrong pose,
-    // and check the heading next frame
-    if (outcome != FrameOutcome::SINGULAR) {
-        m_threshold.reset();
-        if (m_localMap) {
-            m_localMap->reset();
-        }
-        m_checkPending = true;
+    // reset the threshold and local map since they were built at the wrong pose, and check the heading next frame
+    m_threshold.reset();
+    if (m_localMap) {
+        m_localMap->reset();
     }
+    m_checkPending = true;
 
-    return outcome;
+    return record(FrameOutcome::RELOCALIZED);
 }
 
-FrameOutcome LidarPipeline::publish(const IcpResult& result, double sigma, uint32_t flags, int64_t tRef, int64_t nowUs, FrameOutcome outcome) {
+FrameOutcome LidarPipeline::publish(const IcpResult& result, double sigma, uint32_t flags, int64_t tRef, int64_t nowUs) {
     // covariance, if H is too close to singular return SINGULAR
     const std::optional<Eigen::Matrix3d> cov = covariance(result, sigma, flags);
     if (!cov) {
@@ -337,7 +375,7 @@ FrameOutcome LidarPipeline::publish(const IcpResult& result, double sigma, uint3
         m_stats.maxLatencyUs = std::max(m_stats.maxLatencyUs, m_stats.lastLatencyUs);
     }
 
-    return record(outcome);
+    return record(FrameOutcome::PUBLISHED);
 }
 
 void LidarPipeline::applyPendingReset() {
@@ -345,6 +383,7 @@ void LidarPipeline::applyPendingReset() {
     if (m_resetPending.exchange(false)) {
         m_threshold.reset();
         m_headingWrong = false;
+        m_trackPose.reset();
         m_checkPending = true;
 
         // if there's a local map, clear it since its points are in the old frame

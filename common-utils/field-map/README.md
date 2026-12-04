@@ -1,7 +1,9 @@
 # field-map
 
 How to make the LiDAR static field map from the field CAD. All of this runs on a laptop, not the Nano.
-The robot only loads the finished 2D file, `jetson-nano/config/field_map_<season>.yaml`.
+The robot loads the 3D file, `jetson-nano/config/field_3d_<season>.yaml` (`LIDAR_STATIC_MAP_FILE` in
+`constants.h`), and picks the slice at the LiDAR height itself at startup. The 2D file from step 3 is
+only for viewing and for checking the slice warnings.
 
 ## Steps
 
@@ -9,7 +11,7 @@ The robot only loads the finished 2D file, `jetson-nano/config/field_map_<season
 |---|---|---|---|
 | 1 | `scripts/step_to_obj.py` | field STEP | `config/field_meshes/<name>.obj` |
 | 2 | `field_map_tool build` | `field_sources_<season>.yaml` + OBJ | `field_3d_<season>.yaml` |
-| 3 | `field_map_tool slice` | `field_3d_<season>.yaml` | `field_map_<season>.yaml` |
+| 3 (optional) | `field_map_tool slice` | `field_3d_<season>.yaml` | `field_map_<season>.yaml` |
 | 4 (optional) | `field_map_tool probe` | `field_sources_<season>.yaml` | debug YAML at one height |
 | 5 (optional) | `scripts/plot_field.py` | any of the YAMLs | PNG |
 
@@ -83,7 +85,10 @@ field_map_tool build field_sources_<season>.yaml -o field_3d_<season>.yaml
 
 It prints each slice's height range and element count.
 
-## 3. Slice at the LiDAR height
+## 3. Slice at the LiDAR height (optional)
+
+The robot doesn't need this file. It makes the same slice the robot picks at startup, so you can plot it
+and see the warnings below.
 
 ```
 field_map_tool slice field_3d_<season>.yaml -o field_map_<season>.yaml
@@ -99,7 +104,8 @@ It warns:
 
 It fails if no slice holds the height, for example above the wall top.
 
-Rerun this whenever a LiDAR mount height changes. A rebuild isn't needed.
+When a LiDAR mount height changes, the robot picks the new slice on its own. Rerun this to check the
+warnings. A rebuild isn't needed.
 
 ## 4. Probe (debug)
 

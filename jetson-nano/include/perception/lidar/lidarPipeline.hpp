@@ -28,7 +28,7 @@ constexpr uint32_t SINGLE_SENSOR = 1u << 0; ///< one sensor was stale or missing
 constexpr uint32_t DEGENERATE = 1u << 1; ///< a direction of H was weak, its covariance was inflated
 constexpr uint32_t NOT_CONVERGED = 1u << 2; ///< ICP stopped at LIDAR_ICP_MAX_ITERS
 constexpr uint32_t DROPPED_POINTS = 1u << 3; ///< deskew dropped points that had no odom pose
-constexpr uint32_t RELOCALIZED = 1u << 4; ///< pose came from a re-localization seed search, not the EKF's guess
+constexpr uint32_t RELOCALIZED = 1u << 4; ///< this frame's guess came from a re-localization track, not main_ekf_
 }
 
 /**
@@ -44,7 +44,7 @@ enum class FrameOutcome : uint8_t {
     SINGULAR, ///< H was too close to singular to give a covariance
     AMBIGUOUS, ///< another 90 deg rotation of the guess fits about as well, so the heading can't be trusted
     HEADING_WRONG, ///< another 90 deg rotation clearly fit better since the last pose reset, nothing is published until the next one
-    RELOCALIZED ///< the guess was rejected repeatedly and a seed search found the pose, which was submitted
+    RELOCALIZED ///< the guess was rejected repeatedly and a seed search found the pose, the next frames track from it
 };
 
 constexpr std::size_t FRAME_OUTCOME_COUNT = 10; ///< number of FrameOutcome values
@@ -66,6 +66,8 @@ struct PipelineStats {
     int rejectStreak = 0; ///< consecutive gate rejections, 0 after a publish
     int64_t lastLatencyUs = 0; ///< publish time minus t_ref of the last published measurement (us)
     int64_t maxLatencyUs = 0; ///< largest publish minus t_ref so far (us)
+    int64_t lastSearchUs = 0; ///< how long the last seed search took (us)
+    int64_t maxSearchUs = 0; ///< longest seed search so far (us)
 };
 
 /**
@@ -78,6 +80,10 @@ struct PipelineStats {
  * After startup, after a pose reset, and every LIDAR_AMBIGUITY_EVERY_FRAMES frames, a frame that passes the
  * gates is also aligned from the guess rotated 90, 180 and 270 deg. It is only published if the guessed
  * heading fits clearly best, which catches a heading that is 90 or 180 deg wrong.
+ *
+ * After a seed search finds the pose, the next frames take their guess from the last tracked pose moved by odom.
+ * Each one is submitted with its own t_ref and the RELOCALIZED bit. This goes on until main_ekf_'s pose agrees
+ * or LIDAR_RELOC_TRACK_FRAMES frames have passed.
  */
 class LidarPipeline {
 public:
@@ -193,16 +199,13 @@ private:
     std::optional<IcpResult> relocalize(const std::vector<Eigen::Vector2d>& points, const Pose& tInit, double sigma) const;
 
     /**
-     * @brief Resets the threshold, local map and heading check after a seed search, then publishes the found pose.
+     * @brief Starts a track from the found pose and resets the threshold, local map and heading check.
      *
      * @param found Best seed alignment from relocalize().
-     * @param sigma Adaptive threshold σ_t (in).
-     * @param cloud This frame's deskewed cloud, for its health bits.
-     * @param tRef Reference time of the cloud (us).
-     * @param nowUs Current time (us).
-     * @return FrameOutcome SINGULAR, NOT_PUBLISHING or RELOCALIZED.
+     * @param odomAtRef odom_ekf_ pose at the cloud's t_ref, read before the search.
+     * @return FrameOutcome RELOCALIZED.
      */
-    FrameOutcome relocalized(const IcpResult& found, double sigma, const DeskewedCloud& cloud, int64_t tRef, int64_t nowUs);
+    FrameOutcome relocalized(const IcpResult& found, const Pose& odomAtRef);
 
     /**
      * @brief Covariance, publish switch, submit and latency for a frame that's going out.
@@ -212,10 +215,9 @@ private:
      * @param flags Health bits so far.
      * @param tRef Reference time of the cloud (us).
      * @param nowUs Current time (us).
-     * @param outcome Outcome to record if it's submitted, PUBLISHED or RELOCALIZED.
-     * @return FrameOutcome SINGULAR, NOT_PUBLISHING or outcome.
+     * @return FrameOutcome SINGULAR, NOT_PUBLISHING or PUBLISHED.
      */
-    FrameOutcome publish(const IcpResult& result, double sigma, uint32_t flags, int64_t tRef, int64_t nowUs, FrameOutcome outcome);
+    FrameOutcome publish(const IcpResult& result, double sigma, uint32_t flags, int64_t tRef, int64_t nowUs);
 
     /**
      * @brief Applies a pending pose reset: resets the threshold and the local map. Registration thread only.
@@ -242,6 +244,9 @@ private:
     bool m_checkPending = true; ///< true if the next frame that passes the gates must run the heading check, registration thread only
     int m_framesSinceCheck = 0; ///< frames since the heading check last passed, registration thread only
     bool m_headingWrong = false; ///< true once the heading check found WRONG, cleared by the next pose reset, registration thread only
+    std::optional<Pose> m_trackPose; ///< last re-localized or tracked ICP pose, nothing when not tracking, registration thread only
+    Pose m_trackOdom{0.0, 0.0, 0.0}; ///< odom_ekf_ pose at m_trackPose's t_ref, registration thread only
+    int m_trackFrames = 0; ///< tracked frames since the last seed search, registration thread only
     mutable std::mutex m_statsMutex; ///< guards m_stats
     PipelineStats m_stats; ///< counters since construction
 };
