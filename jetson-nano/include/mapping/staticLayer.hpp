@@ -9,154 +9,124 @@
 #include <functional>
 #include <unordered_map>
 
-// A 2D position in the field coordinate system (inches).
-// TODO: Reuse the shared Point type once its definition is confirmed
-struct Point {
-    double x; 
-    double y;
-}; 
+#include <Eigen/Dense>
+
+#include "perception/lidar/icp.hpp"
 
 /**
  * @class StaticLayer
- * @brief Stores fixed field geometry for LiDAR localization. 
- * 
- * Contains sampled points representing field walls and
- * permanent obstacles. The map remains unchanged during 
- * robot operation. 
+ * @brief Static field map: the walls and fixed elements from the field YAML, sampled into points on a hash grid.
+ *
+ * Loaded once from the file field_map_tool slice writes, plus an optional per-venue offsets file.
+ * Doesn't change while the robot runs.
  */
-class StaticLayer {
-    public: 
-        /**
-         * @brief Loads and samples the field geometry 
-         * @param fieldFile Path to the YAML field configuration 
-         * @param overrideFile Optional field-specific adjustments
-         * @param voxelSizeIn Spatial grid cell size in inches
-         * @param spacingIn Maximum distance between sampled points
-         * @return True if the map loads successfully.
-         */
-        bool load(
-            const std::string& fieldFile, 
-            const std::string& overrideFile, 
-            double voxelSizeIn, 
-            double spacingIn
-        ); 
+class StaticLayer : public MapLayer {
+public:
+    /**
+     * @brief Loads the field YAML, applies the venue offsets and samples every shape.
+     *
+     * The current map is only replaced if the whole file loads.
+     *
+     * @param fieldFile 2D field YAML (walls and elements).
+     * @param overrideFile Venue offsets YAML, or "" for none.
+     * @param voxelSizeIn Grid cell size (in).
+     * @param spacingIn Largest gap between samples (in), at most voxelSizeIn / 2.
+     * @return bool true if the map loaded.
+     */
+    bool load(const std::string& fieldFile, const std::string& overrideFile, double voxelSizeIn, double spacingIn);
 
-        /**
-         * @brief Finds the nearest map point to a query point 
-         * @param q Position to search around. 
-         * @param maxDist Maximum allowed search distance in inches. 
-         * @return Nearest point, or std::nullopt if none is found. 
-         */
-        std::optional<Point> nearest (
-            const Point& q, 
-            double maxDist
-        ) const; 
+    /**
+     * @brief Nearest map point to q within maxDist, searching the cells around q.
+     *
+     * @param q Query point, field frame (in).
+     * @param maxDist Search radius (in).
+     * @return std::optional<MapPoint> Nothing if no point is within maxDist. isStatic is always set.
+     */
+    std::optional<MapPoint> nearest(const Eigen::Vector2d& q, double maxDist) const override;
 
-        /**
-         * @brief Returns all sampled map points. 
-         */
-        const std::vector<Point>& points() const; 
+    /**
+     * @brief Every sampled point.
+     *
+     * @return const std::vector<Eigen::Vector2d>& Field frame points (in).
+     */
+    const std::vector<Eigen::Vector2d>& points() const;
 
-        /**
-         * @brief Returns the source shape for a sampled point 
-         */
-        std::string_view sourceName(
-            size_t pointindex
-        ) const; 
+    /**
+     * @brief Name of the wall or element a point was sampled from.
+     *
+     * @param pointIndex Index into points().
+     * @return std::string_view The shape's name. Throws std::out_of_range if the index is past the end.
+     */
+    std::string_view sourceName(size_t pointIndex) const;
 
-    private: 
+private:
+    std::vector<Eigen::Vector2d> m_points; ///< sampled points, field frame (in)
+    std::vector<std::string> m_sourceNames; ///< shape name of each point, same order as m_points
+    double m_voxelSizeIn = 1.0; ///< grid cell size (in)
 
-        // Sampled coordinates of all fixed field surfaces. 
-        std::vector<Point> m_points; 
+    /**
+     * @brief Adds evenly spaced points from start to end, both ends included.
+     *
+     * @param start First end of the segment, field frame (in).
+     * @param end Second end of the segment, field frame (in).
+     * @param spacing Largest gap between samples (in).
+     * @param sourceName Name stored with each point.
+     */
+    void sampleSegment(const Eigen::Vector2d& start, const Eigen::Vector2d& end, double spacing,
+                       const std::string& sourceName);
 
-        // Shape name associated with each sampled point
-        std::vector<std::string> m_sourceNames; 
+    /**
+     * @brief Adds evenly spaced points around a circle, at least 3.
+     *
+     * @param center Circle center, field frame (in).
+     * @param radius Circle radius (in).
+     * @param spacing Largest gap between samples (in).
+     * @param sourceName Name stored with each point.
+     */
+    void sampleCircle(const Eigen::Vector2d& center, double radius, double spacing, const std::string& sourceName);
 
-        // Spatial grid configuration 
-        double m_voxelSizeIn = 1.0; 
+    /**
+     * @brief Samples every edge of a closed polygon, last vertex back to the first.
+     *
+     * @param vertices Polygon vertices in order, at least 3.
+     * @param spacing Largest gap between samples (in).
+     * @param sourceName Name stored with each point.
+     */
+    void samplePolygon(const std::vector<Eigen::Vector2d>& vertices, double spacing, const std::string& sourceName);
 
-        /**
-         * @brief Samples evenly spaced points along a lined segment. 
-         * @param start Starting coordinate of the segment. 
-         * @param end Ending coordinate of the segment.
-         * @param spacing Maximum distance between sample points. 
-         * @param sourceName Name of the wall or field element. 
-         */
-        void sampleSegment(
-            const Point& start, 
-            const Point& end, 
-            double spacing, 
-            const std::string& sourceName
-        );
+    /**
+     * @brief A cell of the hash grid.
+     */
+    struct CellKey {
+        int64_t x; ///< cell column
+        int64_t y; ///< cell row
 
-        /**
-         * @brief Samples points around a circular field element. 
-         * @param center Center position of the circle
-         * @param radius Radius of the circle in inches
-         * @param spacing Maximum spacing between samples in inches. 
-         * @param sourceName Name of the field element.
-         */
-        void sampleCircle(
-            const Point& center, 
-            double radius, 
-            double spacing, 
-            const std::string& sourceName
-        ); 
+        bool operator==(const CellKey& other) const { return x == other.x && y == other.y; }
+    };
 
-        /**
-         * @brief Samples the perimeter of a closed polygon. 
-         * @param vertices Polygon vertices in boundary order. 
-         * @param spacing Maximum spacing between samples. 
-         * @param sourceName Name of the field element. 
-         */
-        void samplePolygon(
-            const std::vector<Point>& vertices, 
-            double spacing, 
-            const std::string& sourceName
-        );
+    /**
+     * @brief Hash for CellKey.
+     */
+    struct CellKeyHash {
+        size_t operator()(const CellKey& key) const {
+            const size_t h1 = std::hash<int64_t>{}(key.x);
+            const size_t h2 = std::hash<int64_t>{}(key.y);
+            return h1 ^ (h2 + 0x9e3779b9 + (h1 << 6) + (h1 >> 2));
+        }
+    };
 
-        /** 
-         * @brief Identifies a cell in the 2D spatial hash grid. 
-         */
-        struct CellKey {
-            int64_t x; 
-            int64_t y; 
+    std::unordered_map<CellKey, std::vector<size_t>, CellKeyHash> m_grid; ///< indices into m_points per cell
 
-            bool operator == (const CellKey& other) const {
-                return x == other.x && y == other.y;
-            }
-        };
+    /**
+     * @brief Grid cell that holds a point.
+     *
+     * @param point Field frame point (in).
+     * @return CellKey The cell.
+     */
+    CellKey cellForPoint(const Eigen::Vector2d& point) const;
 
-        /**
-         * @brief Hashes a 2D cell coordinate for unordered_map. 
-         */
-        struct CellKeyHash {
-
-            size_t operator()(const CellKey& key) const {
-                const size_t h1 = std::hash<int64_t>{}(key.x); 
-                const size_t h2 = std::hash<int64_t>{}(key.y); 
-
-                return h1 ^ (
-                    h2 + 0x9e3779b9 +
-                    (h1 << 6) + (h1 >> 2)
-                );
-            }
-        };
-
-        // Stores sampled map points grouped by grid cell. 
-        std::unordered_map<
-            CellKey, 
-            std::vector<Point>, 
-            CellKeyHash
-        > m_grid; 
-
-        /**
-         * @brief Returns the grid cell containing a point. 
-         */
-        CellKey cellForPoint(const Point& point) const; 
-
-        /**
-         * @brief Rebuilds the spatial grid from sampled points. 
-         */
-        void buildGrid(); 
+    /**
+     * @brief Rebuilds m_grid from m_points.
+     */
+    void buildGrid();
 };

@@ -6,524 +6,296 @@
 #include <yaml-cpp/yaml.h>
 #include <utility>
 
-/** 
- * @brief Returns all sampled points in the 
- * static field map. 
+#include "config/constants.h"
+
+namespace {
+
+constexpr double TWO_PI = 2.0 * M_PI;
+
+/**
+ * @brief Reads a [x, y] pair from the YAML.
+ *
+ * @param node YAML sequence of two numbers.
+ * @return Eigen::Vector2d The point (in). Throws std::invalid_argument if it isn't a finite pair within
+ * LIDAR_STATIC_MAX_COORD_IN.
  */
-const std::vector<Point>& StaticLayer::points() const {
-    return m_points; 
+Eigen::Vector2d readPoint(const YAML::Node& node) {
+    if (!node || !node.IsSequence() || node.size() != 2) {
+        throw std::invalid_argument("expected an [x, y] pair");
+    }
+    const Eigen::Vector2d point(node[0].as<double>(), node[1].as<double>());
+    if (!point.allFinite() || point.cwiseAbs().maxCoeff() > LIDAR_STATIC_MAX_COORD_IN) {
+        throw std::invalid_argument("field coordinate out of range");
+    }
+    return point;
 }
 
 /**
- * @brief Returns the name of the field element that 
- * generated a point. 
+ * @brief Reads the venue offsets file into a map of shape name to offset.
+ *
+ * @param file Offsets YAML with an overrides: list of name, dx, dy.
+ * @return std::unordered_map<std::string, Eigen::Vector2d> Offset per shape name (in). Throws
+ * std::invalid_argument on a missing list, an empty name, a non-finite offset or a repeated name.
  */
-std::string_view StaticLayer::sourceName(size_t pointIndex)
-const {
-    if (pointIndex >= m_sourceNames.size()) {
-        throw std::out_of_range("Invalid static map point index"); 
-    } 
-    return m_sourceNames[pointIndex]; 
-}
-
-/**
- * @brief Loads field geometry from a YAML configuration. 
- */
-bool StaticLayer::load(
-    const std::string& fieldFile,
-    const std::string& overrideFile,
-    double voxelSizeIn, 
-    double spacingIn
-) {
-    // Check that the map configuration is valid
-    if (!std::isfinite(voxelSizeIn) || voxelSizeIn <= 0.0 ||
-        !std::isfinite(spacingIn) || spacingIn <= 0.0 ||
-        spacingIn > voxelSizeIn / 2.0) {
-            return false; 
+std::unordered_map<std::string, Eigen::Vector2d> readOffsets(const std::string& file) {
+    const YAML::Node entries = YAML::LoadFile(file)["overrides"];
+    if (!entries || !entries.IsSequence()) {
+        throw std::invalid_argument("offsets file has no overrides list");
     }
 
+    std::unordered_map<std::string, Eigen::Vector2d> offsets;
+    for (const auto& entry : entries) {
+        const std::string name = entry["name"].as<std::string>();
+        const Eigen::Vector2d offset(entry["dx"].as<double>(), entry["dy"].as<double>());
+        if (name.empty() || !offset.allFinite() || !offsets.emplace(name, offset).second) {
+            throw std::invalid_argument("bad or repeated offset");
+        }
+    }
+    return offsets;
+}
 
+/**
+ * @brief Checks that sampling a length doesn't go past LIDAR_STATIC_MAX_SAMPLES.
+ *
+ * @param lengthIn Length to sample (in).
+ * @param spacingIn Largest gap between samples (in).
+ * Throws std::invalid_argument if the length isn't finite or needs too many samples.
+ */
+void checkSampleCount(double lengthIn, double spacingIn) {
+    if (!std::isfinite(lengthIn) || lengthIn / spacingIn > LIDAR_STATIC_MAX_SAMPLES) {
+        throw std::invalid_argument("shape needs too many samples");
+    }
+}
+
+}
+
+/**
+ * @brief Returns all sampled points in the
+ * static field map.
+ */
+const std::vector<Eigen::Vector2d>& StaticLayer::points() const {
+    return m_points;
+}
+
+/**
+ * @brief Returns the name of the field element that
+ * generated a point.
+ */
+std::string_view StaticLayer::sourceName(size_t pointIndex) const {
+    if (pointIndex >= m_sourceNames.size()) {
+        throw std::out_of_range("Invalid static map point index");
+    }
+    return m_sourceNames[pointIndex];
+}
+
+/**
+ * @brief Loads field geometry from a YAML configuration.
+ */
+bool StaticLayer::load(const std::string& fieldFile, const std::string& overrideFile, double voxelSizeIn,
+                       double spacingIn) {
+    // if the grid or spacing is bad, return false so the current map is kept
+    if (!std::isfinite(voxelSizeIn) || voxelSizeIn <= 0.0 || !std::isfinite(spacingIn) || spacingIn <= 0.0 ||
+        spacingIn > voxelSizeIn / 2.0) {
+        return false;
+    }
 
     try {
-        // Open and parse the YAML configuration
-        YAML::Node config = YAML::LoadFile(fieldFile); 
-
-        // Access the list of walls
-        YAML::Node walls = config["walls"]; 
-
+        const YAML::Node config = YAML::LoadFile(fieldFile);
+        const YAML::Node walls = config["walls"];
         if (!walls || !walls.IsSequence()) {
-            return false; 
+            return false;
         }
 
-        // Store field-specific offsets by shape name. 
-        std::unordered_map<std::string, Point> offsets; 
+        const auto offsets = overrideFile.empty() ? std::unordered_map<std::string, Eigen::Vector2d>{}
+                                                  : readOffsets(overrideFile);
 
-        // Only load overrides if a file was provided. 
-        if (!overrideFile.empty()) {
-            const YAML::Node overrideConfig = 
-                YAML::LoadFile(overrideFile); 
-
-            const YAML::Node entries = 
-                overrideConfig["overrides"]; 
-
-            if (!entries || !entries.IsSequence()) {
-                return false; 
-            }
-
-            for (const auto& entry : entries) {
-                const std::string name =
-                    entry["name"].as<std::string>(); 
-
-                const double dx =
-                    entry["dx"].as<double>(); 
-
-                const double dy = 
-                    entry["dy"].as<double>(); 
-
-                // Reject invalid or duplicate offsets. 
-                if (name.empty() ||
-                    !std::isfinite(dx) ||
-                    !std::isfinite(dy) ||
-                    !offsets.emplace(
-                        name, Point{dx, dy}
-                    ).second) {
-                    return false; 
-                }
-            }
-        }
-
-        // Apply an offset to a coordinate if one exists. 
-        auto applyOffset = [&](Point point, 
-                                const std::string& name) {
-
-            const auto it = offsets.find(name); 
-
+        // shifts a point by its shape's venue offset, if it has one
+        auto applyOffset = [&](Eigen::Vector2d point, const std::string& name) {
+            const auto it = offsets.find(name);
             if (it != offsets.end()) {
-                point.x += it->second.x; 
-                point.y += it->second.y; 
+                point += it->second;
             }
-
-            if (!std::isfinite(point.x) ||
-                !std::isfinite(point.y)) {
-                throw std::invalid_argument(
-                    "Invalid coordinate after field offset"
-                ); 
-            }
-
-            return point; 
+            return point;
         };
 
-        // Build the replacement map separately
-        StaticLayer newMap; 
-        newMap.m_voxelSizeIn = voxelSizeIn; 
+        // fills a separate map so a failed load leaves this one as it was
+        StaticLayer newMap;
+        newMap.m_voxelSizeIn = voxelSizeIn;
 
-        // Read every wall from the YAML file 
+        // walls are segments only
         for (const auto& wall : walls) {
-            const std::string name =
-                wall["name"].as<std::string>(); 
-
-            const std::string type =
-                wall["type"].as<std::string>(); 
-
-            if (type != "segment") {
-                return false; 
+            const std::string name = wall["name"].as<std::string>();
+            if (wall["type"].as<std::string>() != "segment") {
+                return false;
             }
-
-            const YAML:: Node from = wall["from"];
-            const YAML:: Node to = wall["to"]; 
-
-            if (!from.IsSequence() || from.size() != 2 ||
-                !to.IsSequence() || to.size() != 2) {
-                return false; 
-            }
-
-            const Point start{
-                from[0].as<double>(), 
-                from[1].as<double>()
-            }; 
-
-            const Point end{
-                to[0].as<double>(), 
-                to[1].as<double>()
-            }; 
-
-            // Reject invalid coordinates
-            if (!std::isfinite(start.x) ||
-                !std::isfinite(start.y) ||
-                !std::isfinite(end.x) ||
-                !std::isfinite(end.y)) {
-
-                return false; 
-            }
-
-            // Limit the number of generated samples
-            const double length = std::hypot(
-                end.x - start.x, 
-                end.y - start.y
-            ); 
-
-            if (!std::isfinite(length) ||
-                length / spacingIn > 100000.0) {
-                return false; 
-            }
-
-            newMap.sampleSegment(
-                applyOffset(start, name), 
-                applyOffset(end, name), 
-                spacingIn,
-                name
-            ); 
+            const Eigen::Vector2d start = applyOffset(readPoint(wall["from"]), name);
+            const Eigen::Vector2d end = applyOffset(readPoint(wall["to"]), name);
+            checkSampleCount((end - start).norm(), spacingIn);
+            newMap.sampleSegment(start, end, spacingIn, name);
         }
 
-        // Read fixed field elements, if present
-        const YAML::Node elements = config["elements"]; 
+        // elements are optional, each a circle or a polygon
+        const YAML::Node elements = config["elements"];
+        if (elements && !elements.IsSequence()) {
+            return false;
+        }
+        for (const auto& element : elements) {
+            const std::string name = element["name"].as<std::string>();
+            const std::string type = element["type"].as<std::string>();
 
-        if (elements) {
-            if (!elements.IsSequence()) {
-                return false; 
+            if (type == "circle") {
+                const double radius = element["radius"].as<double>();
+                if (!std::isfinite(radius) || radius <= 0.0 || radius > LIDAR_STATIC_MAX_COORD_IN) {
+                    return false;
+                }
+                checkSampleCount(TWO_PI * radius, spacingIn);
+                newMap.sampleCircle(applyOffset(readPoint(element["center"]), name), radius, spacingIn, name);
             }
-
-            // Convert a YAML coordinate pair into a Point
-            auto readPoint = [](const YAML::Node& node) -> Point {
-                if (!node || !node.IsSequence() || node.size() != 2) {
-                    throw std::invalid_argument(
-                        "Expected a 2D coordinate pair"
-                    ); 
+            else if (type == "polygon") {
+                const YAML::Node points = element["points"];
+                if (!points || !points.IsSequence() || points.size() < 3) {
+                    return false;
+                }
+                std::vector<Eigen::Vector2d> vertices;
+                vertices.reserve(points.size());
+                for (const auto& coordinate : points) {
+                    vertices.push_back(applyOffset(readPoint(coordinate), name));
                 }
 
-                Point point{
-                    node[0].as<double>(), 
-                    node[1].as<double>()
-                }; 
-
-                if (!std::isfinite(point.x) ||
-                    !std::isfinite(point.y) ||
-                    std::abs(point.x) > 10000.0 ||
-                    std::abs(point.y) > 10000.0) {
-                        throw std::invalid_argument(
-                            "Invalid field coordinate"
-                    );
+                double perimeter = 0.0;
+                for (size_t i = 0; i < vertices.size(); ++i) {
+                    perimeter += (vertices[(i + 1) % vertices.size()] - vertices[i]).norm();
                 }
-
-                return point; 
-            };
-
-            // Process each fixed field element
-            for (const auto& element : elements) {
-                const std::string name =
-                    element["name"].as<std::string>(); 
-
-                const std::string type = 
-                    element["type"].as<std::string>(); 
-
-                if (type == "circle") {
-
-                    const Point center =
-                        readPoint(element["center"]); 
-
-                    const double radius =
-                        element["radius"].as<double>(); 
-
-                    if (!std::isfinite(radius) ||
-                        radius <= 0.0 ||
-                        radius > 10000.0 ||
-                        (2.0 * std::acos(-1.0) * radius)
-                            / spacingIn > 100000.0) {
-                        return false; 
-                    }
-
-                    newMap.sampleCircle(
-                        applyOffset(center, name),
-                        radius,
-                        spacingIn, 
-                        name
-                    ); 
-
-                } else if (type == "polygon") {
-
-                    const YAML::Node points = 
-                        element["points"]; 
-
-                    if (!points || !points.IsSequence() ||
-                        points.size() < 3 ||
-                        points.size() > 10000) {
-                        return false; 
-                    }
-
-                    std::vector<Point> vertices; 
-
-                    for (const auto& coordinate : points) {
-                        vertices.push_back(
-                            applyOffset(readPoint(coordinate), name)
-                        ); 
-                    }
-
-                    // Limit the total samples generated
-                    double perimeter = 0.0; 
-
-                    for (size_t i = 0; i < vertices.size(); ++i) {
-                        const Point& a = vertices[i]; 
-                        const Point& b =
-                            vertices[(i+1) % vertices.size()]; 
-
-                        perimeter += std::hypot(
-                            b.x - a.x, b.y - a.y
-                        ); 
-                    }
-
-                    if (!std::isfinite(perimeter) ||
-                        perimeter / spacingIn +
-                            2.0 * vertices.size() > 100000.0) {
-                        return false; 
-                    }
-
-                    newMap.samplePolygon(
-                        vertices, spacingIn, name
-                    ); 
-
-                } else {
-                    // Unknown geometry type
-                    return false; 
-                }
+                checkSampleCount(perimeter, spacingIn);
+                newMap.samplePolygon(vertices, spacingIn, name);
+            }
+            else {
+                return false;
             }
         }
 
-        // Build the new grid only after sampling succeeds
-        newMap.buildGrid(); 
-
-        // Replace the old map with the completed one 
-        *this = std::move(newMap); 
-
-        return true; 
+        newMap.buildGrid();
+        *this = std::move(newMap);
+        return true;
     }
     catch (const std::exception&) {
-        return false; 
-    }
-} 
-
-/**
- * @brief Samples evenly spaced points along a line segment. 
- */
-void StaticLayer::sampleSegment(
-    const Point& start, 
-    const Point& end, 
-    double spacing, 
-    const std::string& sourceName
-) {
-    // Calculate the difference between the endpoints
-    const double dx = end.x - start.x; 
-    const double dy = end.y - start.y; 
-
-    // Calculate the total length of the segment
-    const double length = std::hypot(dx, dy);
-
-    // Ensure spacing is valid
-    if (!std::isfinite(spacing) || spacing <= 0.0) {
-        throw std::invalid_argument(
-            "Sampling spacing must be positive and finite"
-        ); 
-    }
-
-    // Determine the number of intervals
-    const size_t intervals = std::max(
-        static_cast<size_t>(1), 
-        static_cast<size_t>(std::ceil(length / spacing))
-    ); 
-
-    // Generate points along the segment
-    for (size_t i = 0; i <= intervals; ++i) {
-
-        // Interpolation factor between 0 and 1
-        const double t =
-            static_cast<double>(i) /
-            static_cast<double>(intervals); 
-
-        Point point{
-            start.x + t * dx, 
-            start.y + t * dy
-        }; 
-
-        // Store the point and its source
-        m_points.push_back(point); 
-        m_sourceNames.push_back(sourceName); 
+        // if the YAML is malformed or a shape is bad, return false so the current map is kept
+        return false;
     }
 }
 
-/** 
- * @brief Samples points along a circle's circumference. 
+/**
+ * @brief Samples evenly spaced points along a line segment.
  */
-void StaticLayer::sampleCircle(
-    const Point& center, 
-    double radius, 
-    double spacing, 
-    const std::string& sourceName
-) {
-    // Validate the radius and spacing
-    if (!std::isfinite(radius) || radius <= 0.0 ||
-        !std::isfinite(spacing) || spacing <= 0.0) {
-        throw std::invalid_argument(
-            "Circle radius and spacing must be positive and finite"
-        ); 
+void StaticLayer::sampleSegment(const Eigen::Vector2d& start, const Eigen::Vector2d& end, double spacing,
+                                const std::string& sourceName) {
+    if (!std::isfinite(spacing) || spacing <= 0.0) {
+        throw std::invalid_argument("sample spacing must be positive and finite");
     }
 
-    if (!std::isfinite(center.x) || !std::isfinite(center.y)) {
-        throw std::invalid_argument(
-            "Circle center coordinates must be finite"
-        ); 
+    // at least one interval, so a zero-length segment still adds both ends
+    const Eigen::Vector2d delta = end - start;
+    const size_t intervals = std::max<size_t>(1, static_cast<size_t>(std::ceil(delta.norm() / spacing)));
+
+    for (size_t i = 0; i <= intervals; ++i) {
+        const double t = static_cast<double>(i) / static_cast<double>(intervals);
+        m_points.push_back(start + t * delta);
+        m_sourceNames.push_back(sourceName);
+    }
+}
+
+/**
+ * @brief Samples points along a circle's circumference.
+ */
+void StaticLayer::sampleCircle(const Eigen::Vector2d& center, double radius, double spacing,
+                               const std::string& sourceName) {
+    if (!center.allFinite() || !std::isfinite(radius) || radius <= 0.0 || !std::isfinite(spacing) ||
+        spacing <= 0.0) {
+        throw std::invalid_argument("circle needs a finite center and positive radius and spacing");
     }
 
-    // Calculate the circumference: 2 * pi *r
-    const double circumference = 2.0 * std::acos(-1.0) * radius; 
+    const size_t count = std::max<size_t>(3, static_cast<size_t>(std::ceil(TWO_PI * radius / spacing)));
 
-    // Find the number of points needed
-    const size_t count = std::max(
-        static_cast<size_t>(3), 
-        static_cast<size_t>(std::ceil(circumference / spacing))
-    ); 
-
-    // Generate points around the circumference
     for (size_t i = 0; i < count; ++i) {
-
-        const double angle =
-            2.0 * std::acos(-1.0) *
-            static_cast<double>(i) /
-            static_cast<double>(count); 
-
-        Point point{
-            center.x + radius * std::cos(angle), 
-            center.y + radius * std::sin(angle)
-        };
-
-        m_points.push_back(point); 
-        m_sourceNames.push_back(sourceName); 
+        const double angle = TWO_PI * static_cast<double>(i) / static_cast<double>(count);
+        m_points.push_back(center + radius * Eigen::Vector2d(std::cos(angle), std::sin(angle)));
+        m_sourceNames.push_back(sourceName);
     }
 }
 
 /**
  * @brief Samples every edge of a closed polygon
  */
-void StaticLayer::samplePolygon(
-    const std::vector<Point>& vertices, 
-    double spacing, 
-    const std::string& sourceName
-) {
-    // A polygon requires at least 3 vertices
+void StaticLayer::samplePolygon(const std::vector<Eigen::Vector2d>& vertices, double spacing,
+                                const std::string& sourceName) {
     if (vertices.size() < 3) {
-        throw std::invalid_argument(
-            "A polygon requires at least three vertices"
-        ); 
+        throw std::invalid_argument("polygon needs at least 3 vertices");
     }
 
-    // Generate points along each polygon edge
+    // the last edge goes from the last vertex back to the first
     for (size_t i = 0; i < vertices.size(); ++i) {
-
-        const Point& start = vertices[i]; 
-
-        // Wrap back to the first vertex at the last edge 
-        const Point& end =
-            vertices[(i+1) % vertices.size()]; 
-
-        sampleSegment(start, end, spacing, sourceName); 
+        sampleSegment(vertices[i], vertices[(i + 1) % vertices.size()], spacing, sourceName);
     }
 }
 
 /**
- * @brief Converts a field coordinate into a grid cell. 
+ * @brief Converts a field coordinate into a grid cell.
  */
-StaticLayer::CellKey StaticLayer::cellForPoint(
-    const Point& point
-) const {
-    return {
-        static_cast<int64_t>(
-            std::floor(point.x / m_voxelSizeIn)
-        ), 
-        static_cast<int64_t>(
-            std::floor(point.y / m_voxelSizeIn)
-        )
-    }; 
+StaticLayer::CellKey StaticLayer::cellForPoint(const Eigen::Vector2d& point) const {
+    return {static_cast<int64_t>(std::floor(point.x() / m_voxelSizeIn)),
+            static_cast<int64_t>(std::floor(point.y() / m_voxelSizeIn))};
 }
 
 /**
- * @brief Builds the spatial hash grid from sampled points. 
+ * @brief Builds the spatial hash grid from sampled points.
  */
 void StaticLayer::buildGrid() {
-
-    // Clear any previously stored grid data
-    m_grid.clear(); 
-
-    // Insert each sampled point into its corresponding cell
-    for (const Point& point : m_points) {
-
-        const CellKey cell = cellForPoint(point); 
-
-        m_grid[cell].push_back(point); 
+    m_grid.clear();
+    for (size_t i = 0; i < m_points.size(); ++i) {
+        m_grid[cellForPoint(m_points[i])].push_back(i);
     }
 }
 
-/** 
- * @brief Finds the closest static map point within maxDist. 
+/**
+ * @brief Finds the closest static map point within maxDist.
  */
-std::optional<Point> StaticLayer::nearest(
-    const Point& q, 
-    double maxDist
-) const {
-
-    // Validate the query and search distance 
-    if (!std::isfinite(q.x) || !std::isfinite(q.y) ||
-        !std::isfinite(maxDist) || maxDist < 0.0 ||
-        !std::isfinite(m_voxelSizeIn) || m_voxelSizeIn <= 0.0) {
-            return std::nullopt; 
+std::optional<MapPoint> StaticLayer::nearest(const Eigen::Vector2d& q, double maxDist) const {
+    if (!q.allFinite() || !std::isfinite(maxDist) || maxDist < 0.0 || m_grid.empty()) {
+        return std::nullopt;
     }
 
-    // Nothing to search if the grid is empty
-    if (m_grid.empty()) {
-        return std::nullopt; 
-    }
+    // cells covering the square of side 2 * maxDist around q
+    const Eigen::Vector2d reach(maxDist, maxDist);
+    const CellKey minCell = cellForPoint(q - reach);
+    const CellKey maxCell = cellForPoint(q + reach);
 
-    // Determine the cells intersecting the search area
-    const CellKey minCell = cellForPoint({
-        q.x - maxDist, 
-        q.y - maxDist
-    }); 
+    std::optional<size_t> nearestIndex = std::nullopt;
+    double bestDistSquared = maxDist * maxDist;
 
-    const CellKey maxCell = cellForPoint({
-        q.x + maxDist, 
-        q.y + maxDist
-    }); 
-
-    // Store the closest match found so far
-    std::optional<Point> nearestPoint = std::nullopt; 
-    double bestDistSquared = maxDist * maxDist; 
-
-    // Search grid cells within the bounding area 
     for (int64_t x = minCell.x; x <= maxCell.x; ++x) {
         for (int64_t y = minCell.y; y <= maxCell.y; ++y) {
-            
-            const CellKey cell {x, y}; 
-
-            // Skip cells that contain no points 
-            auto it = m_grid.find(cell); 
-
+            const auto it = m_grid.find({x, y});
             if (it == m_grid.end()) {
-                continue; 
+                continue;
             }
-
-            // Check every point in this cell 
-            for (const Point& point : it->second) {
-
-                const double dx = point.x - q.x; 
-                const double dy = point.y - q.y; 
-
-                const double distSquared = 
-                    dx * dx + dy * dy; 
-
+            for (const size_t index : it->second) {
+                const double distSquared = (m_points[index] - q).squaredNorm();
                 if (distSquared <= bestDistSquared) {
-                    bestDistSquared = distSquared; 
-                    nearestPoint = point; 
+                    bestDistSquared = distSquared;
+                    nearestIndex = index;
                 }
             }
         }
     }
 
-    return nearestPoint; 
+    // if nothing was within maxDist, return nothing
+    if (!nearestIndex) {
+        return std::nullopt;
+    }
+
+    MapPoint match;
+    match.p = m_points[*nearestIndex];
+    match.isStatic = true;
+
+    return match;
 }

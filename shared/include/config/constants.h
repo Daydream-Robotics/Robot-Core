@@ -211,6 +211,10 @@ constexpr int64_t LIDAR_POSE_GAP_US = 30000; // gap between odom poses that gets
 constexpr int64_t LIDAR_POSE_GAP_LOG_US = 1000000; // at most one odom gap log per this long (us)
 constexpr double LIDAR_POSE_MIN_HZ = 50.0; // odom rate below this gets logged once (Hz)
 
+// static field map limits, StaticLayer::load rejects a file past them
+constexpr double LIDAR_STATIC_MAX_COORD_IN = 10000.0; // largest |x| or |y| a map coordinate can have (in)
+constexpr double LIDAR_STATIC_MAX_SAMPLES = 100000.0; // most points one wall or element can sample to
+
 /* - - - - - - - - - - - - - - [MOCK EKF] - - - - - - - - - - - - - - */
 // stand-in EKF for LiDAR tests and the simulator (jetson-nano/src/localization/ekf/mockEkf.cpp)
 

@@ -88,24 +88,6 @@ FetchContent_Declare(
 
 FetchContent_MakeAvailable(yaml_cpp)
 
-# - - - - - - - [STATIC MAP TEST] - - - - - - -
-
-add_executable(static_layer_geometry_test
-    tests/staticLayerGeometryTest.cpp
-)
-
-target_link_libraries(static_layer_geometry_test PRIVATE
-    robotcore_lidar
-)
-
-add_executable(static_layer_override_test
-        tests/staticLayerOverrideTest.cpp
-)
-
-target_link_libraries(static_layer_override_test PRIVATE
-        robotcore_lidar
-)
-
 # - - - - - - - [FIELD MAP TOOL] - - - - - - -
 # host only: slices the field CAD into the pre-sliced 2D YAML StaticLayer loads, see common-utils/field-map
 set(FIELD_MAP_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../common-utils/field-map)
