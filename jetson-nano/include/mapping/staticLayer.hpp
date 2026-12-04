@@ -40,7 +40,8 @@ public:
      *
      * @param q Query point, field frame (in).
      * @param maxDist Search radius (in).
-     * @return std::optional<MapPoint> Nothing if no point is within maxDist. isStatic is always set.
+     * @return std::optional<MapPoint> Nothing if no point is within maxDist. isStatic is always set, normal is the
+     * surface normal at the point and hasNormal is true if that normal isn't zero.
      */
     std::optional<MapPoint> nearest(const Eigen::Vector2d& q, double maxDist) const override;
 
@@ -62,21 +63,25 @@ public:
 private:
     std::vector<Eigen::Vector2d> m_points; ///< sampled points, field frame (in)
     std::vector<std::string> m_sourceNames; ///< shape name of each point, same order as m_points
+    std::vector<Eigen::Vector2d> m_normals; ///< unit normal of each point, zero if none, same order as m_points
     double m_voxelSizeIn = 1.0; ///< grid cell size (in)
 
     /**
      * @brief Adds evenly spaced points from start to end, both ends included.
+     *
+     * Each point gets the segment's unit perpendicular as its normal, or zero if start and end are the same.
      *
      * @param start First end of the segment, field frame (in).
      * @param end Second end of the segment, field frame (in).
      * @param spacing Largest gap between samples (in).
      * @param sourceName Name stored with each point.
      */
-    void sampleSegment(const Eigen::Vector2d& start, const Eigen::Vector2d& end, double spacing,
-                       const std::string& sourceName);
+    void sampleSegment(const Eigen::Vector2d& start, const Eigen::Vector2d& end, double spacing, const std::string& sourceName);
 
     /**
      * @brief Adds evenly spaced points around a circle, at least 3.
+     *
+     * Each point gets the unit vector from the center out to it as its normal.
      *
      * @param center Circle center, field frame (in).
      * @param radius Circle radius (in).

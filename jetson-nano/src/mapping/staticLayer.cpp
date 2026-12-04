@@ -91,8 +91,7 @@ std::string_view StaticLayer::sourceName(size_t pointIndex) const {
 /**
  * @brief Loads field geometry from a YAML configuration.
  */
-bool StaticLayer::load(const std::string& fieldFile, const std::string& overrideFile, double voxelSizeIn,
-                       double spacingIn) {
+bool StaticLayer::load(const std::string& fieldFile, const std::string& overrideFile, double voxelSizeIn, double spacingIn) {
     // if the grid or spacing is bad, return false so the current map is kept
     if (!std::isfinite(voxelSizeIn) || voxelSizeIn <= 0.0 || !std::isfinite(spacingIn) || spacingIn <= 0.0 ||
         spacingIn > voxelSizeIn / 2.0) {
@@ -187,28 +186,32 @@ bool StaticLayer::load(const std::string& fieldFile, const std::string& override
 /**
  * @brief Samples evenly spaced points along a line segment.
  */
-void StaticLayer::sampleSegment(const Eigen::Vector2d& start, const Eigen::Vector2d& end, double spacing,
-                                const std::string& sourceName) {
+void StaticLayer::sampleSegment(const Eigen::Vector2d& start, const Eigen::Vector2d& end, double spacing, const std::string& sourceName) {
     if (!std::isfinite(spacing) || spacing <= 0.0) {
         throw std::invalid_argument("sample spacing must be positive and finite");
     }
 
     // at least one interval, so a zero-length segment still adds both ends
     const Eigen::Vector2d delta = end - start;
-    const size_t intervals = std::max<size_t>(1, static_cast<size_t>(std::ceil(delta.norm() / spacing)));
+    const double length = delta.norm();
+    const size_t intervals = std::max<size_t>(1, static_cast<size_t>(std::ceil(length / spacing)));
+
+    // normal is the segment turned 90 degrees and scaled to length 1, zero if start and end are the same point
+    const Eigen::Vector2d normal =
+        length > 0.0 ? Eigen::Vector2d(-delta.y() / length, delta.x() / length) : Eigen::Vector2d(0.0, 0.0);
 
     for (size_t i = 0; i <= intervals; ++i) {
         const double t = static_cast<double>(i) / static_cast<double>(intervals);
         m_points.push_back(start + t * delta);
         m_sourceNames.push_back(sourceName);
+        m_normals.push_back(normal);
     }
 }
 
 /**
  * @brief Samples points along a circle's circumference.
  */
-void StaticLayer::sampleCircle(const Eigen::Vector2d& center, double radius, double spacing,
-                               const std::string& sourceName) {
+void StaticLayer::sampleCircle(const Eigen::Vector2d& center, double radius, double spacing, const std::string& sourceName) {
     if (!center.allFinite() || !std::isfinite(radius) || radius <= 0.0 || !std::isfinite(spacing) ||
         spacing <= 0.0) {
         throw std::invalid_argument("circle needs a finite center and positive radius and spacing");
@@ -218,16 +221,17 @@ void StaticLayer::sampleCircle(const Eigen::Vector2d& center, double radius, dou
 
     for (size_t i = 0; i < count; ++i) {
         const double angle = TWO_PI * static_cast<double>(i) / static_cast<double>(count);
-        m_points.push_back(center + radius * Eigen::Vector2d(std::cos(angle), std::sin(angle)));
+        const Eigen::Vector2d radial(std::cos(angle), std::sin(angle));
+        m_points.push_back(center + radius * radial);
         m_sourceNames.push_back(sourceName);
+        m_normals.push_back(radial);
     }
 }
 
 /**
  * @brief Samples every edge of a closed polygon
  */
-void StaticLayer::samplePolygon(const std::vector<Eigen::Vector2d>& vertices, double spacing,
-                                const std::string& sourceName) {
+void StaticLayer::samplePolygon(const std::vector<Eigen::Vector2d>& vertices, double spacing, const std::string& sourceName) {
     if (vertices.size() < 3) {
         throw std::invalid_argument("polygon needs at least 3 vertices");
     }
@@ -295,6 +299,8 @@ std::optional<MapPoint> StaticLayer::nearest(const Eigen::Vector2d& q, double ma
 
     MapPoint match;
     match.p = m_points[*nearestIndex];
+    match.normal = m_normals[*nearestIndex];
+    match.hasNormal = !match.normal.isZero();
     match.isStatic = true;
 
     return match;
