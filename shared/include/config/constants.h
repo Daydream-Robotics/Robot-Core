@@ -230,5 +230,11 @@ constexpr double LIDAR_VOXEL_IN = 2.0; // map voxel size v (in), 1.5 to 2.0, abo
 constexpr double LIDAR_VOXEL_ALPHA = 0.5; // P_merge cell size is alpha * v, in (0, 1]
 constexpr double LIDAR_VOXEL_BETA = 1.5; // P_hat cell size is beta * v, in [1, 2]
 
+/* - - - - - - - - - - - - - - [LIDAR DYNAMIC MAP] - - - - - - - - - - - - - - */
+// dynamic local map (#145), voxel size is LIDAR_VOXEL_IN
+constexpr std::size_t LIDAR_DYN_MAX_PER_VOXEL = 20;     // N_max, new points ignored when full
+constexpr double LIDAR_DYN_STATIC_SKIP_MULT = 2.0;      // skip points within this × v of the static layer
+constexpr double LIDAR_DYN_RANGE_MAX_IN = 120.0;        // r_max, prune voxels farther than this (in)
+constexpr uint64_t LIDAR_DYN_TTL_US = 3000000;          // drop a voxel not re-observed for this long (us)
 
 #endif
