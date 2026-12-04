@@ -238,13 +238,36 @@ HeadingCheck LidarPipeline::checkHeading(const std::vector<Eigen::Vector2d>& poi
 }
 
 std::optional<IcpResult> LidarPipeline::relocalize(const std::vector<Eigen::Vector2d>& points, const Pose& tInit, double sigma) const {
-    // TODO: align from the 26 seeds around tInit
-    // TODO: pick the best converged fit with enough static correspondences, if none or below LIDAR_RELOC_MIN_SCORE return nothing
-    // TODO: if a far-away fit scores within LIDAR_AMBIGUITY_MARGIN of the best, return nothing
-    (void)points;
-    (void)tInit;
-    (void)sigma;
-    return std::nullopt;
+    std::vector<IcpResult> fits;
+    for (int i = -1; i <= 1; ++i) {
+        for (int j = -1; j <= 1; ++j) {
+            for (int k = -1; k <= 1; ++k) {
+                if (i == 0 && j == 0 && k == 0) {
+                    continue;
+                }
+                const Pose seed{tInit.x + i * LIDAR_RELOC_STEP_IN, tInit.y + j * LIDAR_RELOC_STEP_IN, utils::wrapAngle(tInit.theta + k * LIDAR_RELOC_STEP_RAD)};
+                fits.push_back(m_icp.align(points, seed, LIDAR_RELOC_TAU_IN, sigma));
+            }
+        }
+    }
+    
+    const IcpResult* best = nullptr;
+    for (const IcpResult& fit : fits) {
+        if (fit.converged && fit.staticCorrespondences >= LIDAR_GATE_MIN_STATIC && (!best || fitScore(fit) > fitScore(*best))) {
+            best = &fit;
+        }
+    }
+    if (!best || fitScore(*best) < LIDAR_RELOC_MIN_SCORE) {
+        return std::nullopt;
+    }
+
+    for (const IcpResult& fit : fits) {
+        const bool farAway = std::hypot(fit.pose.x - best->pose.x, fit.pose.y - best->pose.y) > LIDAR_RELOC_STEP_IN;
+        if (&fit != best && fit.converged && farAway && fitScore(fit) > fitScore(*best) - LIDAR_AMBIGUITY_MARGIN) {
+            return std::nullopt;
+        }
+    }
+    return *best;
 }
 
 FrameOutcome LidarPipeline::relocalized(const IcpResult& found, double sigma, const DeskewedCloud& cloud, int64_t tRef, int64_t nowUs) {
