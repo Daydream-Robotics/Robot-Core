@@ -12,6 +12,7 @@
 #include "config/constants.h"
 #include "localization/ekf/ekfInterface.hpp"
 #include "localization/odometry.hpp"
+#include "mapping/dynamicLayer.hpp"
 #include "perception/lidar/adaptiveThreshold.hpp"
 #include "perception/lidar/deskew.hpp"
 #include "perception/lidar/icp.hpp"
@@ -84,9 +85,10 @@ public:
      * @param ekf EKF interface, for the initial guess, publishing and pose resets. Must outlive this pipeline.
      * @param odom odom_ekf_ pose buffer, for deskew and the reconstructed guess. Must outlive this pipeline.
      * @param staticMap Static field map layer (StaticLayer). Must outlive this pipeline.
-     * @param localMap Dynamic local map layer (DynamicLayer), or nullptr for none. Must outlive this pipeline.
+     * @param localMap Dynamic local map layer (DynamicLayer), updated and reset by the pipeline, or nullptr for none.
+     *                 Must outlive this pipeline.
      */
-    LidarPipeline(EkfInterface& ekf, const PoseBuffer& odom, const MapLayer* staticMap, const MapLayer* localMap);
+    LidarPipeline(EkfInterface& ekf, const PoseBuffer& odom, const MapLayer* staticMap, DynamicLayer* localMap);
 
     /**
      * @brief Stores a sensor's newest sweep for the next frame (driver threads).
@@ -190,6 +192,7 @@ private:
 
     EkfInterface& m_ekf; ///< initial guess, publishing, pose resets
     const PoseBuffer& m_odom; ///< odom_ekf_ poses for deskew and the reconstructed guess
+    DynamicLayer* m_localMap; ///< local map, updated after each published frame and cleared on a pose reset, nullptr for none
     ScanMerger m_merger; ///< latest sweep per sensor, deskewed to t_ref
     VoxelDownsampler m_downsampler; ///< P_merge and P_hat from the deskewed cloud
     AdaptiveThreshold m_threshold; ///< τ_t and σ_t

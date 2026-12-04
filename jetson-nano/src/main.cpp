@@ -7,6 +7,7 @@
 #include "autonomous/autonomous.hpp"
 #include "config/constants.h"
 #include "localization/odometry.hpp"
+#include "mapping/dynamicLayer.hpp"
 #include "mapping/staticLayer.hpp"
 #include "motion/control/mpc.hpp"
 #include "motion/pathFollower.hpp"
@@ -40,6 +41,12 @@ int main() {
         std::cerr << "Could not load the static field map from " << LIDAR_STATIC_MAP_FILE << "\n";
         return 1;
     }
+
+    // local map of what the static map doesn't have (robots, game pieces), skips points the static map already explains
+    DynamicLayer localMap(&staticMap);
+
+    // TODO: create the pipeline once the EKF is in main
+    // LidarPipeline pipeline(ekf, odom, &staticMap, &localMap);
 
     // link and path file settings are in config/constants.h ([NANO])
     Pose startPose{0.0, 0.0, 0.0};

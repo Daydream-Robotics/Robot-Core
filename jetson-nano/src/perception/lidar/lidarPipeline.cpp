@@ -6,9 +6,10 @@
 #include "localization/ekf/se2.hpp"
 #include "utils/mathHelpers.hpp"
 
-LidarPipeline::LidarPipeline(EkfInterface& ekf, const PoseBuffer& odom, const MapLayer* staticMap, const MapLayer* localMap)
+LidarPipeline::LidarPipeline(EkfInterface& ekf, const PoseBuffer& odom, const MapLayer* staticMap, DynamicLayer* localMap)
     : m_ekf(ekf),
       m_odom(odom),
+      m_localMap(localMap),
       m_icp(staticMap, localMap, IcpMapMode::STATIC_PLUS_LOCAL) {
         // on a pose reset, only mark it, step() applies it on the registration thread
         m_ekf.onPoseReset([this](const StampedPose&) {
@@ -84,7 +85,11 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
 
     // feed the correction into the threshold only for a frame that passed every check
     m_threshold.update(*tInit, result.pose);
-    // TODO(#145): update the local map with down.merge at result.pose
+    // if there's a local map, add this frame's points at the ICP pose and drop voxels out of range or too old
+    if (m_localMap) {
+        m_localMap->update(down.merge, result.pose, cloud->tRefUs);
+        m_localMap->pruneOutside(result.pose, LIDAR_R_MAX, cloud->tRefUs);
+    }
 
     // health bits from the cloud and the ICP result
     uint32_t flags = 0;
@@ -260,7 +265,11 @@ void LidarPipeline::applyPendingReset() {
         m_threshold.reset();
         m_headingWrong = false;
         m_checkPending = true;
-        // TODO(#145): reset the local map
+
+        // if there's a local map, clear it since its points are in the old frame
+        if (m_localMap) {
+            m_localMap->reset();
+        }
     }
 }
 
