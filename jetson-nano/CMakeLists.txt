@@ -63,6 +63,7 @@ add_library(robotcore_lidar STATIC
     src/perception/lidar/deskew.cpp
     src/perception/lidar/voxelDownsample.cpp
     src/perception/lidar/icp.cpp
+    src/perception/lidar/lidarPipeline.cpp
     src/mapping/staticLayer.cpp
     src/mapping/dynamicLayer.cpp
 )

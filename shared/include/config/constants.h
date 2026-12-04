@@ -230,6 +230,20 @@ constexpr double LIDAR_VOXEL_IN = 2.0; // map voxel size v (in), 1.5 to 2.0, abo
 constexpr double LIDAR_VOXEL_ALPHA = 0.5; // P_merge cell size is alpha * v, in (0, 1]
 constexpr double LIDAR_VOXEL_BETA = 1.5; // P_hat cell size is beta * v, in [1, 2]
 
+// pipeline gating and publishing
+constexpr bool LIDAR_PUBLISH_ENABLED = true; // publish measurements to main_ekf_ at startup, setPublishing() changes it at runtime
+constexpr double LIDAR_GATE_MAX_CORRECTION_IN = 6.0; // reject if ICP moved the guess further than this (in)
+constexpr double LIDAR_GATE_MAX_CORRECTION_RAD = 0.1745; // reject if ICP turned the guess more than this (rad), about 10 deg
+constexpr int LIDAR_GATE_MIN_STATIC = 30; // reject if fewer correspondences than this hit the static layer
+constexpr double LIDAR_GATE_MIN_EIGEN_RATIO = 1e-6; // reject if H's smallest eigenvalue is below this fraction of its largest
+constexpr double LIDAR_DEGENERATE_EIGEN_RATIO = 1e-3; // inflate the covariance along eigenvectors of H weaker than this fraction of the largest
+constexpr double LIDAR_DEGENERATE_SIGMA_IN = 24.0; // std dev put on a degenerate direction (in), so main_ekf_ ignores it
+constexpr bool LIDAR_RELOC_ENABLED = false; // re-localization from nearby seeds after repeated rejections, off by default
+constexpr int LIDAR_RELOC_REJECTS = 10; // consecutive rejections before re-localization is tried, about 1 s
+constexpr double LIDAR_AMBIGUITY_MARGIN = 0.02; // the guessed heading's fit score must lead every other 90 deg rotation's by this
+constexpr double LIDAR_AMBIGUITY_RESIDUAL_WEIGHT = 0.05; // fit score lost per inch of mean residual, breaks ties between equal inlier ratios
+constexpr int LIDAR_AMBIGUITY_EVERY_FRAMES = 10; // re-check the heading this often once it passed, about 1 s at 10 Hz
+
 /* - - - - - - - - - - - - - - [LIDAR DYNAMIC MAP] - - - - - - - - - - - - - - */
 // dynamic local map (#145), voxel size is LIDAR_VOXEL_IN
 constexpr std::size_t LIDAR_DYN_MAX_PER_VOXEL = 20;     // N_max, new points ignored when full
