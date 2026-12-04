@@ -196,13 +196,16 @@ constexpr double LIDAR_SYNC_RESYNC_US = 3000.0; // sync this late is a read dela
 constexpr double LIDAR_0_X_IN = -4.0;
 constexpr double LIDAR_0_Y_IN = 6.0;
 constexpr double LIDAR_0_PSI_RAD = 0.0; // mount yaw plus the C1's 0 deg offset, check with a target on the left (should read bearing −90 deg)
-constexpr double LIDAR_0_HEIGHT_IN = 8.0; // scan plane height, below the field wall top (#144)
+constexpr double LIDAR_0_HEIGHT_IN = 1.5; // scan plane height, below the field wall top 
 
 // sensor 1 mount, robot frame, x sideways (+X at heading 0), y forward (+Y at heading 0), yaw CW+, TODO: measure, placeholder values
 constexpr double LIDAR_1_X_IN = 4.0;
 constexpr double LIDAR_1_Y_IN = 6.0;
 constexpr double LIDAR_1_PSI_RAD = 0.0; // mount yaw plus the C1's 0 deg offset, check with a target on the left (should read bearing −90 deg)
-constexpr double LIDAR_1_HEIGHT_IN = 8.0; // scan plane height, below the field wall top (#144)
+constexpr double LIDAR_1_HEIGHT_IN = 1.5; // scan plane height, below the field wall top
+
+// both scans are merged and matched against one static map slice, so the mounts have to be at the same height
+static_assert(LIDAR_0_HEIGHT_IN == LIDAR_1_HEIGHT_IN, "both LiDARs must be at the same height");
 
 // odom_ekf_ pose buffer
 constexpr int LIDAR_POSE_BUFFER_CAPACITY = 200; // poses kept, 1 s at 200 Hz
@@ -210,6 +213,15 @@ constexpr int64_t LIDAR_POSE_EXTRAPOLATE_US = 5000; // poseAt() returns the newe
 constexpr int64_t LIDAR_POSE_GAP_US = 30000; // gap between odom poses that gets logged (us)
 constexpr int64_t LIDAR_POSE_GAP_LOG_US = 1000000; // at most one odom gap log per this long (us)
 constexpr double LIDAR_POSE_MIN_HZ = 50.0; // odom rate below this gets logged once (Hz)
+
+// static field map limits, StaticLayer::load rejects a file past them
+constexpr double LIDAR_STATIC_MAX_COORD_IN = 10000.0; // largest |x| or |y| a map coordinate can have (in)
+constexpr double LIDAR_STATIC_MAX_SAMPLES = 100000.0; // most points one wall or element can sample to
+constexpr double LIDAR_STATIC_VOXEL_IN = 1.0; // static map grid cell size (in)
+constexpr double LIDAR_STATIC_SPACING_IN = 0.5; // largest gap between static map samples (in)
+constexpr double LIDAR_STATIC_EDGE_WARN_IN = 1.0; // load warns if the scan height is this close to its slice's edge (in), tilt may see the next slice
+constexpr const char* LIDAR_STATIC_MAP_FILE = "config/field_3d_2026_2027.yaml"; // 3D static field map, loaded as the slice at the LiDAR height, relative to where the program runs
+constexpr const char* LIDAR_STATIC_VENUE_FILE = ""; // venue wall offsets (config/field_overrides/<venue>.yaml), "" for none
 
 /* - - - - - - - - - - - - - - [MOCK EKF] - - - - - - - - - - - - - - */
 // stand-in EKF for LiDAR tests and the simulator (jetson-nano/src/localization/ekf/mockEkf.cpp)
@@ -225,7 +237,7 @@ constexpr double MOCK_EKF_POSE_SIGMA_RAD = 0.01; // heading std dev (rad)
 constexpr uint64_t LIDAR_SWEEP_US = 100000; // one C1 sweep at 10 Hz (us)
 constexpr int LIDAR_STALE_SWEEPS = 3; // a sensor is stale after this many missed sweeps
 
-// double voxel downsampling (#143), parameter table in #148
+// double voxel downsampling parameters
 constexpr double LIDAR_VOXEL_IN = 2.0; // map voxel size v (in), 1.5 to 2.0, above the C1's point noise
 constexpr double LIDAR_VOXEL_ALPHA = 0.5; // P_merge cell size is alpha * v, in (0, 1]
 constexpr double LIDAR_VOXEL_BETA = 1.5; // P_hat cell size is beta * v, in [1, 2]
@@ -238,8 +250,20 @@ constexpr int LIDAR_GATE_MIN_STATIC = 30; // reject if fewer correspondences tha
 constexpr double LIDAR_GATE_MIN_EIGEN_RATIO = 1e-6; // reject if H's smallest eigenvalue is below this fraction of its largest
 constexpr double LIDAR_DEGENERATE_EIGEN_RATIO = 1e-3; // inflate the covariance along eigenvectors of H weaker than this fraction of the largest
 constexpr double LIDAR_DEGENERATE_SIGMA_IN = 24.0; // std dev put on a degenerate direction (in), so main_ekf_ ignores it
-constexpr bool LIDAR_RELOC_ENABLED = false; // re-localization from nearby seeds after repeated rejections, off by default
-constexpr int LIDAR_RELOC_REJECTS = 10; // consecutive rejections before re-localization is tried, about 1 s
+constexpr double LIDAR_COV_FLOOR_XY_IN = 0.5; // smallest x and y std dev a LiDAR measurement is submitted with (in), tune with the NIS of LiDAR updates. the one LiDAR floor, FullEkf's ICP floor should be removed or kept below it
+constexpr double LIDAR_COV_FLOOR_RAD = 0.01; // smallest heading std dev a LiDAR measurement is submitted with (rad), about 0.6 deg
+constexpr bool LIDAR_RELOC_ENABLED = false; // re-localization from nearby seeds after repeated rejections, off until the search time (no LiDAR frames while it runs) is measured on the Nano
+constexpr int LIDAR_RELOC_REJECTS = 10; // guess-off rejections before re-localization is tried, about 1 s
+constexpr double LIDAR_RELOC_STEP_IN = 8.0; // seed spacing around the guess in x and y (in)
+constexpr double LIDAR_RELOC_STEP_RAD = 0.26; // seed spacing around the guess in heading (rad), about 15 deg
+constexpr double LIDAR_RELOC_TAU_IN = 12.0; // max correspondence distance for the wide seed alignments (in)
+constexpr double LIDAR_RELOC_SIGMA_IN = 6.0; // adaptive threshold for the wide seed alignments (in), wide enough to pull in from a seed step away
+constexpr double LIDAR_RELOC_MIN_SCORE = 0.8; // best refined seed's fit score must reach this to start a track
+constexpr int LIDAR_RELOC_TRACK_FRAMES = 20; // frames to keep tracking from a re-localized pose before going back to main_ekf_'s guess, about 2 s
+constexpr double LIDAR_WIDE_RETRY_STATIC_SHARE = 0.7; // below this share of static matches a frame is aligned again wide on the static layer, right fits went down to 0.81 in the sim, check robot logs
+constexpr double LIDAR_WIDE_RETRY_MOVE_IN = 1.0; // keep the static-only fit if it ends further than this from the frame's fit (in), the local map was holding it off
+constexpr double LIDAR_WIDE_RETRY_MOVE_RAD = 0.02; // same for heading (rad), about 1 deg
+constexpr int LIDAR_WARMUP_FRAMES = 10; // passing frames after startup, a pose reset or a re-localization that align wide then static-only and skip the local map, about 1 s
 constexpr double LIDAR_AMBIGUITY_MARGIN = 0.02; // the guessed heading's fit score must lead every other 90 deg rotation's by this
 constexpr double LIDAR_AMBIGUITY_RESIDUAL_WEIGHT = 0.05; // fit score lost per inch of mean residual, breaks ties between equal inlier ratios
 constexpr int LIDAR_AMBIGUITY_EVERY_FRAMES = 10; // re-check the heading this often once it passed, about 1 s at 10 Hz

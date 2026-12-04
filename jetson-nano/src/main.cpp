@@ -7,6 +7,8 @@
 #include "autonomous/autonomous.hpp"
 #include "config/constants.h"
 #include "localization/odometry.hpp"
+#include "mapping/dynamicLayer.hpp"
+#include "mapping/staticLayer.hpp"
 #include "motion/control/mpc.hpp"
 #include "motion/pathFollower.hpp"
 #include "motion/pathing/paths.hpp"
@@ -33,6 +35,23 @@ static std::optional<Pose> latestPose() {
 }
 
 int main() {
+    // static field map, the slice at the LiDARs' scan height (settings in config/constants.h [LIDAR])
+    // if it doesn't load, warn and keep running without LiDAR localization
+    StaticLayer staticMap;
+    const bool mapLoaded = staticMap.load(LIDAR_0_HEIGHT_IN);
+    if (!mapLoaded) {
+        std::cerr << "Could not load the static field map from " << LIDAR_STATIC_MAP_FILE << " (run from jetson-nano/), LiDAR localization is off\n";
+    }
+
+    // local map of what the static map doesn't have (robots, game pieces), skips points the static map already explains
+    DynamicLayer localMap(&staticMap);
+
+    // TODO: create the pipeline once the EKF is in main, only if the static map loaded, otherwise run without LiDAR
+    // std::optional<LidarPipeline> pipeline;
+    // if (mapLoaded) {
+    //     pipeline.emplace(ekf, odom, &staticMap, &localMap);
+    // }
+
     // link and path file settings are in config/constants.h ([NANO])
     Pose startPose{0.0, 0.0, 0.0};
     std::vector<PathFlag> pathFlags;

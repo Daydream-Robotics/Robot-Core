@@ -15,11 +15,11 @@ struct MapPoint {
     Eigen::Vector2d p = Eigen::Vector2d::Zero(); ///< field frame (in)
     Eigen::Vector2d normal = Eigen::Vector2d::Zero(); ///< wall normal, if hasNormal
     bool hasNormal = false; ///< true if normal is set, then the match is point-to-line
-    bool isStatic = false; ///< true if it came from the static map (#144)
+    bool isStatic = false; ///< true if it came from the static map
 };
 
 /**
- * @brief A map ICP can search, implemented by the static map (#144) and local map (#145).
+ * @brief A map ICP can search, implemented by the static map (StaticLayer) and local map (DynamicLayer).
  */
 class MapLayer {
 public:
@@ -63,8 +63,8 @@ public:
     /**
      * @brief Sets up ICP against the given layers. Either layer may be nullptr if the mode doesn't use it.
      *
-     * @param staticMap Static field map (#144).
-     * @param localMap Local map (#145).
+     * @param staticMap Static field map.
+     * @param localMap Local map.
      * @param mode Which layers to match against.
      */
     Icp(const MapLayer* staticMap, const MapLayer* localMap, IcpMapMode mode = IcpMapMode::STATIC_PLUS_LOCAL);
@@ -99,7 +99,7 @@ private:
      */
     static double weight(double e, double kappa);
 
-    const MapLayer* m_staticMap = nullptr; ///< static map (#144)
-    const MapLayer* m_localMap = nullptr; ///< local map (#145)
+    const MapLayer* m_staticMap = nullptr; ///< static map
+    const MapLayer* m_localMap = nullptr; ///< local map
     IcpMapMode m_mode; ///< which layers to match against
 };

@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <optional>
 
@@ -12,6 +13,7 @@
 #include "config/constants.h"
 #include "localization/ekf/ekfInterface.hpp"
 #include "localization/odometry.hpp"
+#include "mapping/dynamicLayer.hpp"
 #include "perception/lidar/adaptiveThreshold.hpp"
 #include "perception/lidar/deskew.hpp"
 #include "perception/lidar/icp.hpp"
@@ -27,6 +29,7 @@ constexpr uint32_t SINGLE_SENSOR = 1u << 0; ///< one sensor was stale or missing
 constexpr uint32_t DEGENERATE = 1u << 1; ///< a direction of H was weak, its covariance was inflated
 constexpr uint32_t NOT_CONVERGED = 1u << 2; ///< ICP stopped at LIDAR_ICP_MAX_ITERS
 constexpr uint32_t DROPPED_POINTS = 1u << 3; ///< deskew dropped points that had no odom pose
+constexpr uint32_t RELOCALIZED = 1u << 4; ///< this frame's guess came from a re-localization track, not main_ekf_
 }
 
 /**
@@ -41,10 +44,12 @@ enum class FrameOutcome : uint8_t {
     CORRECTION_TOO_LARGE, ///< ICP moved the guess more than LIDAR_GATE_MAX_CORRECTION_IN or _RAD
     SINGULAR, ///< H was too close to singular to give a covariance
     AMBIGUOUS, ///< another 90 deg rotation of the guess fits about as well, so the heading can't be trusted
-    HEADING_WRONG ///< another 90 deg rotation clearly fit better since the last pose reset, nothing is published until the next one
+    HEADING_WRONG, ///< another 90 deg rotation clearly fit better since the last pose reset, nothing is published until the next one
+    RELOCALIZED ///< the guess was rejected repeatedly and a seed search found the pose, the next frames track from it. keep last, FRAME_OUTCOME_COUNT's static_assert uses it
 };
 
-constexpr std::size_t FRAME_OUTCOME_COUNT = 9; ///< number of FrameOutcome values
+constexpr std::size_t FRAME_OUTCOME_COUNT = 10; ///< number of FrameOutcome values
+static_assert(FRAME_OUTCOME_COUNT == static_cast<std::size_t>(FrameOutcome::RELOCALIZED) + 1, "FRAME_OUTCOME_COUNT must match FrameOutcome");
 
 /**
  * @brief What the heading check found.
@@ -63,6 +68,9 @@ struct PipelineStats {
     int rejectStreak = 0; ///< consecutive gate rejections, 0 after a publish
     int64_t lastLatencyUs = 0; ///< publish time minus t_ref of the last published measurement (us)
     int64_t maxLatencyUs = 0; ///< largest publish minus t_ref so far (us)
+    int64_t lastSearchUs = 0; ///< how long the last seed search took (us)
+    int64_t maxSearchUs = 0; ///< longest seed search so far (us)
+    int64_t wideRetries = 0; ///< frames whose static share was below LIDAR_WIDE_RETRY_STATIC_SHARE and were aligned again wide, kept or not
 };
 
 /**
@@ -75,6 +83,20 @@ struct PipelineStats {
  * After startup, after a pose reset, and every LIDAR_AMBIGUITY_EVERY_FRAMES frames, a frame that passes the
  * gates is also aligned from the guess rotated 90, 180 and 270 deg. It is only published if the guessed
  * heading fits clearly best, which catches a heading that is 90 or 180 deg wrong.
+ *
+ * After a seed search finds the pose, the next frames take their guess from the last tracked pose moved by odom.
+ * Each one is submitted with its own t_ref and the RELOCALIZED bit. This goes on until main_ekf_'s pose agrees,
+ * LIDAR_RELOC_TRACK_FRAMES frames have passed or a pose reset arrives. A rejected frame doesn't end it, the next
+ * frame guesses from the last passing pose again.
+ *
+ * For LIDAR_WARMUP_FRAMES passing frames after startup, a pose reset or a re-localization, ICP first aligns wide
+ * (LIDAR_RELOC_TAU_IN, LIDAR_RELOC_SIGMA_IN) and then refines, both on the static layer only, and the local map
+ * isn't updated. A guess a few inches off then pulls in, and the local map only starts from a settled pose.
+ *
+ * Outside the warm-up, a frame whose share of static matches is below LIDAR_WIDE_RETRY_STATIC_SHARE is aligned again
+ * the same wide, static-only way, and its own pose is refined on the static layer only. The better of the two static
+ * fits is kept if it ends more than LIDAR_WIDE_RETRY_MOVE_IN or _RAD from the frame's fit, and the warm-up restarts.
+ * This catches a fit the local map is holding at a wrong pose, such as after a shove.
  */
 class LidarPipeline {
 public:
@@ -83,11 +105,11 @@ public:
      *
      * @param ekf EKF interface, for the initial guess, publishing and pose resets. Must outlive this pipeline.
      * @param odom odom_ekf_ pose buffer, for deskew and the reconstructed guess. Must outlive this pipeline.
-     * @param staticMap Static field map layer, StaticLayer once it implements MapLayer (#144), a test layer until then.
-     *                  Must outlive this pipeline.
-     * @param localMap Dynamic local map layer (#145), nullptr until #145 exists. Must outlive this pipeline.
+     * @param staticMap Static field map layer (StaticLayer). Must outlive this pipeline.
+     * @param localMap Dynamic local map layer (DynamicLayer), updated and reset by the pipeline, or nullptr for none.
+     *                 Must outlive this pipeline.
      */
-    LidarPipeline(EkfInterface& ekf, const PoseBuffer& odom, const MapLayer* staticMap, const MapLayer* localMap);
+    LidarPipeline(EkfInterface& ekf, const PoseBuffer& odom, const MapLayer* staticMap, DynamicLayer* localMap);
 
     /**
      * @brief Stores a sensor's newest sweep for the next frame (driver threads).
@@ -99,7 +121,8 @@ public:
     /**
      * @brief Runs one registration frame.
      *
-     * @param nowUs Current Nano steady_clock time (us), for the latency measurement.
+     * @param nowUs Current Nano steady_clock time (us) when the frame starts, for the latency measurement. The time
+     *              step() takes up to the submit is added to it.
      * @return FrameOutcome What happened to this frame.
      */
     FrameOutcome step(int64_t nowUs);
@@ -144,7 +167,8 @@ private:
     static FrameOutcome gate(const IcpResult& result, const Pose& tInit);
 
     /**
-     * @brief Measurement covariance Σ_icp ≈ s²·H⁻¹, inflated along weak directions of H.
+     * @brief Measurement covariance Σ_icp ≈ s²·H⁻¹, inflated along weak directions of H, with its x, y and heading
+     * variances floored at LIDAR_COV_FLOOR_XY_IN² and LIDAR_COV_FLOOR_RAD².
      *
      * @param result ICP result, H and the residual come from it.
      * @param sigma The σ ICP used (in), from #147, so H's 1/κ scale from the weights can be taken out.
@@ -152,6 +176,14 @@ private:
      * @return std::optional<Eigen::Matrix3d> Nothing if H is too close to singular (LIDAR_GATE_MIN_EIGEN_RATIO).
      */
     static std::optional<Eigen::Matrix3d> covariance(const IcpResult& result, double sigma, uint32_t& healthFlags);
+
+    /**
+     * @brief Share of an ICP result's matches that are on the static layer.
+     *
+     * @param result ICP result.
+     * @return double Static correspondences over all correspondences, 0 if there are none.
+     */
+    static double staticShare(const IcpResult& result);
 
     /**
      * @brief How well an ICP result fits the map, for comparing fits of the same scan.
@@ -166,6 +198,7 @@ private:
      *
      * Runs ICP three more times on the same points with the same tau and sigma.
      *
+     * @param icp ICP to align the rotations with, the frame's or the static-only one.
      * @param points Downsampled scan points, robot frame (in).
      * @param tInit Initial guess the main ICP run started from.
      * @param result The main ICP run's result.
@@ -173,8 +206,44 @@ private:
      * @return HeadingCheck UNIQUE if the guess leads every other rotation by LIDAR_AMBIGUITY_MARGIN, WRONG if another
      * rotation leads the guess by more than that, AMBIGUOUS otherwise.
      */
-    HeadingCheck checkHeading(const std::vector<Eigen::Vector2d>& points, const Pose& tInit, const IcpResult& result,
-                              double sigma) const;
+    HeadingCheck checkHeading(const Icp& icp, const std::vector<Eigen::Vector2d>& points, const Pose& tInit, const IcpResult& result, double sigma) const;
+
+    /**
+     * @brief Aligns from seeds around tInit and returns the best fit, if it's good and unique.
+     *
+     * Each seed is aligned with LIDAR_RELOC_TAU_IN and LIDAR_RELOC_SIGMA_IN to pull in, then refined with this frame's
+     * tau and sigma. The refined fits are the ones scored. The best one must also pass the 90 deg heading check.
+     * Seeds are aligned on the static layer only.
+     *
+     * @param points Downsampled scan points, robot frame (in).
+     * @param tInit The rejected guess.
+     * @param sigma Adaptive threshold σ_t (in).
+     * @return std::optional<IcpResult> Nothing if no seed fits well enough, two far-apart seeds fit about as well, or the heading isn't unique.
+     */
+    std::optional<IcpResult> relocalize(const std::vector<Eigen::Vector2d>& points, const Pose& tInit, double sigma) const;
+
+    /**
+     * @brief Starts a track from the found pose, resets the threshold and local map and restarts the warm-up.
+     *
+     * The heading check isn't made pending, since relocalize() already ran it on the found pose.
+     *
+     * @param found Best seed alignment from relocalize().
+     * @param odomAtRef odom_ekf_ pose at the cloud's t_ref, read before the search.
+     * @return FrameOutcome RELOCALIZED.
+     */
+    FrameOutcome relocalized(const IcpResult& found, const Pose& odomAtRef);
+
+    /**
+     * @brief Publish switch, submit and latency for a frame that's going out.
+     *
+     * @param result ICP result to submit.
+     * @param cov Measurement covariance from covariance().
+     * @param flags Health bits so far.
+     * @param tRef Reference time of the cloud (us).
+     * @param publishUs Time of the submit (us), step()'s nowUs plus the time it has taken so far.
+     * @return FrameOutcome NOT_PUBLISHING or PUBLISHED.
+     */
+    FrameOutcome publish(const IcpResult& result, const Eigen::Matrix3d& cov, uint32_t flags, int64_t tRef, int64_t publishUs);
 
     /**
      * @brief Applies a pending pose reset: resets the threshold and the local map. Registration thread only.
@@ -191,15 +260,22 @@ private:
 
     EkfInterface& m_ekf; ///< initial guess, publishing, pose resets
     const PoseBuffer& m_odom; ///< odom_ekf_ poses for deskew and the reconstructed guess
+    DynamicLayer* m_localMap; ///< local map, updated after each published frame and cleared on a pose reset, nullptr for none
     ScanMerger m_merger; ///< latest sweep per sensor, deskewed to t_ref
     VoxelDownsampler m_downsampler; ///< P_merge and P_hat from the deskewed cloud
     AdaptiveThreshold m_threshold; ///< τ_t and σ_t
     Icp m_icp; ///< registration against the static and local layers
+    Icp m_relocIcp; ///< static layer only, for the seed search and the warm-up, so a local map built at a drifted pose can't pull them
     std::atomic<bool> m_publishing{LIDAR_PUBLISH_ENABLED}; ///< runtime publish switch
-    std::atomic<bool> m_resetPending{false}; ///< set by the pose reset callback, cleared by step()
+    std::shared_ptr<std::atomic<bool>> m_resetPending = std::make_shared<std::atomic<bool>>(false); ///< set by the pose reset callback, cleared by step(), the callback holds its own copy so it stays valid after this pipeline is destroyed
     bool m_checkPending = true; ///< true if the next frame that passes the gates must run the heading check, registration thread only
     int m_framesSinceCheck = 0; ///< frames since the heading check last passed, registration thread only
+    int m_rejectsSinceSearch = 0; ///< guess-off rejections since the last seed search or passing frame, registration thread only
     bool m_headingWrong = false; ///< true once the heading check found WRONG, cleared by the next pose reset, registration thread only
+    std::optional<Pose> m_trackPose; ///< last re-localized or tracked ICP pose, nothing when not tracking, registration thread only
+    Pose m_trackOdom{0.0, 0.0, 0.0}; ///< odom_ekf_ pose at m_trackPose's t_ref, registration thread only
+    int m_trackFrames = 0; ///< tracked frames since the last seed search, passing or not, registration thread only
+    int m_warmupFrames = LIDAR_WARMUP_FRAMES; ///< passing frames left that align wide then static-only and skip the local map, registration thread only
     mutable std::mutex m_statsMutex; ///< guards m_stats
     PipelineStats m_stats; ///< counters since construction
 };
