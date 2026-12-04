@@ -108,7 +108,8 @@ constexpr double MPC_MOTOR_B = 41.0; // motor gain constant (rad/s^2 per V)
 
 // reference generation
 constexpr double MPC_A_MAX = 85.0; // max accel/decel of the reference (in/s^2)
-constexpr double MPC_V_REF_MIN = 3.0; // reference speed floor (in/s)
+constexpr double MPC_REF_MAX_LAG_IN = 1.0; // robot more than this far behind the reference: move the trajectory clock back so the plan is only this far ahead (in)
+constexpr double MPC_REF_REPLAN_DV = 15.0; // planned speed this far above the measured speed: replan from the robot's speed (in/s)
 constexpr double MPC_A_LAT_MAX = 80.0; // max sideways accel in corners (in/s^2), every drive and heading mode: caps corner speed at sqrt(a_lat / curvature)
 
 // cost weights
@@ -243,5 +244,11 @@ constexpr double LIDAR_AMBIGUITY_MARGIN = 0.02; // the guessed heading's fit sco
 constexpr double LIDAR_AMBIGUITY_RESIDUAL_WEIGHT = 0.05; // fit score lost per inch of mean residual, breaks ties between equal inlier ratios
 constexpr int LIDAR_AMBIGUITY_EVERY_FRAMES = 10; // re-check the heading this often once it passed, about 1 s at 10 Hz
 
+/* - - - - - - - - - - - - - - [LIDAR DYNAMIC MAP] - - - - - - - - - - - - - - */
+// dynamic local map (#145), voxel size is LIDAR_VOXEL_IN
+constexpr std::size_t LIDAR_DYN_MAX_PER_VOXEL = 20;     // N_max, new points ignored when full
+constexpr double LIDAR_DYN_STATIC_SKIP_MULT = 2.0;      // skip points within this × v of the static layer
+constexpr double LIDAR_DYN_RANGE_MAX_IN = 120.0;        // r_max, prune voxels farther than this (in)
+constexpr uint64_t LIDAR_DYN_TTL_US = 3000000;          // drop a voxel not re-observed for this long (us)
 
 #endif

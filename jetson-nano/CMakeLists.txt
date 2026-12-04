@@ -41,6 +41,7 @@ add_library(robotcore_mpc STATIC
     src/motion/pathing/arclengthSplining.cpp
     src/motion/pathing/paths.cpp
     src/motion/control/mpcReference.cpp
+    src/motion/control/velocityProfile.cpp
 )
 target_include_directories(robotcore_mpc PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -64,6 +65,7 @@ add_library(robotcore_lidar STATIC
     src/perception/lidar/icp.cpp
     src/perception/lidar/lidarPipeline.cpp
     src/mapping/staticLayer.cpp
+    src/mapping/dynamicLayer.cpp
 )
 target_include_directories(robotcore_lidar PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
