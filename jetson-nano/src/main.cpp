@@ -34,10 +34,9 @@ static std::optional<Pose> latestPose() {
 }
 
 int main() {
-    // static field map per LiDAR, each the slice at its scan height (settings in config/constants.h [LIDAR])
-    StaticLayer staticMap0;
-    StaticLayer staticMap1;
-    if (!staticMap0.load(LIDAR_0_HEIGHT_IN) || !staticMap1.load(LIDAR_1_HEIGHT_IN)) {
+    // static field map, the slice at the LiDARs' scan height (settings in config/constants.h [LIDAR])
+    StaticLayer staticMap;
+    if (!staticMap.load(LIDAR_0_HEIGHT_IN)) {
         std::cerr << "Could not load the static field map from " << LIDAR_STATIC_MAP_FILE << "\n";
         return 1;
     }

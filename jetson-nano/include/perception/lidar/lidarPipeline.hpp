@@ -83,9 +83,8 @@ public:
      *
      * @param ekf EKF interface, for the initial guess, publishing and pose resets. Must outlive this pipeline.
      * @param odom odom_ekf_ pose buffer, for deskew and the reconstructed guess. Must outlive this pipeline.
-     * @param staticMap Static field map layer, StaticLayer once it implements MapLayer (#144), a test layer until then.
-     *                  Must outlive this pipeline.
-     * @param localMap Dynamic local map layer (#145), nullptr until #145 exists. Must outlive this pipeline.
+     * @param staticMap Static field map layer (StaticLayer). Must outlive this pipeline.
+     * @param localMap Dynamic local map layer (DynamicLayer), or nullptr for none. Must outlive this pipeline.
      */
     LidarPipeline(EkfInterface& ekf, const PoseBuffer& odom, const MapLayer* staticMap, const MapLayer* localMap);
 

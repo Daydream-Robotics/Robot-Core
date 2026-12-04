@@ -24,7 +24,7 @@ public:
     /**
      * @brief Sets up an empty map that skips points near the static layer.
      *
-     * @param staticLayer Static field map layer (#144) or a stand-in, not owned. nullptr turns off the near-wall skip.
+     * @param staticLayer Static field map layer (StaticLayer) or a stand-in, not owned. nullptr turns off the near-wall skip.
      */
     explicit DynamicLayer(const MapLayer* staticLayer);
 

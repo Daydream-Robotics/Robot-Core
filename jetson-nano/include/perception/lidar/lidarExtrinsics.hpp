@@ -38,7 +38,7 @@ struct LidarMount {
 
     double rMinIn = 0.0; ///< closer points are dropped (in)
     double rMaxIn = 0.0; ///< farther points are dropped (in)
-    double mountHeightIn = 0.0; ///< scan plane height for #144, unused by the 2D transform (in)
+    double mountHeightIn = 0.0; ///< scan plane height, picks the static map slice, unused by the 2D transform (in)
 
     std::vector<LidarBearingMask> blockedBearings; ///< bearings occluded by the robot
     LidarRobotFootprint footprint; ///< points inside are dropped

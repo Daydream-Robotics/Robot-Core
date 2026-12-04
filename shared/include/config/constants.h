@@ -202,7 +202,10 @@ constexpr double LIDAR_0_HEIGHT_IN = 8.0; // scan plane height, below the field 
 constexpr double LIDAR_1_X_IN = 4.0;
 constexpr double LIDAR_1_Y_IN = 6.0;
 constexpr double LIDAR_1_PSI_RAD = 0.0; // mount yaw plus the C1's 0 deg offset, check with a target on the left (should read bearing −90 deg)
-constexpr double LIDAR_1_HEIGHT_IN = 8.0; // scan plane height, below the field wall top 
+constexpr double LIDAR_1_HEIGHT_IN = 8.0; // scan plane height, below the field wall top
+
+// both scans are merged and matched against one static map slice, so the mounts have to be at the same height
+static_assert(LIDAR_0_HEIGHT_IN == LIDAR_1_HEIGHT_IN, "both LiDARs must be at the same height");
 
 // odom_ekf_ pose buffer
 constexpr int LIDAR_POSE_BUFFER_CAPACITY = 200; // poses kept, 1 s at 200 Hz
@@ -216,7 +219,7 @@ constexpr double LIDAR_STATIC_MAX_COORD_IN = 10000.0; // largest |x| or |y| a ma
 constexpr double LIDAR_STATIC_MAX_SAMPLES = 100000.0; // most points one wall or element can sample to
 constexpr double LIDAR_STATIC_VOXEL_IN = 1.0; // static map grid cell size (in)
 constexpr double LIDAR_STATIC_SPACING_IN = 0.5; // largest gap between static map samples (in)
-constexpr const char* LIDAR_STATIC_MAP_FILE = "config/field_3d_2026_2027.yaml"; // 3D static field map, each LiDAR loads the slice at its height, relative to where the program runs
+constexpr const char* LIDAR_STATIC_MAP_FILE = "config/field_3d_2026_2027.yaml"; // 3D static field map, loaded as the slice at the LiDAR height, relative to where the program runs
 constexpr const char* LIDAR_STATIC_VENUE_FILE = ""; // venue wall offsets (config/field_overrides/<venue>.yaml), "" for none
 
 /* - - - - - - - - - - - - - - [MOCK EKF] - - - - - - - - - - - - - - */
