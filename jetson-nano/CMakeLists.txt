@@ -10,6 +10,14 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # writes build/compile_commands.json for clangd
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# on when jetson-nano/ is the top-level project, off under DreamSim's add_subdirectory, the default for the options below
+# CMAKE_SOURCE_DIR check instead of PROJECT_IS_TOP_LEVEL, which needs cmake 3.21
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    set(_robotcore_top_level ON)
+else()
+    set(_robotcore_top_level OFF)
+endif()
+
 # matches the old Makefile (-O2, Eigen asserts still on) when no build type is given
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES AND NOT MSVC)
     add_compile_options(-O2)
@@ -34,6 +42,19 @@ set(OSQP_USE_FLOAT        OFF CACHE BOOL "" FORCE)
 set(OSQP_USE_LONG         ON  CACHE BOOL "" FORCE)
 add_subdirectory(${EXTERNAL}/osqp ${CMAKE_CURRENT_BINARY_DIR}/osqp EXCLUDE_FROM_ALL)
 
+# - - - - - - - - - - - - - - [YAML-CPP] - - - - - - - - - - - - - -
+# yaml-cpp from the pinned submodule, for StaticLayer and field_map_tool
+if(NOT EXISTS ${EXTERNAL}/yaml-cpp/CMakeLists.txt)
+    message(FATAL_ERROR "yaml-cpp submodule missing. Run: git submodule update --init --recursive")
+endif()
+set(YAML_CPP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(YAML_CPP_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(YAML_CPP_INSTALL OFF CACHE BOOL "" FORCE)
+# if the parent project already has a yaml-cpp target, use that one
+if(NOT TARGET yaml-cpp)
+    add_subdirectory(${EXTERNAL}/yaml-cpp ${CMAKE_CURRENT_BINARY_DIR}/yaml-cpp EXCLUDE_FROM_ALL)
+endif()
+
 # - - - - - - - - - - - - - - [MPC CORE] - - - - - - - - - - - - - -
 # portable: Eigen + OSQP + std only. This is what DreamSim links.
 add_library(robotcore_mpc STATIC
@@ -56,7 +77,7 @@ if(MSVC)
 endif()
 
 # - - - - - - - - - - - - - - [LIDAR CORE] - - - - - - - - - - - - - -
-# portable: Eigen + std only, so the simulator and tests can link it too
+# portable: Eigen, yaml-cpp (static map) and std, so the simulator and tests can link it too
 add_library(robotcore_lidar STATIC
     src/perception/lidar/adaptiveThreshold.cpp
     src/perception/lidar/poseBuffer.cpp
@@ -73,50 +94,30 @@ target_include_directories(robotcore_lidar PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/external/eigen/include
 )
 
-# - - - - - - - - - - - - - - [LIDAR CORE] - - - - - - - - - - - - - -
+# - - - - - - - - - - - - - - [FIELD MAP TOOL] - - - - - - - - - - - - - -
+# host only: builds the 3D field map StaticLayer loads from the field CAD, see common-utils/field-map
+# off under DreamSim, and left out of a plain build, so only `--target field_map_tool` builds it
+option(ROBOTCORE_BUILD_FIELD_MAP_TOOL "Build field_map_tool, the host-only field CAD slicer" ${_robotcore_top_level})
+if(ROBOTCORE_BUILD_FIELD_MAP_TOOL)
+    set(FIELD_MAP_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../common-utils/field-map)
 
-# Download yaml-cpp during CMake configuration 
-include(FetchContent)
-
-set(YAML_CPP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(YAML_CPP_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
-
-FetchContent_Declare(
-        yaml_cpp
-        GIT_REPOSITORY https://github.com/jbeder/yaml-cpp.git
-        GIT_TAG yaml-cpp-0.9.0
-)
-
-FetchContent_MakeAvailable(yaml_cpp)
-
-# - - - - - - - [FIELD MAP TOOL] - - - - - - -
-# host only: slices the field CAD into the pre-sliced 2D YAML StaticLayer loads, see common-utils/field-map
-set(FIELD_MAP_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../common-utils/field-map)
-
-add_library(robotcore_field_map STATIC
+    add_library(robotcore_field_map STATIC EXCLUDE_FROM_ALL
         ${FIELD_MAP_DIR}/src/slicer.cpp
         ${FIELD_MAP_DIR}/src/io.cpp
-)
-
-target_include_directories(robotcore_field_map PUBLIC
+    )
+    target_include_directories(robotcore_field_map PUBLIC
         ${FIELD_MAP_DIR}/include
-)
+    )
+    target_link_libraries(robotcore_field_map PRIVATE yaml-cpp)
 
-target_link_libraries(robotcore_field_map PRIVATE
-        yaml-cpp
-)
-
-add_executable(field_map_tool
+    add_executable(field_map_tool EXCLUDE_FROM_ALL
         ${FIELD_MAP_DIR}/src/main.cpp
-)
-
-target_include_directories(field_map_tool PRIVATE
+    )
+    target_include_directories(field_map_tool PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../shared/include
-)
-
-target_link_libraries(field_map_tool PRIVATE
-        robotcore_field_map
-)
+    )
+    target_link_libraries(field_map_tool PRIVATE robotcore_field_map)
+endif()
 
 # - - - - - - - - - - - - - - [EKF CORE] - - - - - - - - - - - - - -
 # portable: Eigen + std only, so the simulator and tests can link it too
@@ -136,12 +137,6 @@ target_link_libraries(robotcore_lidar PRIVATE yaml-cpp)
 
 # - - - - - - - - - - - - - - [NANO EXECUTABLE] - - - - - - - - - - - - - -
 # only built when jetson-nano/ is the top-level project (DreamSim's add_subdirectory skips it)
-# CMAKE_SOURCE_DIR check instead of PROJECT_IS_TOP_LEVEL, which needs cmake 3.21
-if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    set(_robotcore_top_level ON)
-else()
-    set(_robotcore_top_level OFF)
-endif()
 option(ROBOTCORE_BUILD_NANO_EXE "Build the Nano's MPCController program (MPC over the brain link)" ${_robotcore_top_level})
 
 # serial link to the brain uses termios + /dev/ttyACM, so Linux (the Nano) only

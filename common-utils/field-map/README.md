@@ -20,8 +20,9 @@ again.
 
 ## Setup
 
-- **field_map_tool** (C++, needs yaml-cpp: `sudo apt install libyaml-cpp-dev` or `pacman -S yaml-cpp`).
-  Build the `field_map_tool` target from `jetson-nano/`:
+- **field_map_tool** (C++). yaml-cpp comes from the `jetson-nano/external/yaml-cpp` submodule, so run
+  `git submodule update --init --recursive` first. Build the `field_map_tool` target from `jetson-nano/`.
+  A plain build skips it, so name the target:
 
   ```
   cmake -S . -B build && cmake --build build --target field_map_tool
