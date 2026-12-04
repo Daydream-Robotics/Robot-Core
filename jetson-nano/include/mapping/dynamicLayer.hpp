@@ -10,7 +10,6 @@
 
 #include "config/constants.h"
 #include "localization/odometry.hpp"
-#include "mapping/staticLayer.hpp"
 #include "perception/lidar/deskew.hpp"
 #include "perception/lidar/icp.hpp"
 
@@ -25,9 +24,9 @@ public:
     /**
      * @brief Sets up an empty map that skips points near the static layer.
      *
-     * @param staticLayer Static field map (#144), not owned. nullptr turns off the near-wall skip.
+     * @param staticLayer Static field map layer (#144) or a stand-in, not owned. nullptr turns off the near-wall skip.
      */
-    explicit DynamicLayer(const StaticLayer* staticLayer);
+    explicit DynamicLayer(const MapLayer* staticLayer);
 
     /**
      * @brief Adds a registered cloud to the map.
@@ -83,11 +82,11 @@ private:
      * @brief One cell of the hash grid.
      */
     struct Voxel {
-        std::vector<Point> points; ///< field frame (in), at most LIDAR_DYN_MAX_PER_VOXEL
+        std::vector<Eigen::Vector2d> points; ///< field frame (in), at most LIDAR_DYN_MAX_PER_VOXEL
         uint64_t lastSeenUs = 0; ///< last update() that hit this voxel (us)
     };
 
     std::unordered_map<uint64_t, Voxel> m_voxels; ///< keyed by VoxelDownsampler::cellKey with cell size v
-    const StaticLayer* m_static = nullptr; ///< for the near-wall skip, not owned, may be nullptr
+    const MapLayer* m_static = nullptr; ///< for the near-wall skip, not owned, may be nullptr
     std::size_t m_pointCount = 0; ///< running total so pointCount() is O(1)
 };

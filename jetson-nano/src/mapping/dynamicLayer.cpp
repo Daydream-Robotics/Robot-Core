@@ -3,11 +3,10 @@
 #include <cmath>
 #include <algorithm>
 
-#include "mapping/staticLayer.hpp"
 #include "localization/ekf/se2.hpp"
 #include "perception/lidar/voxelDownsample.hpp"
 
-DynamicLayer::DynamicLayer(const StaticLayer* staticLayer): m_static(staticLayer) {}
+DynamicLayer::DynamicLayer(const MapLayer* staticLayer): m_static(staticLayer) {}
 
 void DynamicLayer::update(const std::vector<DeskewedPoint>& merge, const Pose& pose, uint64_t tUs) {
     // static layer search radius for the near-wall skip
@@ -18,7 +17,7 @@ void DynamicLayer::update(const std::vector<DeskewedPoint>& merge, const Pose& p
         const Pose field = se2::compose(pose, Pose{point.xIn, point.yIn, 0.0});
 
         // walls are already in the static layer, don't duplicate them
-        if (m_static != nullptr && m_static->nearest(Point{field.x, field.y}, skipDistIn).has_value()) {
+        if (m_static != nullptr && m_static->nearest(Eigen::Vector2d(field.x, field.y), skipDistIn).has_value()) {
             continue;
         }
 
@@ -30,7 +29,7 @@ void DynamicLayer::update(const std::vector<DeskewedPoint>& merge, const Pose& p
 
         // full voxels ignore new points
         if (voxel.points.size() < LIDAR_DYN_MAX_PER_VOXEL) {
-            voxel.points.push_back(Point{field.x, field.y});
+            voxel.points.emplace_back(field.x, field.y);
             m_pointCount++;
         }
     }
@@ -42,9 +41,9 @@ void DynamicLayer::pruneOutside(const Pose& pose, double rangeMaxIn, uint64_t tU
     for (auto it = m_voxels.begin(); it != m_voxels.end();) {
         const Voxel& voxel = it->second;
 
-        // distance from the robot to the first point in the voxel, squared; matches KISS §III-C.
-        const double dx = voxel.points[0].x - pose.x;
-        const double dy = voxel.points[0].y - pose.y;
+        // distance from the robot to the first point in the voxel, squared, as in KISS §III-C
+        const double dx = voxel.points[0].x() - pose.x;
+        const double dy = voxel.points[0].y() - pose.y;
         const double distSq = dx * dx + dy * dy;
         const bool tooFar = distSq > rangeMaxSq; // outside the max range
         
@@ -54,7 +53,8 @@ void DynamicLayer::pruneOutside(const Pose& pose, double rangeMaxIn, uint64_t tU
         if (tooFar || expired) {
             m_pointCount -= voxel.points.size();
             it = m_voxels.erase(it);
-        } else {
+        }
+        else {
             ++it;
         }
     }
@@ -71,7 +71,7 @@ std::optional<MapPoint> DynamicLayer::nearest(const Eigen::Vector2d& q, double m
     const int64_t r = std::max<int64_t>(1, static_cast<int64_t>(std::ceil(maxDist / LIDAR_VOXEL_IN)));
 
     double bestDistSq = maxDist * maxDist;
-    const Point* best = nullptr;
+    const Eigen::Vector2d* best = nullptr;
 
     for (int64_t i = cx - r; i <= cx + r; ++i) {
         for (int64_t j = cy - r; j <= cy + r; ++j) {
@@ -84,9 +84,9 @@ std::optional<MapPoint> DynamicLayer::nearest(const Eigen::Vector2d& q, double m
                 continue;
             }
 
-            for (const Point& p : found->second.points) {
-                const double dx = p.x - q.x();
-                const double dy = p.y - q.y();
+            for (const Eigen::Vector2d& p : found->second.points) {
+                const double dx = p.x() - q.x();
+                const double dy = p.y() - q.y();
                 const double distSq = dx * dx + dy * dy;
                 if (distSq <= bestDistSq) {
                     bestDistSq = distSq;
@@ -102,7 +102,7 @@ std::optional<MapPoint> DynamicLayer::nearest(const Eigen::Vector2d& q, double m
 
     // loose points have no normal, so ICP matches them point-to-point
     MapPoint match;
-    match.p = Eigen::Vector2d(best->x, best->y);
+    match.p = *best;
     return match;
 }
 
