@@ -45,11 +45,9 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
         return record(FrameOutcome::NO_GUESS);
     }
 
-    // 4. ICP with this frame's sigma, then feed the correction back into the threshold
+    // 4. ICP with this frame's sigma
     const double sigma = m_threshold.sigma();
     const IcpResult result = m_icp.align(points, *tInit, m_threshold.tau(), sigma);
-    m_threshold.update(*tInit, result.pose);
-    // TODO(#145): update the local map with down.merge at result.pose
 
     // 5. if a gate rejects it, return that outcome
     const FrameOutcome gated = gate(result, *tInit);
@@ -83,6 +81,10 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
         m_checkPending = false;
         m_framesSinceCheck = 0;
     }
+
+    // feed the correction into the threshold only for a frame that passed every check
+    m_threshold.update(*tInit, result.pose);
+    // TODO(#145): update the local map with down.merge at result.pose
 
     // health bits from the cloud and the ICP result
     uint32_t flags = 0;
@@ -175,11 +177,21 @@ FrameOutcome LidarPipeline::gate(const IcpResult& result, const Pose& tInit) {
 }
 
 std::optional<Eigen::Matrix3d> LidarPipeline::covariance(const IcpResult& result, double sigma, uint32_t& healthFlags) {
-    // same kernel scale ICP used (in²), H carries a factor of 1 / kappa from the weights
+    // same kernel scale ICP used (in²), H = JᵀJ / kappa near zero error, so (JᵀJ)⁻¹ = H⁻¹ / kappa
     const double kappa = (sigma / 3.0) * (sigma / 3.0);
 
-    // eigenvalues of H smallest first, and their directions as columns
-    const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> eig(result.hessian);
+    // if H has a non-positive or non-finite diagonal, return nothing
+    const Eigen::Vector3d diag = result.hessian.diagonal();
+    if (!diag.allFinite() || (diag.array() <= 0.0).any()) {
+        return std::nullopt;
+    }
+
+    // scale H to unit diagonal (D = diag(1/√H_ii)) so x, y (in) and θ (rad) compare on the same footing
+    const Eigen::Vector3d d = diag.cwiseSqrt().cwiseInverse();
+    const Eigen::Matrix3d hs = d.asDiagonal() * result.hessian * d.asDiagonal();
+
+    // eigenvalues of the scaled H smallest first, and their directions as columns
+    const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> eig(hs);
     if (eig.info() != Eigen::Success) {
         return std::nullopt;
     }
@@ -194,22 +206,21 @@ std::optional<Eigen::Matrix3d> LidarPipeline::covariance(const IcpResult& result
     // residual variance s² from the weighted mean residual
     const double s2 = result.meanResidual * result.meanResidual;
 
-    // build Σ one direction of H at a time
+    // Σ = s² · D · Hs⁻¹ · D / kappa, built one scaled direction at a time, weak directions inflated after
     Eigen::Matrix3d sigmaIcp = Eigen::Matrix3d::Zero();
     for (Eigen::Index i = 0; i < 3; ++i) {
-        const Eigen::Vector3d v = vecs.col(i);
+        // this direction back in x, y, θ units
+        const Eigen::Vector3d u = d.asDiagonal() * vecs.col(i);
 
-        // if this direction is weak, give it a large variance and flag it, otherwise s² over its eigenvalue
-        double variance = 0.0;
+        // if this direction is weak, flag it and add a large variance along it, otherwise s² over kappa times its eigenvalue
         if (lambda(i) < LIDAR_DEGENERATE_EIGEN_RATIO * lambda(2)) {
-            variance = LIDAR_DEGENERATE_SIGMA_IN * LIDAR_DEGENERATE_SIGMA_IN;
             healthFlags |= lidar_health::DEGENERATE;
+            const Eigen::Vector3d dir = u.normalized();
+            sigmaIcp += LIDAR_DEGENERATE_SIGMA_IN * LIDAR_DEGENERATE_SIGMA_IN * dir * dir.transpose();
         }
         else {
-            variance = kappa * s2 / lambda(i);
+            sigmaIcp += (s2 / (kappa * lambda(i))) * u * u.transpose();
         }
-
-        sigmaIcp += variance * v * v.transpose();
     }
 
     return sigmaIcp;
