@@ -50,7 +50,6 @@ enum class FrameOutcome : uint8_t {
 
 constexpr std::size_t FRAME_OUTCOME_COUNT = 10; ///< number of FrameOutcome values
 static_assert(FRAME_OUTCOME_COUNT == static_cast<std::size_t>(FrameOutcome::RELOCALIZED) + 1, "FRAME_OUTCOME_COUNT must match FrameOutcome");
-static_assert(FRAME_OUTCOME_COUNT == static_cast<std::size_t>(FrameOutcome::RELOCALIZED) + 1, "FRAME_OUTCOME_COUNT must match FrameOutcome");
 
 /**
  * @brief What the heading check found.
@@ -71,7 +70,7 @@ struct PipelineStats {
     int64_t maxLatencyUs = 0; ///< largest publish minus t_ref so far (us)
     int64_t lastSearchUs = 0; ///< how long the last seed search took (us)
     int64_t maxSearchUs = 0; ///< longest seed search so far (us)
-    int64_t wideRetries = 0; ///< frames whose static share was below LIDAR_WIDE_RETRY_STATIC_SHARE and were aligned again wide
+    int64_t wideRetries = 0; ///< frames whose static share was below LIDAR_WIDE_RETRY_STATIC_SHARE and were aligned again wide, kept or not
 };
 
 /**
@@ -86,16 +85,18 @@ struct PipelineStats {
  * heading fits clearly best, which catches a heading that is 90 or 180 deg wrong.
  *
  * After a seed search finds the pose, the next frames take their guess from the last tracked pose moved by odom.
- * Each one is submitted with its own t_ref and the RELOCALIZED bit. This goes on until main_ekf_'s pose agrees
- * or LIDAR_RELOC_TRACK_FRAMES frames have passed.
+ * Each one is submitted with its own t_ref and the RELOCALIZED bit. This goes on until main_ekf_'s pose agrees,
+ * LIDAR_RELOC_TRACK_FRAMES frames have passed or a pose reset arrives. A rejected frame doesn't end it, the next
+ * frame guesses from the last passing pose again.
  *
  * For LIDAR_WARMUP_FRAMES passing frames after startup, a pose reset or a re-localization, ICP first aligns wide
  * (LIDAR_RELOC_TAU_IN, LIDAR_RELOC_SIGMA_IN) and then refines, both on the static layer only, and the local map
  * isn't updated. A guess a few inches off then pulls in, and the local map only starts from a settled pose.
  *
  * Outside the warm-up, a frame whose share of static matches is below LIDAR_WIDE_RETRY_STATIC_SHARE is aligned again
- * the same wide, static-only way. If the retry's static share is higher it's kept and the warm-up restarts, which
- * catches a fit the local map is holding at a wrong pose, such as after a shove.
+ * the same wide, static-only way, and its own pose is refined on the static layer only. The better of the two static
+ * fits is kept if it ends more than LIDAR_WIDE_RETRY_MOVE_IN or _RAD from the frame's fit, and the warm-up restarts.
+ * This catches a fit the local map is holding at a wrong pose, such as after a shove.
  */
 class LidarPipeline {
 public:
@@ -120,7 +121,8 @@ public:
     /**
      * @brief Runs one registration frame.
      *
-     * @param nowUs Current Nano steady_clock time (us), for the latency measurement.
+     * @param nowUs Current Nano steady_clock time (us) when the frame starts, for the latency measurement. The time
+     *              step() takes up to the submit is added to it.
      * @return FrameOutcome What happened to this frame.
      */
     FrameOutcome step(int64_t nowUs);
@@ -221,7 +223,9 @@ private:
     std::optional<IcpResult> relocalize(const std::vector<Eigen::Vector2d>& points, const Pose& tInit, double sigma) const;
 
     /**
-     * @brief Starts a track from the found pose and resets the threshold, local map and heading check.
+     * @brief Starts a track from the found pose, resets the threshold and local map and restarts the warm-up.
+     *
+     * The heading check isn't made pending, since relocalize() already ran it on the found pose.
      *
      * @param found Best seed alignment from relocalize().
      * @param odomAtRef odom_ekf_ pose at the cloud's t_ref, read before the search.
@@ -236,10 +240,10 @@ private:
      * @param cov Measurement covariance from covariance().
      * @param flags Health bits so far.
      * @param tRef Reference time of the cloud (us).
-     * @param nowUs Current time (us).
+     * @param publishUs Time of the submit (us), step()'s nowUs plus the time it has taken so far.
      * @return FrameOutcome NOT_PUBLISHING or PUBLISHED.
      */
-    FrameOutcome publish(const IcpResult& result, const Eigen::Matrix3d& cov, uint32_t flags, int64_t tRef, int64_t nowUs);
+    FrameOutcome publish(const IcpResult& result, const Eigen::Matrix3d& cov, uint32_t flags, int64_t tRef, int64_t publishUs);
 
     /**
      * @brief Applies a pending pose reset: resets the threshold and the local map. Registration thread only.
@@ -270,7 +274,7 @@ private:
     bool m_headingWrong = false; ///< true once the heading check found WRONG, cleared by the next pose reset, registration thread only
     std::optional<Pose> m_trackPose; ///< last re-localized or tracked ICP pose, nothing when not tracking, registration thread only
     Pose m_trackOdom{0.0, 0.0, 0.0}; ///< odom_ekf_ pose at m_trackPose's t_ref, registration thread only
-    int m_trackFrames = 0; ///< tracked frames since the last seed search, registration thread only
+    int m_trackFrames = 0; ///< tracked frames since the last seed search, passing or not, registration thread only
     int m_warmupFrames = LIDAR_WARMUP_FRAMES; ///< passing frames left that align wide then static-only and skip the local map, registration thread only
     mutable std::mutex m_statsMutex; ///< guards m_stats
     PipelineStats m_stats; ///< counters since construction
