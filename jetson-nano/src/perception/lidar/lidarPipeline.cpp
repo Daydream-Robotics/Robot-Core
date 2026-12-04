@@ -259,6 +259,33 @@ HeadingCheck LidarPipeline::checkHeading(const std::vector<Eigen::Vector2d>& poi
     return HeadingCheck::UNIQUE;
 }
 
+std::optional<IcpResult> LidarPipeline::relocalize(const std::vector<Eigen::Vector2d>& points, const Pose& tInit, double sigma) const {
+    // TODO: align from the 26 seeds around tInit
+    // TODO: pick the best converged fit with enough static correspondences, if none or below LIDAR_RELOC_MIN_SCORE return nothing
+    // TODO: if a far-away fit scores within LIDAR_AMBIGUITY_MARGIN of the best, return nothing
+    (void)points;
+    (void)tInit;
+    (void)sigma;
+    return std::nullopt;
+}
+
+FrameOutcome LidarPipeline::relocalized(const IcpResult& found, double sigma, const DeskewedCloud& cloud, int64_t tRef, int64_t nowUs) {
+    // TODO: reset the threshold and local map, set m_checkPending
+    // TODO: health bits, RELOCALIZED plus the cloud's
+    (void)cloud;
+    return publish(found, sigma, lidar_health::RELOCALIZED, tRef, nowUs, FrameOutcome::RELOCALIZED);
+}
+
+FrameOutcome LidarPipeline::publish(const IcpResult& result, double sigma, uint32_t flags, int64_t tRef, int64_t nowUs, FrameOutcome outcome) {
+    // TODO: move the covariance, publish switch, submit and latency code from the end of step() here
+    (void)result;
+    (void)sigma;
+    (void)flags;
+    (void)tRef;
+    (void)nowUs;
+    return record(outcome);
+}
+
 void LidarPipeline::applyPendingReset() {
     // if a reset is pending, clear it, reset the threshold, clear a wrong heading, and check the heading on the next frame
     if (m_resetPending.exchange(false)) {
@@ -289,9 +316,10 @@ FrameOutcome LidarPipeline::record(FrameOutcome outcome) {
             ++m_stats.rejectStreak;
             break;
 
-        // a frame that passed every gate ends the streak, published or not
+        // a frame that passed every gate or was re-localized ends the streak, published or not
         case FrameOutcome::PUBLISHED:
         case FrameOutcome::NOT_PUBLISHING:
+        case FrameOutcome::RELOCALIZED:
             m_stats.rejectStreak = 0;
             break;
 

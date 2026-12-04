@@ -28,6 +28,7 @@ constexpr uint32_t SINGLE_SENSOR = 1u << 0; ///< one sensor was stale or missing
 constexpr uint32_t DEGENERATE = 1u << 1; ///< a direction of H was weak, its covariance was inflated
 constexpr uint32_t NOT_CONVERGED = 1u << 2; ///< ICP stopped at LIDAR_ICP_MAX_ITERS
 constexpr uint32_t DROPPED_POINTS = 1u << 3; ///< deskew dropped points that had no odom pose
+constexpr uint32_t RELOCALIZED = 1u << 4; ///< pose came from a re-localization seed search, not the EKF's guess
 }
 
 /**
@@ -42,10 +43,11 @@ enum class FrameOutcome : uint8_t {
     CORRECTION_TOO_LARGE, ///< ICP moved the guess more than LIDAR_GATE_MAX_CORRECTION_IN or _RAD
     SINGULAR, ///< H was too close to singular to give a covariance
     AMBIGUOUS, ///< another 90 deg rotation of the guess fits about as well, so the heading can't be trusted
-    HEADING_WRONG ///< another 90 deg rotation clearly fit better since the last pose reset, nothing is published until the next one
+    HEADING_WRONG, ///< another 90 deg rotation clearly fit better since the last pose reset, nothing is published until the next one
+    RELOCALIZED ///< the guess was rejected repeatedly and a seed search found the pose, which was submitted
 };
 
-constexpr std::size_t FRAME_OUTCOME_COUNT = 9; ///< number of FrameOutcome values
+constexpr std::size_t FRAME_OUTCOME_COUNT = 10; ///< number of FrameOutcome values
 
 /**
  * @brief What the heading check found.
@@ -176,6 +178,41 @@ private:
      */
     HeadingCheck checkHeading(const std::vector<Eigen::Vector2d>& points, const Pose& tInit, const IcpResult& result,
                               double sigma) const;
+
+    /**
+     * @brief Aligns from seeds around tInit and returns the best fit, if it's good and unique.
+     *
+     * @param points Downsampled scan points, robot frame (in).
+     * @param tInit The rejected guess.
+     * @param sigma Adaptive threshold σ_t (in).
+     * @return std::optional<IcpResult> Nothing if no seed fits well enough or two far-apart seeds fit about as well.
+     */
+    std::optional<IcpResult> relocalize(const std::vector<Eigen::Vector2d>& points, const Pose& tInit, double sigma) const;
+
+    /**
+     * @brief Resets the threshold, local map and heading check after a seed search, then publishes the found pose.
+     *
+     * @param found Best seed alignment from relocalize().
+     * @param sigma Adaptive threshold σ_t (in).
+     * @param cloud This frame's deskewed cloud, for its health bits.
+     * @param tRef Reference time of the cloud (us).
+     * @param nowUs Current time (us).
+     * @return FrameOutcome SINGULAR, NOT_PUBLISHING or RELOCALIZED.
+     */
+    FrameOutcome relocalized(const IcpResult& found, double sigma, const DeskewedCloud& cloud, int64_t tRef, int64_t nowUs);
+
+    /**
+     * @brief Covariance, publish switch, submit and latency for a frame that's going out.
+     *
+     * @param result ICP result to submit.
+     * @param sigma Adaptive threshold σ_t (in).
+     * @param flags Health bits so far.
+     * @param tRef Reference time of the cloud (us).
+     * @param nowUs Current time (us).
+     * @param outcome Outcome to record if it's submitted, PUBLISHED or RELOCALIZED.
+     * @return FrameOutcome SINGULAR, NOT_PUBLISHING or outcome.
+     */
+    FrameOutcome publish(const IcpResult& result, double sigma, uint32_t flags, int64_t tRef, int64_t nowUs, FrameOutcome outcome);
 
     /**
      * @brief Applies a pending pose reset: resets the threshold and the local map. Registration thread only.
