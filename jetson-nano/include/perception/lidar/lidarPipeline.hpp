@@ -39,10 +39,21 @@ enum class FrameOutcome : uint8_t {
     NO_GUESS, ///< no main_ekf_ pose at t_ref, even reconstructed
     TOO_FEW_STATIC, ///< fewer than LIDAR_GATE_MIN_STATIC correspondences on the static layer
     CORRECTION_TOO_LARGE, ///< ICP moved the guess more than LIDAR_GATE_MAX_CORRECTION_IN or _RAD
-    SINGULAR ///< H was too close to singular to give a covariance
+    SINGULAR, ///< H was too close to singular to give a covariance
+    AMBIGUOUS, ///< another 90 deg rotation of the guess fits about as well, so the heading can't be trusted
+    HEADING_WRONG ///< another 90 deg rotation clearly fit better since the last pose reset, nothing is published until the next one
 };
 
-constexpr std::size_t FRAME_OUTCOME_COUNT = 7; ///< number of FrameOutcome values
+constexpr std::size_t FRAME_OUTCOME_COUNT = 9; ///< number of FrameOutcome values
+
+/**
+ * @brief What the heading check found.
+ */
+enum class HeadingCheck : uint8_t {
+    UNIQUE,    ///< the guessed heading fits clearly best
+    AMBIGUOUS, ///< another 90 deg rotation fits within LIDAR_AMBIGUITY_MARGIN of the guess
+    WRONG      ///< another 90 deg rotation fits better than the guess by more than LIDAR_AMBIGUITY_MARGIN
+};
 
 /**
  * @brief Counters since construction, for logging and tuning.
@@ -60,6 +71,10 @@ struct PipelineStats {
  * addScan() is called from the driver threads. step() runs one registration frame on the registration
  * thread. setPublishing() and stats() may be called from any thread. Pose resets from main_ekf_ arrive
  * on the EKF thread and are applied at the start of the next step().
+ *
+ * After startup, after a pose reset, and every LIDAR_AMBIGUITY_EVERY_FRAMES frames, a frame that passes the
+ * gates is also aligned from the guess rotated 90, 180 and 270 deg. It is only published if the guessed
+ * heading fits clearly best, which catches a heading that is 90 or 180 deg wrong.
  */
 class LidarPipeline {
 public:
@@ -139,6 +154,29 @@ private:
     static std::optional<Eigen::Matrix3d> covariance(const IcpResult& result, double sigma, uint32_t& healthFlags);
 
     /**
+     * @brief How well an ICP result fits the map, for comparing fits of the same scan.
+     *
+     * @param result ICP result.
+     * @return double Inlier ratio minus LIDAR_AMBIGUITY_RESIDUAL_WEIGHT per inch of mean residual, higher is better.
+     */
+    static double fitScore(const IcpResult& result);
+
+    /**
+     * @brief Compares the guessed heading's fit with the guess rotated 90, 180 and 270 deg.
+     *
+     * Runs ICP three more times on the same points with the same tau and sigma.
+     *
+     * @param points Downsampled scan points, robot frame (in).
+     * @param tInit Initial guess the main ICP run started from.
+     * @param result The main ICP run's result.
+     * @param sigma The σ the main ICP run used (in).
+     * @return HeadingCheck UNIQUE if the guess leads every other rotation by LIDAR_AMBIGUITY_MARGIN, WRONG if another
+     * rotation leads the guess by more than that, AMBIGUOUS otherwise.
+     */
+    HeadingCheck checkHeading(const std::vector<Eigen::Vector2d>& points, const Pose& tInit, const IcpResult& result,
+                              double sigma) const;
+
+    /**
      * @brief Applies a pending pose reset: resets the threshold and the local map. Registration thread only.
      */
     void applyPendingReset();
@@ -159,6 +197,9 @@ private:
     Icp m_icp; ///< registration against the static and local layers
     std::atomic<bool> m_publishing{LIDAR_PUBLISH_ENABLED}; ///< runtime publish switch
     std::atomic<bool> m_resetPending{false}; ///< set by the pose reset callback, cleared by step()
+    bool m_checkPending = true; ///< true if the next frame that passes the gates must run the heading check, registration thread only
+    int m_framesSinceCheck = 0; ///< frames since the heading check last passed, registration thread only
+    bool m_headingWrong = false; ///< true once the heading check found WRONG, cleared by the next pose reset, registration thread only
     mutable std::mutex m_statsMutex; ///< guards m_stats
     PipelineStats m_stats; ///< counters since construction
 };

@@ -57,6 +57,33 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
         return record(gated);
     }
 
+    // if the heading was found wrong since the last pose reset, publish nothing until the next one
+    if (m_headingWrong) {
+        return record(FrameOutcome::HEADING_WRONG);
+    }
+
+    // if the heading check is due, compare the guess with its 90 deg rotations
+    ++m_framesSinceCheck;
+    if (m_checkPending || m_framesSinceCheck >= LIDAR_AMBIGUITY_EVERY_FRAMES) {
+        const HeadingCheck heading = checkHeading(points, *tInit, result, sigma);
+
+        // if another rotation clearly fits better, latch the heading as wrong until the next pose reset
+        if (heading == HeadingCheck::WRONG) {
+            m_headingWrong = true;
+            return record(FrameOutcome::HEADING_WRONG);
+        }
+
+        // if another rotation fits about as well, check again next frame
+        if (heading == HeadingCheck::AMBIGUOUS) {
+            m_checkPending = true;
+            return record(FrameOutcome::AMBIGUOUS);
+        }
+
+        // otherwise the check passed
+        m_checkPending = false;
+        m_framesSinceCheck = 0;
+    }
+
     // health bits from the cloud and the ICP result
     uint32_t flags = 0;
     if (cloud->singleSensor) {
@@ -188,10 +215,40 @@ std::optional<Eigen::Matrix3d> LidarPipeline::covariance(const IcpResult& result
     return sigmaIcp;
 }
 
+double LidarPipeline::fitScore(const IcpResult& result) {
+    // inlier ratio, minus a little per inch of mean residual
+    return result.inlierRatio - LIDAR_AMBIGUITY_RESIDUAL_WEIGHT * result.meanResidual;
+}
+
+HeadingCheck LidarPipeline::checkHeading(const std::vector<Eigen::Vector2d>& points, const Pose& tInit, const IcpResult& result, double sigma) const {
+    const double own = fitScore(result);
+
+    // best fit score of the guess rotated 90, 180 and 270 deg, aligned with the same tau and sigma
+    double bestOther = -1e9;
+    for (int quarter = 1; quarter <= 3; ++quarter) {
+        const Pose rotated{tInit.x, tInit.y, utils::wrapAngle(tInit.theta + quarter * M_PI / 2.0)};
+        bestOther = std::max(bestOther, fitScore(m_icp.align(points, rotated, m_threshold.tau(), sigma)));
+    }
+
+    // if another rotation leads the guess by more than the margin, the heading is wrong
+    if (bestOther > own + LIDAR_AMBIGUITY_MARGIN) {
+        return HeadingCheck::WRONG;
+    }
+
+    // if another rotation is within the margin of the guess, it's ambiguous
+    if (bestOther > own - LIDAR_AMBIGUITY_MARGIN) {
+        return HeadingCheck::AMBIGUOUS;
+    }
+
+    return HeadingCheck::UNIQUE;
+}
+
 void LidarPipeline::applyPendingReset() {
-    // if a reset is pending, clear it and reset the threshold
+    // if a reset is pending, clear it, reset the threshold, clear a wrong heading, and check the heading on the next frame
     if (m_resetPending.exchange(false)) {
         m_threshold.reset();
+        m_headingWrong = false;
+        m_checkPending = true;
         // TODO(#145): reset the local map
     }
 }
@@ -207,6 +264,8 @@ FrameOutcome LidarPipeline::record(FrameOutcome outcome) {
         case FrameOutcome::TOO_FEW_STATIC:
         case FrameOutcome::CORRECTION_TOO_LARGE:
         case FrameOutcome::SINGULAR:
+        case FrameOutcome::AMBIGUOUS:
+        case FrameOutcome::HEADING_WRONG:
             ++m_stats.rejectStreak;
             break;
 
