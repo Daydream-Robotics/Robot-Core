@@ -3,6 +3,7 @@
 #include <stdexcept>
 #include <cmath>
 #include <algorithm>
+#include <iostream>
 #include <yaml-cpp/yaml.h>
 #include <utility>
 
@@ -68,7 +69,15 @@ YAML::Node sliceAt(const YAML::Node& file, double scanHeightIn) {
         return file;
     }
     for (const auto& slice : slices) {
-        if (slice["z_min"].as<double>() <= scanHeightIn && scanHeightIn < slice["z_max"].as<double>()) {
+        const double zMin = slice["z_min"].as<double>();
+        const double zMax = slice["z_max"].as<double>();
+        if (zMin <= scanHeightIn && scanHeightIn < zMax) {
+            // if the height is within LIDAR_STATIC_EDGE_WARN_IN of an edge, warn since mount tilt may see the next slice
+            const double edgeIn = std::min(scanHeightIn - zMin, zMax - scanHeightIn);
+            if (edgeIn < LIDAR_STATIC_EDGE_WARN_IN) {
+                std::cerr << "Static map: scan height " << scanHeightIn << " in is " << edgeIn << " in from its slice edge ("
+                          << zMin << " to " << zMax << " in), mount tilt may see the next slice\n";
+            }
             return slice;
         }
     }

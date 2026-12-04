@@ -219,6 +219,7 @@ constexpr double LIDAR_STATIC_MAX_COORD_IN = 10000.0; // largest |x| or |y| a ma
 constexpr double LIDAR_STATIC_MAX_SAMPLES = 100000.0; // most points one wall or element can sample to
 constexpr double LIDAR_STATIC_VOXEL_IN = 1.0; // static map grid cell size (in)
 constexpr double LIDAR_STATIC_SPACING_IN = 0.5; // largest gap between static map samples (in)
+constexpr double LIDAR_STATIC_EDGE_WARN_IN = 1.0; // load warns if the scan height is this close to its slice's edge (in), tilt may see the next slice
 constexpr const char* LIDAR_STATIC_MAP_FILE = "config/field_3d_2026_2027.yaml"; // 3D static field map, loaded as the slice at the LiDAR height, relative to where the program runs
 constexpr const char* LIDAR_STATIC_VENUE_FILE = ""; // venue wall offsets (config/field_overrides/<venue>.yaml), "" for none
 
@@ -250,7 +251,7 @@ constexpr double LIDAR_GATE_MIN_EIGEN_RATIO = 1e-6; // reject if H's smallest ei
 constexpr double LIDAR_DEGENERATE_EIGEN_RATIO = 1e-3; // inflate the covariance along eigenvectors of H weaker than this fraction of the largest
 constexpr double LIDAR_DEGENERATE_SIGMA_IN = 24.0; // std dev put on a degenerate direction (in), so main_ekf_ ignores it
 constexpr bool LIDAR_RELOC_ENABLED = false; // re-localization from nearby seeds after repeated rejections, off until the search time and tracked t_ref fit main_ekf_'s history
-constexpr int LIDAR_RELOC_REJECTS = 10; // consecutive rejections before re-localization is tried, about 1 s
+constexpr int LIDAR_RELOC_REJECTS = 10; // guess-off rejections before re-localization is tried, about 1 s
 constexpr double LIDAR_RELOC_STEP_IN = 8.0; // seed spacing around the guess in x and y (in)
 constexpr double LIDAR_RELOC_STEP_RAD = 0.26; // seed spacing around the guess in heading (rad), about 15 deg
 constexpr double LIDAR_RELOC_TAU_IN = 12.0; // max correspondence distance for the wide seed alignments (in)

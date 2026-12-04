@@ -48,6 +48,7 @@ enum class FrameOutcome : uint8_t {
 };
 
 constexpr std::size_t FRAME_OUTCOME_COUNT = 10; ///< number of FrameOutcome values
+static_assert(FRAME_OUTCOME_COUNT == static_cast<std::size_t>(FrameOutcome::RELOCALIZED) + 1, "FRAME_OUTCOME_COUNT must match FrameOutcome");
 
 /**
  * @brief What the heading check found.
@@ -175,6 +176,7 @@ private:
      *
      * Runs ICP three more times on the same points with the same tau and sigma.
      *
+     * @param icp ICP to align the rotations with, the frame's or the static-only one.
      * @param points Downsampled scan points, robot frame (in).
      * @param tInit Initial guess the main ICP run started from.
      * @param result The main ICP run's result.
@@ -182,14 +184,14 @@ private:
      * @return HeadingCheck UNIQUE if the guess leads every other rotation by LIDAR_AMBIGUITY_MARGIN, WRONG if another
      * rotation leads the guess by more than that, AMBIGUOUS otherwise.
      */
-    HeadingCheck checkHeading(const std::vector<Eigen::Vector2d>& points, const Pose& tInit, const IcpResult& result,
-                              double sigma) const;
+    HeadingCheck checkHeading(const Icp& icp, const std::vector<Eigen::Vector2d>& points, const Pose& tInit, const IcpResult& result, double sigma) const;
 
     /**
      * @brief Aligns from seeds around tInit and returns the best fit, if it's good and unique.
      *
      * Each seed is aligned with LIDAR_RELOC_TAU_IN and LIDAR_RELOC_SIGMA_IN to pull in, then refined with this frame's
      * tau and sigma. The refined fits are the ones scored. The best one must also pass the 90 deg heading check.
+     * Seeds are aligned on the static layer only.
      *
      * @param points Downsampled scan points, robot frame (in).
      * @param tInit The rejected guess.
@@ -208,16 +210,16 @@ private:
     FrameOutcome relocalized(const IcpResult& found, const Pose& odomAtRef);
 
     /**
-     * @brief Covariance, publish switch, submit and latency for a frame that's going out.
+     * @brief Publish switch, submit and latency for a frame that's going out.
      *
      * @param result ICP result to submit.
-     * @param sigma Adaptive threshold σ_t (in).
+     * @param cov Measurement covariance from covariance().
      * @param flags Health bits so far.
      * @param tRef Reference time of the cloud (us).
      * @param nowUs Current time (us).
-     * @return FrameOutcome SINGULAR, NOT_PUBLISHING or PUBLISHED.
+     * @return FrameOutcome NOT_PUBLISHING or PUBLISHED.
      */
-    FrameOutcome publish(const IcpResult& result, double sigma, uint32_t flags, int64_t tRef, int64_t nowUs);
+    FrameOutcome publish(const IcpResult& result, const Eigen::Matrix3d& cov, uint32_t flags, int64_t tRef, int64_t nowUs);
 
     /**
      * @brief Applies a pending pose reset: resets the threshold and the local map. Registration thread only.
@@ -239,10 +241,12 @@ private:
     VoxelDownsampler m_downsampler; ///< P_merge and P_hat from the deskewed cloud
     AdaptiveThreshold m_threshold; ///< τ_t and σ_t
     Icp m_icp; ///< registration against the static and local layers
+    Icp m_relocIcp; ///< static layer only, for the seed search, so a local map built at a drifted pose can't pull the seeds
     std::atomic<bool> m_publishing{LIDAR_PUBLISH_ENABLED}; ///< runtime publish switch
     std::atomic<bool> m_resetPending{false}; ///< set by the pose reset callback, cleared by step()
     bool m_checkPending = true; ///< true if the next frame that passes the gates must run the heading check, registration thread only
     int m_framesSinceCheck = 0; ///< frames since the heading check last passed, registration thread only
+    int m_rejectsSinceSearch = 0; ///< guess-off rejections since the last seed search or passing frame, registration thread only
     bool m_headingWrong = false; ///< true once the heading check found WRONG, cleared by the next pose reset, registration thread only
     std::optional<Pose> m_trackPose; ///< last re-localized or tracked ICP pose, nothing when not tracking, registration thread only
     Pose m_trackOdom{0.0, 0.0, 0.0}; ///< odom_ekf_ pose at m_trackPose's t_ref, registration thread only

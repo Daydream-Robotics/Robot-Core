@@ -11,7 +11,8 @@ LidarPipeline::LidarPipeline(EkfInterface& ekf, const PoseBuffer& odom, const Ma
     : m_ekf(ekf),
       m_odom(odom),
       m_localMap(localMap),
-      m_icp(staticMap, localMap, IcpMapMode::STATIC_PLUS_LOCAL) {
+      m_icp(staticMap, localMap, IcpMapMode::STATIC_PLUS_LOCAL),
+      m_relocIcp(staticMap, nullptr, IcpMapMode::STATIC_ONLY) {
     // on a pose reset, only mark it, step() applies it on the registration thread
     m_ekf.onPoseReset([this](const StampedPose&) {
         m_resetPending = true;
@@ -69,11 +70,19 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
     // 5. if a gate rejects it, try re-localization if it's due, otherwise return that outcome
     const FrameOutcome gated = gate(result, *tInit);
     if (gated != FrameOutcome::PUBLISHED) {
-        // due when this rejection makes the streak a multiple of LIDAR_RELOC_REJECTS, only for a guess that's off,
-        // and not while the heading is latched wrong, since that publishes nothing until the next pose reset
+        // if the guess is off, count it toward a seed search
         const bool guessOff = gated == FrameOutcome::TOO_FEW_STATIC || gated == FrameOutcome::CORRECTION_TOO_LARGE;
-        const bool due = LIDAR_RELOC_ENABLED && guessOff && !m_headingWrong && (stats().rejectStreak + 1) % LIDAR_RELOC_REJECTS == 0;
+        if (guessOff) {
+            ++m_rejectsSinceSearch;
+        }
+
+        // due once LIDAR_RELOC_REJECTS guess-off rejections have built up since the last search or passing frame,
+        // and not while the heading is latched wrong, since that publishes nothing until the next pose reset
+        const bool due = LIDAR_RELOC_ENABLED && guessOff && !m_headingWrong && m_rejectsSinceSearch >= LIDAR_RELOC_REJECTS;
         if (due) {
+            // restart the count, so a search that finds nothing waits another LIDAR_RELOC_REJECTS rejections
+            m_rejectsSinceSearch = 0;
+
             // if odom has a pose at t_ref, search, since the track needs it and the buffer won't hold t_ref after the search
             if (odomRef) {
                 // time the search for the stats
@@ -103,7 +112,7 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
     // if the heading check is due, compare the guess with its 90 deg rotations
     ++m_framesSinceCheck;
     if (m_checkPending || m_framesSinceCheck >= LIDAR_AMBIGUITY_EVERY_FRAMES) {
-        const HeadingCheck heading = checkHeading(points, *tInit, result, sigma);
+        const HeadingCheck heading = checkHeading(m_icp, points, *tInit, result, sigma);
 
         // if another rotation clearly fits better, latch the heading as wrong until the next pose reset
         if (heading == HeadingCheck::WRONG) {
@@ -122,14 +131,6 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
         m_framesSinceCheck = 0;
     }
 
-    // feed the correction into the threshold only for a frame that passed every check
-    m_threshold.update(*tInit, result.pose);
-    // if there's a local map, add this frame's points at the ICP pose and drop voxels out of range or too old
-    if (m_localMap) {
-        m_localMap->update(down.merge, result.pose, cloud->tRefUs);
-        m_localMap->pruneOutside(result.pose, LIDAR_R_MAX, cloud->tRefUs);
-    }
-
     // health bits from the cloud and the ICP result
     uint32_t flags = 0;
     if (cloud->singleSensor) {
@@ -145,11 +146,28 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
         flags |= lidar_health::RELOCALIZED;
     }
 
-    const FrameOutcome outcome = publish(result, sigma, flags, tRef, nowUs);
+    // covariance, if H is too close to singular return SINGULAR before the threshold or local map see this frame
+    const std::optional<Eigen::Matrix3d> cov = covariance(result, sigma, flags);
+    if (!cov) {
+        return record(FrameOutcome::SINGULAR);
+    }
 
-    // if this frame was tracked and got a covariance, keep tracking from its pose unless main's guess now passes the
-    // correction gate against it or the track has run LIDAR_RELOC_TRACK_FRAMES frames
-    if (tracking && outcome != FrameOutcome::SINGULAR) {
+    // the guess isn't off, so restart the count toward a seed search
+    m_rejectsSinceSearch = 0;
+
+    // feed the correction into the threshold only for a frame that passed every check and has a covariance
+    m_threshold.update(*tInit, result.pose);
+    // if there's a local map, add this frame's points at the ICP pose and drop voxels out of range or too old
+    if (m_localMap) {
+        m_localMap->update(down.merge, result.pose, cloud->tRefUs);
+        m_localMap->pruneOutside(result.pose, LIDAR_R_MAX, cloud->tRefUs);
+    }
+
+    const FrameOutcome outcome = publish(result, *cov, flags, tRef, nowUs);
+
+    // if this frame was tracked, keep tracking from its pose unless main's guess now passes the correction gate
+    // against it or the track has run LIDAR_RELOC_TRACK_FRAMES frames
+    if (tracking) {
         const std::optional<Pose> mainGuess = initialGuess(tRef);
         const bool caughtUp = mainGuess && gate(result, *mainGuess) == FrameOutcome::PUBLISHED;
         if (!caughtUp && ++m_trackFrames < LIDAR_RELOC_TRACK_FRAMES) {
@@ -269,14 +287,14 @@ double LidarPipeline::fitScore(const IcpResult& result) {
     return result.inlierRatio - LIDAR_AMBIGUITY_RESIDUAL_WEIGHT * result.meanResidual;
 }
 
-HeadingCheck LidarPipeline::checkHeading(const std::vector<Eigen::Vector2d>& points, const Pose& tInit, const IcpResult& result, double sigma) const {
+HeadingCheck LidarPipeline::checkHeading(const Icp& icp, const std::vector<Eigen::Vector2d>& points, const Pose& tInit, const IcpResult& result, double sigma) const {
     const double own = fitScore(result);
 
     // best fit score of the guess rotated 90, 180 and 270 deg, aligned with the same tau and sigma
     double bestOther = -1e9;
     for (int quarter = 1; quarter <= 3; ++quarter) {
         const Pose rotated{tInit.x, tInit.y, utils::wrapAngle(tInit.theta + quarter * M_PI / 2.0)};
-        bestOther = std::max(bestOther, fitScore(m_icp.align(points, rotated, m_threshold.tau(), sigma)));
+        bestOther = std::max(bestOther, fitScore(icp.align(points, rotated, m_threshold.tau(), sigma)));
     }
 
     // if another rotation leads the guess by more than the margin, the heading is wrong
@@ -294,7 +312,7 @@ HeadingCheck LidarPipeline::checkHeading(const std::vector<Eigen::Vector2d>& poi
 
 std::optional<IcpResult> LidarPipeline::relocalize(const std::vector<Eigen::Vector2d>& points, const Pose& tInit, double sigma) const {
     // align from every -1, 0, +1 step in x, y and heading around the guess, 26 seeds. each seed is aligned wide to pull in,
-    // then refined with this frame's tau and sigma, and the refined fit is the one kept and scored
+    // then refined with this frame's tau and sigma, and the refined fit is the one kept and scored. all on the static layer only
     std::vector<IcpResult> fits;
     for (int i = -1; i <= 1; ++i) {
         for (int j = -1; j <= 1; ++j) {
@@ -304,8 +322,8 @@ std::optional<IcpResult> LidarPipeline::relocalize(const std::vector<Eigen::Vect
                     continue;
                 }
                 const Pose seed{tInit.x + i * LIDAR_RELOC_STEP_IN, tInit.y + j * LIDAR_RELOC_STEP_IN, utils::wrapAngle(tInit.theta + k * LIDAR_RELOC_STEP_RAD)};
-                const IcpResult coarse = m_icp.align(points, seed, LIDAR_RELOC_TAU_IN, LIDAR_RELOC_SIGMA_IN);
-                fits.push_back(m_icp.align(points, coarse.pose, m_threshold.tau(), sigma));
+                const IcpResult coarse = m_relocIcp.align(points, seed, LIDAR_RELOC_TAU_IN, LIDAR_RELOC_SIGMA_IN);
+                fits.push_back(m_relocIcp.align(points, coarse.pose, m_threshold.tau(), sigma));
             }
         }
     }
@@ -324,14 +342,14 @@ std::optional<IcpResult> LidarPipeline::relocalize(const std::vector<Eigen::Vect
 
     // if a fit that ended more than a seed step away scores within LIDAR_AMBIGUITY_MARGIN of the best, return nothing
     for (const IcpResult& fit : fits) {
-        const bool farAway = std::hypot(fit.pose.x - best->pose.x, fit.pose.y - best->pose.y) > LIDAR_RELOC_STEP_IN;
+        const bool farAway = std::hypot(fit.pose.x - best->pose.x, fit.pose.y - best->pose.y) > LIDAR_RELOC_STEP_IN || std::abs(utils::wrapAngle(fit.pose.theta - best->pose.theta)) > LIDAR_RELOC_STEP_RAD;
         if (&fit != best && fit.converged && farAway && fitScore(fit) > fitScore(*best) - LIDAR_AMBIGUITY_MARGIN) {
             return std::nullopt;
         }
     }
 
     // if a 90, 180 or 270 deg rotation of the found pose fits about as well or better, return nothing
-    if (checkHeading(points, best->pose, *best, sigma) != HeadingCheck::UNIQUE) {
+    if (checkHeading(m_relocIcp, points, best->pose, *best, sigma) != HeadingCheck::UNIQUE) {
         return std::nullopt;
     }
     return *best;
@@ -353,20 +371,14 @@ FrameOutcome LidarPipeline::relocalized(const IcpResult& found, const Pose& odom
     return record(FrameOutcome::RELOCALIZED);
 }
 
-FrameOutcome LidarPipeline::publish(const IcpResult& result, double sigma, uint32_t flags, int64_t tRef, int64_t nowUs) {
-    // covariance, if H is too close to singular return SINGULAR
-    const std::optional<Eigen::Matrix3d> cov = covariance(result, sigma, flags);
-    if (!cov) {
-        return record(FrameOutcome::SINGULAR);
-    }
-
+FrameOutcome LidarPipeline::publish(const IcpResult& result, const Eigen::Matrix3d& cov, uint32_t flags, int64_t tRef, int64_t nowUs) {
     // if publishing is off, count it without submitting
     if (!m_publishing) {
         return record(FrameOutcome::NOT_PUBLISHING);
     }
 
     // submit, stamped with t_ref
-    m_ekf.submitLidarMeasurement(LidarMeasurement{tRef, result.pose, *cov, flags});
+    m_ekf.submitLidarMeasurement(LidarMeasurement{tRef, result.pose, cov, flags});
 
     // publish time minus t_ref, released before record() takes the same lock
     {
@@ -379,11 +391,13 @@ FrameOutcome LidarPipeline::publish(const IcpResult& result, double sigma, uint3
 }
 
 void LidarPipeline::applyPendingReset() {
-    // if a reset is pending, clear it, reset the threshold, clear a wrong heading, and check the heading on the next frame
+    // if a reset is pending, clear it, reset the threshold, end any track, restart the search count, clear a wrong heading,
+    // and check the heading on the next frame
     if (m_resetPending.exchange(false)) {
         m_threshold.reset();
         m_headingWrong = false;
         m_trackPose.reset();
+        m_rejectsSinceSearch = 0;
         m_checkPending = true;
 
         // if there's a local map, clear it since its points are in the old frame
