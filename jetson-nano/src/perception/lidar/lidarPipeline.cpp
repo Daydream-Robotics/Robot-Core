@@ -103,29 +103,7 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
         flags |= lidar_health::NOT_CONVERGED;
     }
 
-    // covariance, if H is too close to singular return SINGULAR
-    const std::optional<Eigen::Matrix3d> cov = covariance(result, sigma, flags);
-    if (!cov) {
-        return record(FrameOutcome::SINGULAR);
-    }
-
-    // if publishing is off, count it without submitting
-    if (!m_publishing) {
-        return record(FrameOutcome::NOT_PUBLISHING);
-    }
-
-    // submit, stamped with t_ref
-    m_ekf.submitLidarMeasurement(LidarMeasurement{tRef, result.pose, *cov, flags});
-
-    // publish time minus t_ref, released before record() takes the same lock
-    {
-        std::lock_guard<std::mutex> lock(m_statsMutex);
-        m_stats.lastLatencyUs = nowUs - tRef;
-        m_stats.maxLatencyUs = std::max(m_stats.maxLatencyUs, m_stats.lastLatencyUs);
-    }
-
-    // TODO(#151): re-localization from nearby seeds after LIDAR_RELOC_REJECTS rejections, if LIDAR_RELOC_ENABLED
-    return record(FrameOutcome::PUBLISHED);
+    return publish(result, sigma, flags, tRef, nowUs, FrameOutcome::PUBLISHED);
 }
 
 void LidarPipeline::setPublishing(bool enabled) {
@@ -277,12 +255,27 @@ FrameOutcome LidarPipeline::relocalized(const IcpResult& found, double sigma, co
 }
 
 FrameOutcome LidarPipeline::publish(const IcpResult& result, double sigma, uint32_t flags, int64_t tRef, int64_t nowUs, FrameOutcome outcome) {
-    // TODO: move the covariance, publish switch, submit and latency code from the end of step() here
-    (void)result;
-    (void)sigma;
-    (void)flags;
-    (void)tRef;
-    (void)nowUs;
+    // covariance, if H is too close to singular return SINGULAR
+    const std::optional<Eigen::Matrix3d> cov = covariance(result, sigma, flags);
+    if (!cov) {
+        return record(FrameOutcome::SINGULAR);
+    }
+
+    // if publishing is off, count it without submitting
+    if (!m_publishing) {
+        return record(FrameOutcome::NOT_PUBLISHING);
+    }
+
+    // submit, stamped with t_ref
+    m_ekf.submitLidarMeasurement(LidarMeasurement{tRef, result.pose, *cov, flags});
+
+    // publish time minus t_ref, released before record() takes the same lock
+    {
+        std::lock_guard<std::mutex> lock(m_statsMutex);
+        m_stats.lastLatencyUs = nowUs - tRef;
+        m_stats.maxLatencyUs = std::max(m_stats.maxLatencyUs, m_stats.lastLatencyUs);
+    }
+
     return record(outcome);
 }
 
