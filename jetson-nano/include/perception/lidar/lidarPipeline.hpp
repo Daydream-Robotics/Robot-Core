@@ -182,10 +182,13 @@ private:
     /**
      * @brief Aligns from seeds around tInit and returns the best fit, if it's good and unique.
      *
+     * Each seed is aligned with LIDAR_RELOC_TAU_IN and LIDAR_RELOC_SIGMA_IN to pull in, then refined with this frame's
+     * tau and sigma. The refined fits are the ones scored. The best one must also pass the 90 deg heading check.
+     *
      * @param points Downsampled scan points, robot frame (in).
      * @param tInit The rejected guess.
      * @param sigma Adaptive threshold σ_t (in).
-     * @return std::optional<IcpResult> Nothing if no seed fits well enough or two far-apart seeds fit about as well.
+     * @return std::optional<IcpResult> Nothing if no seed fits well enough, two far-apart seeds fit about as well, or the heading isn't unique.
      */
     std::optional<IcpResult> relocalize(const std::vector<Eigen::Vector2d>& points, const Pose& tInit, double sigma) const;
 

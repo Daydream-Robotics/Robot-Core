@@ -247,7 +247,8 @@ HeadingCheck LidarPipeline::checkHeading(const std::vector<Eigen::Vector2d>& poi
 }
 
 std::optional<IcpResult> LidarPipeline::relocalize(const std::vector<Eigen::Vector2d>& points, const Pose& tInit, double sigma) const {
-    // align from every -1, 0, +1 step in x, y and heading around the guess, 26 seeds
+    // align from every -1, 0, +1 step in x, y and heading around the guess, 26 seeds. each seed is aligned wide to pull in,
+    // then refined with this frame's tau and sigma, and the refined fit is the one kept and scored
     std::vector<IcpResult> fits;
     for (int i = -1; i <= 1; ++i) {
         for (int j = -1; j <= 1; ++j) {
@@ -257,7 +258,8 @@ std::optional<IcpResult> LidarPipeline::relocalize(const std::vector<Eigen::Vect
                     continue;
                 }
                 const Pose seed{tInit.x + i * LIDAR_RELOC_STEP_IN, tInit.y + j * LIDAR_RELOC_STEP_IN, utils::wrapAngle(tInit.theta + k * LIDAR_RELOC_STEP_RAD)};
-                fits.push_back(m_icp.align(points, seed, LIDAR_RELOC_TAU_IN, sigma));
+                const IcpResult coarse = m_icp.align(points, seed, LIDAR_RELOC_TAU_IN, LIDAR_RELOC_SIGMA_IN);
+                fits.push_back(m_icp.align(points, coarse.pose, m_threshold.tau(), sigma));
             }
         }
     }
@@ -280,6 +282,11 @@ std::optional<IcpResult> LidarPipeline::relocalize(const std::vector<Eigen::Vect
         if (&fit != best && fit.converged && farAway && fitScore(fit) > fitScore(*best) - LIDAR_AMBIGUITY_MARGIN) {
             return std::nullopt;
         }
+    }
+
+    // if a 90, 180 or 270 deg rotation of the found pose fits about as well or better, return nothing
+    if (checkHeading(points, best->pose, *best, sigma) != HeadingCheck::UNIQUE) {
+        return std::nullopt;
     }
     return *best;
 }
