@@ -1,9 +1,11 @@
-#include "localization/odometryPros.hpp" // remove once this is ported to the Nano configuration
+#include "localization/odometry.hpp" // remove once this is ported to the Nano configuration
 #include "daydream/config/constants.h"
 #include "daydream/config/subsystems.hpp"
 #include "daydream/utils/helpers.hpp"
+#include <chrono>
 #include <cmath>
 #include <numbers>
+#include <thread>
 #include <vector>
 #include <optional>
 
@@ -138,34 +140,36 @@ void Odometry::updatePose(void) {
 			wheelResult.error == OdomError::PERPENDICULAR_WHEEL_ERROR;
 		perpendicularFromWheel = wheelResult.error == OdomError::NONE ||
 			wheelResult.error == OdomError::PARALLEL_WHEEL_ERROR;
+		
+		// ! COMMENTED OUT PRINT CODE LEFT COMMENTED OUT FOR FUTURE REFERENCE
+		// if (wheelResult.error != OdomError::NONE) {
+		// 	static uint32_t lastWheelFailurePrint = 0;
+		// 	const uint32_t now = pros::millis();
 
-		if (wheelResult.error != OdomError::NONE) {
-			static uint32_t lastWheelFailurePrint = 0;
-			const uint32_t now = pros::millis();
-
-			if (now - lastWheelFailurePrint >= 500) {
-				const char* message = "[Update Pose] Tracking Wheel Error!";
-				if (wheelResult.error == OdomError::PARALLEL_WHEEL_ERROR) {
-					message = "[Update Pose] Parallel Wheel Error!";
-				} else if (wheelResult.error == OdomError::PERPENDICULAR_WHEEL_ERROR) {
-					message = "[Update Pose] Perpendicular Wheel Error!";
-				}
-				pros::lcd::print(0, "%s", message);
-				lastWheelFailurePrint = now;
-			}
-		}
+		// 	if (now - lastWheelFailurePrint >= 500) {
+		// 		const char* message = "[Update Pose] Tracking Wheel Error!";
+		// 		if (wheelResult.error == OdomError::PARALLEL_WHEEL_ERROR) {
+		// 			message = "[Update Pose] Parallel Wheel Error!";
+		// 		} else if (wheelResult.error == OdomError::PERPENDICULAR_WHEEL_ERROR) {
+		// 			message = "[Update Pose] Perpendicular Wheel Error!";
+		// 		}
+		// ! 		// pros::lcd::print(0, "%s", message);
+		// 		lastWheelFailurePrint = now;
+		// 	}
+		// }
 	}
 
 	// forward travel needs the drive encoders when they are the source or the parallel wheel is down
 	if (!parallelFromWheel && motorResult.error != OdomError::NONE) {
 
-		static uint32_t lastMotorFailurePrint = 0;
-		const uint32_t now = pros::millis();
+		// ! COMMENTED OUT PRINT CODE LEFT COMMENTED OUT FOR FUTURE REFERENCE
+		// static uint32_t lastMotorFailurePrint = 0;
+		// const uint32_t now = pros::millis();
 
-		if (now - lastMotorFailurePrint >= 500) {
-			pros::lcd::print(0, "[Update Pose] Motor Encoder Error!");
-			lastMotorFailurePrint = now;
-		}
+		// if (now - lastMotorFailurePrint >= 500) {
+		// ! 	// pros::lcd::print(0, "[Update Pose] Motor Encoder Error!");
+		// 	lastMotorFailurePrint = now;
+		// }
 
 		m_lastOdomError = OdomError::MOTOR_ENCODER_ERROR;
 		return;
@@ -194,13 +198,14 @@ void Odometry::updatePose(void) {
 		if (yawResult.error != OdomError::IMU_COMMUNICATION_ERROR) {
 			m_imuNeedsRebase = true;
 		}
+		// ! COMMENTED OUT PRINT CODE LEFT COMMENTED OUT FOR FUTURE REFERENCE
+		// static uint32_t lastImuFailurePrint = 0;
+		// const uint32_t now = pros::millis();
+		// if (now - lastImuFailurePrint >= 500) {
+		// !	// pros::lcd::print(0, "[Update Pose] IMU Failure! %lf", yawResult.yaw);
+		// 	lastImuFailurePrint = now;
+		// }
 
-		static uint32_t lastImuFailurePrint = 0;
-		const uint32_t now = pros::millis();
-		if (now - lastImuFailurePrint >= 500) {
-			pros::lcd::print(0, "[Update Pose] IMU Failure! %lf", yawResult.yaw);
-			lastImuFailurePrint = now;
-		}
 		if (!encoderHeadingAvailable && m_initialized) {
 			m_lastOdomError = yawResult.error;
 			return;
@@ -253,14 +258,6 @@ void Odometry::updatePose(void) {
 			auto rightSample = readMotorGroupSample(rightMotors);
 
 			if (!leftSample.has_value() || !rightSample.has_value()) {
-				static uint32_t lastInitMotorFailurePrint = 0;
-				const uint32_t now = pros::millis();
-
-				if (now - lastInitMotorFailurePrint >= 500) {
-					pros::lcd::print(0, "[Update Pose] Motor Encoder Error!");
-					lastInitMotorFailurePrint = now;
-				}
-
 				m_lastOdomError = OdomError::MOTOR_ENCODER_ERROR;
 				return;
 			}
@@ -303,7 +300,7 @@ void Odometry::updatePose(void) {
 			!std::isfinite(m_config.driveTrackWidth) ||
 			m_config.driveTrackWidth <= 0.0)) {
 
-			pros::lcd::print(0, "[Update Pose] No valid heading source!");
+			// pros::lcd::print(0, "[Update Pose] No valid heading source!");
 			m_lastOdomError = yawResult.error;
 			return;
 		}
@@ -391,13 +388,6 @@ void Odometry::updatePose(void) {
 	// wheelResult.error is NONE when the tracking wheels aren't the source
 	m_lastOdomError = m_usingEncoderHeading ? OdomError::IMU_FALLBACK : wheelResult.error;
 
-	// !IMPORTANT!: Likely not task safe
-	// print to the controller every 100 ms 
-	// static uint32_t lastPrintTime = 0;
-	// if (pros::millis() - lastPrintTime > 100) {
-	// 	controller.print(0, 0, "X:%.1f Y:%.1f", m_currentPosition.x, m_currentPosition.y);
-	// 	lastPrintTime = pros::millis();
-	// }
 }
 
 Pose Odometry::getPose() {
@@ -659,13 +649,17 @@ void Odometry::startTask() {
 	m_taskMutex.give();
 }
 
-// Background odom loop, started through startTask(). Runs every 10 ms on a fixed schedule
-// (delay_until), independent of PathFollower::step(), so pose stays current in every mode.
+// Background odom loop, started through startTask(). Runs every 10 ms, independent of
+// PathFollower::step(), so pose stays current in every mode.
 void Odometry::odomTask() {
-	std::uint32_t now = pros::millis();
+	using Clock = std::chrono::steady_clock;
+	constexpr auto PERIOD = std::chrono::milliseconds(10);
+	auto nextUpdate = Clock::now();
+
 	while (true) {
 		odom.updatePose();
-		pros::Task::delay_until(&now, 10);
+		nextUpdate += PERIOD;
+		std::this_thread::sleep_until(nextUpdate);
 	}
 }
 
@@ -677,8 +671,10 @@ void Odometry::calculateTrackingWheelOffsets() {
 	const double TARGET_ROTATION = 4.0 * std::numbers::pi;
 
 	// Variables for calibration timeout
-	const uint32_t START_TIME = pros::millis();
-	const uint32_t TIMEOUT = 30000; // 30 seconds total for both spins
+	using Clock = std::chrono::steady_clock;
+	constexpr auto CALIBRATION_STEP = std::chrono::milliseconds(10);
+	constexpr auto TIMEOUT = std::chrono::seconds(30); // 30 seconds total for both spins
+	const auto calibrationStart = Clock::now();
 
 	// Variables for running sums
 	double sumParallelTheta = 0.0;
@@ -693,7 +689,7 @@ void Odometry::calculateTrackingWheelOffsets() {
 
 		// Check for tracking wheel sensor errors
 		if (startParallel == PROS_ERR || startPerpendicular == PROS_ERR) {
-			pros::lcd::print(0, "Calibration: Tracking wheel error!");
+			// pros::lcd::print(0, "Calibration: Tracking wheel error!");
 			return;
 		}
 
@@ -701,7 +697,7 @@ void Odometry::calculateTrackingWheelOffsets() {
 		YawResult initialYaw = getIMUYaw();
 
 		if (initialYaw.error != OdomError::NONE) {
-			pros::lcd::print(0, "Calibration: IMU error!");
+			// pros::lcd::print(0, "Calibration: IMU error!");
 			return;
 		}
 
@@ -714,10 +710,10 @@ void Odometry::calculateTrackingWheelOffsets() {
 		while (std::abs(totalRotation) < TARGET_ROTATION) {
 
 			// Stop calibration if the time limit is exceeded
-			if (pros::millis() - START_TIME >= TIMEOUT) {
+			if (Clock::now() - calibrationStart >= TIMEOUT) {
 				leftMotors.move_velocity(0);
 				rightMotors.move_velocity(0);
-				pros::lcd::print(0, "Calibration timeout!");
+				// pros::lcd::print(0, "Calibration timeout!");
 				return;
 			}
 
@@ -736,7 +732,7 @@ void Odometry::calculateTrackingWheelOffsets() {
 			totalRotation += deltaYaw;
 			previousYaw = currentYaw;
 
-			pros::delay(10);
+			std::this_thread::sleep_for(CALIBRATION_STEP);
 		}
 
 		// Stop the robot
@@ -744,13 +740,13 @@ void Odometry::calculateTrackingWheelOffsets() {
 		rightMotors.move_velocity(0);
 
 		// Allow robot to settle before calculation
-		pros::delay(500);
+	std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
 		// Account for any additional rotation while settling
 		YawResult finalYaw = getIMUYaw();
 
 		if (finalYaw.error != OdomError::NONE) {
-			pros::lcd::print(0, "Calibration: IMU error!");
+			// pros::lcd::print(0, "Calibration: IMU error!");
 			return;
 		}
 
@@ -763,7 +759,7 @@ void Odometry::calculateTrackingWheelOffsets() {
 		double endPerpendicular = perpendicularTrackingWheel.get_position();
 
 		if (endParallel == PROS_ERR || endPerpendicular == PROS_ERR) {
-			pros::lcd::print(0, "Calibration: Tracking wheel error!");
+			// pros::lcd::print(0, "Calibration: Tracking wheel error!");
 			return;
 		}
 
@@ -778,7 +774,7 @@ void Odometry::calculateTrackingWheelOffsets() {
 		// Prevent division by invalid/near-zero rotation
 		if (!std::isfinite(totalRotation) || std::abs(totalRotation) < 1e-6 ||
 			!std::isfinite(parallelDistance) || !std::isfinite(perpendicularDistance)) {
-			pros::lcd::print(0, "Calibration: Invalid Measurements");
+			// pros::lcd::print(0, "Calibration: Invalid Measurements");
 			return;
 		}
 
@@ -792,7 +788,7 @@ void Odometry::calculateTrackingWheelOffsets() {
 	// Validate accumulated measurements before calculating offsets
 	if (!std::isfinite(sumThetaSquared) || sumThetaSquared < 1e-9 ||
 		!std::isfinite(sumParallelTheta) || !std::isfinite(sumPerpendicularTheta)) {
-		pros::lcd::print(0, "Calibration: Invalid Measurements");
+		// pros::lcd::print(0, "Calibration: Invalid Measurements");
 		return;
 	}
 
@@ -801,8 +797,8 @@ void Odometry::calculateTrackingWheelOffsets() {
 	double perpendicularOffset = -sumPerpendicularTheta / sumThetaSquared;
 
 	// Display calculated tracking wheel offsets (testing)
-	pros::lcd::print(0, "Parallel Offset: %.3f in", parallelOffset);
-	pros::lcd::print(1, "Perpendicular Offset: %.3f in", perpendicularOffset);
+	// pros::lcd::print(0, "Parallel Offset: %.3f in", parallelOffset);
+	// pros::lcd::print(1, "Perpendicular Offset: %.3f in", perpendicularOffset);
 }
 
 Odometry odom({
