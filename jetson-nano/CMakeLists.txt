@@ -39,7 +39,9 @@ add_subdirectory(${EXTERNAL}/osqp ${CMAKE_CURRENT_BINARY_DIR}/osqp EXCLUDE_FROM_
 add_library(robotcore_mpc STATIC
     src/motion/control/mpc.cpp
     src/motion/pathing/arclengthSplining.cpp
+    src/motion/pathing/paths.cpp
     src/motion/control/mpcReference.cpp
+    src/motion/control/velocityProfile.cpp
 )
 target_include_directories(robotcore_mpc PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -49,12 +51,20 @@ target_include_directories(robotcore_mpc PUBLIC
 target_link_libraries(robotcore_mpc PUBLIC osqpstatic)
 if(MSVC)
     target_compile_options(robotcore_mpc PRIVATE /bigobj)
+    # MSVC only defines M_PI with _USE_MATH_DEFINES (public: the MPC headers use it too)
+    target_compile_definitions(robotcore_mpc PUBLIC _USE_MATH_DEFINES)
 endif()
 
 # - - - - - - - - - - - - - - [LIDAR CORE] - - - - - - - - - - - - - -
 # portable: Eigen + std only, so the simulator and tests can link it too
 add_library(robotcore_lidar STATIC
     src/perception/lidar/adaptiveThreshold.cpp
+    src/perception/lidar/poseBuffer.cpp
+    src/perception/lidar/deskew.cpp
+    src/perception/lidar/voxelDownsample.cpp
+    src/perception/lidar/icp.cpp
+    src/mapping/staticLayer.cpp
+    src/mapping/dynamicLayer.cpp
 )
 target_include_directories(robotcore_lidar PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -146,6 +156,21 @@ target_link_libraries(field_map_tool PRIVATE
         robotcore_field_map
 )
 
+# - - - - - - - - - - - - - - [EKF CORE] - - - - - - - - - - - - - -
+# portable: Eigen + std only, so the simulator and tests can link it too
+add_library(robotcore_ekf STATIC
+    src/localization/ekf/se2.cpp
+    src/localization/ekf/mockEkf.cpp
+)
+target_include_directories(robotcore_ekf PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/../shared/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/external/eigen/include
+)
+
+# deskew uses se2 from the EKF core
+target_link_libraries(robotcore_lidar PUBLIC robotcore_ekf)
+
 # - - - - - - - - - - - - - - [NANO EXECUTABLE] - - - - - - - - - - - - - -
 # only built when jetson-nano/ is the top-level project (DreamSim's add_subdirectory skips it)
 # CMAKE_SOURCE_DIR check instead of PROJECT_IS_TOP_LEVEL, which needs cmake 3.21
@@ -154,13 +179,16 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 else()
     set(_robotcore_top_level OFF)
 endif()
-option(ROBOTCORE_BUILD_NANO_EXE "Build the Nano's MPCController serial program" ${_robotcore_top_level})
+option(ROBOTCORE_BUILD_NANO_EXE "Build the Nano's MPCController program (MPC over the brain link)" ${_robotcore_top_level})
 
 # serial link to the brain uses termios + /dev/ttyACM, so Linux (the Nano) only
 if(ROBOTCORE_BUILD_NANO_EXE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(Threads REQUIRED)
     add_executable(MPCController
         src/main.cpp
+        src/autonomous/autonomous.cpp
+        src/motion/pathFollower.cpp
+        src/utils/helpers.cpp
         src/link/serial.cpp
         src/link/serialProtocol.cpp
         ../shared/src/protocol/serialProtocol.cpp
@@ -311,6 +339,7 @@ if((WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
 
     target_include_directories(robotcore_lidar_driver PUBLIC
             "${CMAKE_CURRENT_SOURCE_DIR}/include"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../shared/include"
     )
 
     target_link_libraries(robotcore_lidar_driver PUBLIC

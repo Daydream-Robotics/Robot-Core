@@ -7,7 +7,11 @@
 #ifndef CONSTANTS_H
 #define CONSTANTS_H
 
+#include <cstddef>
+#include <cstdint>
+
 #include "config/linkConstants.hpp"
+#include <cstddef>
 
 /* - - - - - - - - - - - - - - [PORTS] - - - - - - - - - - - - - - */
 
@@ -18,6 +22,12 @@ constexpr int LEVER_ONE_PORT = -22;
 constexpr int LEVER_TWO_PORT = 22;
 
 constexpr int IMU_PORT = 1; 
+
+// MCL distance sensors (from dev/odomUpdates).
+constexpr int FRONT_DISTANCE_PORT = 3;
+constexpr int LEFT_DISTANCE_PORT = 2;
+constexpr int BACK_DISTANCE_PORT = 8;
+constexpr int RIGHT_DISTANCE_PORT = 9;
 
 
 /* - - - - - - - - - - - - - - [ODOMETRY] - - - - - - - - - - - - - - */
@@ -33,8 +43,8 @@ constexpr double PERPENDICULAR_TRACKING_WHEEL_OFFSET = 0.0; // positive is behin
 /* - - - - - - - - - - - - - - [ROBOT DIMS] - - - - - - - - - - - - - - */
 
 constexpr double DRIVE_WHEEL_DIAMETER_INCHES = 3.25;
-constexpr double DRIVE_GEAR_RATIO = 450.0/600.0; //450 rpm wheel / 600 rpm cartridge
-constexpr double TRACK_WIDTH = 10.5; // drive wheel track width (in), also sent to the Nano's MPC
+constexpr double DRIVE_GEAR_RATIO = 450.0/600.0; // 450 rpm wheel / 600 rpm cartridge
+constexpr double TRACK_WIDTH = 10.5; // drive wheel track width (in), also used by the Nano's MPC
 
 /* - - - - - - - - - - - - - - [DRIVE] - - - - - - - - - - - - - - */
 
@@ -69,6 +79,81 @@ constexpr double TURN_KI_THRESHOLD = 15.0;
 
 /* - - - - - - - - - - - - - - [Motion Controllers] - - - - - - - - - - - - - - */
 constexpr double END_TOLERANCE = 0.5;
+constexpr double PATH_SEARCH_AHEAD = 6.0; // in, how far past the last progress the closest-point search looks
+
+/* - - - - - - - - - - - - - - [NANO] - - - - - - - - - - - - - - */
+// brain <-> Nano link and Nano program settings, used by both sides. the link hardware isn't confirmed yet (docs/SERIAL_PROTOCOL_INTEGRATION_STATUS.md)
+
+constexpr bool NANO_LINK_USE_USB = true; // true: brain USB port, false: RS-485
+constexpr const char* NANO_LINK_DEVICE = "/dev/ttyACM1"; // brain USB port, or the RS-485 UART
+constexpr int NANO_LINK_BAUD = 921600; // RS-485 baud, ignored over USB
+constexpr int NANO_DE_GPIO = -1; // sysfs GPIO for the RS-485 DE and /RE pins, -1 = none
+constexpr const char* NANO_PATH_FILE = "path.jerryio.txt"; // JerryIO path file, relative to where the program runs
+constexpr int BRAIN_LINK_PORT = 0; // brain smart port of the RS-485 link, ignored over USB. not confirmed yet
+
+/* - - - - - - - - - - - - - - [MPC] - - - - - - - - - - - - - - */
+// used by the Nano's MPC. wheel size, track width and gear ratio come from [ROBOT DIMS]. tuning notes in docs/MPC_DOCS.md
+
+// horizons (compile-time, the controller's matrix sizes depend on them)
+constexpr std::size_t MPC_PREDICTION_HORIZON = 15; // F, steps
+constexpr std::size_t MPC_CONTROL_HORIZON = 15; // V, steps
+constexpr double MPC_SAMPLE_PERIOD = 0.02; // control step (s)
+constexpr double MPC_COMMAND_DELAY = 0.01; // s from solving to the brain applying the command (it goes out with the next state)
+
+// motor model at the wheel: omega_dot = -a*omega + b*V
+// a doesn't depend on the gear ratio, b scales with it (identifyMotorModel fits b on motor speed * gear ratio)
+// fit on the 450 rpm diff / H drive bot
+constexpr double MPC_MOTOR_A = 9.1; // motor time-constant (1/s)
+constexpr double MPC_MOTOR_B = 41.0; // motor gain constant (rad/s^2 per V)
+
+// reference generation
+constexpr double MPC_A_MAX = 85.0; // max accel/decel of the reference (in/s^2)
+constexpr double MPC_REF_MAX_LAG_IN = 1.0; // robot more than this far behind the reference: move the trajectory clock back so the plan is only this far ahead (in)
+constexpr double MPC_REF_REPLAN_DV = 15.0; // planned speed this far above the measured speed: replan from the robot's speed (in/s)
+constexpr double MPC_A_LAT_MAX = 80.0; // max sideways accel in corners (in/s^2), every drive and heading mode: caps corner speed at sqrt(a_lat / curvature)
+
+// cost weights
+constexpr double MPC_P_X = 300.0; // output weight for x
+constexpr double MPC_P_Y = 300.0; // output weight for y
+constexpr double MPC_P_THETA = 60.0; // output weight for theta
+constexpr double MPC_Q_U = 0.1; // input change penalty
+constexpr double MPC_Q_ZERO_MULT = 2.0; // multiplier for the first input change penalty
+constexpr double MPC_Q_FINAL_MULT = 1.0; // multiplier for the last input change penalty
+constexpr double MPC_P_FINAL_MULT = 20.0; // multiplier for the last output weight
+
+// limits
+constexpr double MPC_V_MAX = 12.0; // max drive voltage (V)
+constexpr double MPC_DELTA_U_MAX = 8.0; // max voltage increase per step (V)
+constexpr double MPC_DELTA_U_MIN = -8.0; // max voltage decrease per step (V)
+constexpr double MPC_X_FIELD_MAX = 200.0; // max |x| from field center (in), past the 72in field edge so the bound stays inactive
+constexpr double MPC_Y_FIELD_MAX = 200.0; // max |y| from field center (in), past the 72in field edge so the bound stays inactive
+constexpr double MPC_OMEGA_WHEEL_MAX = 100.0; // max wheel speed (rad/s)
+
+/* - - - - - - - - - - - - - - [MPC X DRIVE] - - - - - - - - - - - - - - */
+// used by the Nano's MPC when it runs kinematics::XDrive. group order FL, FR, BL, BR (see mpc/drivetrain.hpp)
+// PLACEHOLDERS until the X drive is built: measure the geometry, identify a and b per wheel
+// the motor model is the diff drive's, geared from its ratio to XDRIVE_GEAR_RATIO
+constexpr double XDRIVE_WHEEL_DIAMETER_INCHES = 3.25; // omni wheel diameter (in)
+constexpr double XDRIVE_GEAR_RATIO = 450.0/600.0; // 450 rpm wheel / 600 rpm cartridge
+constexpr double XDRIVE_RHO = 7.0; // robot center to each wheel's contact point (in)
+constexpr double XDRIVE_MOTOR_A = MPC_MOTOR_A; // motor time-constant per wheel (1/s)
+constexpr double XDRIVE_MOTOR_B = MPC_MOTOR_B * XDRIVE_GEAR_RATIO / DRIVE_GEAR_RATIO; // motor gain constant per wheel (rad/s^2 per V)
+
+/* - - - - - - - - - - - - - - [MPC H DRIVE] - - - - - - - - - - - - - - */
+// used by the Nano's MPC when it runs kinematics::HDrive. group order L, R, strafe (see mpc/drivetrain.hpp)
+// positive strafe voltage must push the robot left, reverse the strafe motor on the brain if it doesn't
+// side groups use the measured diff drive fit (same 450 rpm bot), the strafe group is still a PLACEHOLDER: identify a and b on the robot
+// the motor model is the diff drive's, geared from its ratio to each group's ratio
+constexpr double HDRIVE_WHEEL_DIAMETER_INCHES = 3.25; // side wheel diameter (in)
+constexpr double HDRIVE_GEAR_RATIO = 450.0/600.0; // side wheel rpm / cartridge rpm
+constexpr double HDRIVE_STRAFE_GEAR_RATIO = 600.0/600.0; // strafe wheel rpm / cartridge rpm
+constexpr double HDRIVE_TRACK_WIDTH = 10.5; // side wheel track width (in)
+constexpr double HDRIVE_STRAFE_WHEEL_DIAMETER_INCHES = 3.25; // strafe wheel diameter (in)
+constexpr double HDRIVE_STRAFE_OFFSET = 0.0; // strafe wheel forward offset from the robot center (in)
+constexpr double HDRIVE_SIDE_MOTOR_A = MPC_MOTOR_A; // side groups motor time-constant (1/s)
+constexpr double HDRIVE_SIDE_MOTOR_B = MPC_MOTOR_B * HDRIVE_GEAR_RATIO / DRIVE_GEAR_RATIO; // side groups motor gain constant (rad/s^2 per V)
+constexpr double HDRIVE_STRAFE_MOTOR_A = MPC_MOTOR_A; // strafe group motor time-constant (1/s), TODO: identify on the robot
+constexpr double HDRIVE_STRAFE_MOTOR_B = MPC_MOTOR_B * HDRIVE_STRAFE_GEAR_RATIO / DRIVE_GEAR_RATIO; // strafe group motor gain constant (rad/s^2 per V), TODO: identify on the robot
 
 enum class DriveType {
     SPLIT_ARCADE,
@@ -78,9 +163,16 @@ enum class DriveType {
 /* - - - - - - - - - - - - - - [LIDAR] - - - - - - - - - - - - - - */
 // starting values from the LiDAR plan's parameter table; tune with the simulator and robot logs
 
+constexpr std::size_t LIDAR_NUM_SENSORS = 2; // sensors 0 and 1
+
 constexpr double LIDAR_TAU_0 = 6.0;       // starting ICP max match distance before any data (in)
 constexpr double LIDAR_DELTA_MIN = 0.5;   // ICP corrections smaller than this are ignored by the adaptive threshold (in)
 constexpr double LIDAR_R_MAX = 204.0;     // max range considered, ~ diagonal of a 12 ft field (in)
+
+constexpr int LIDAR_ICP_MIN_CORRESPONDENCES = 3; // fewer matches than this and the 3×3 system isn't solved
+constexpr double LIDAR_ICP_MIN_RELATIVE_PIVOT = 1e-9; // eigenvalues of the scaled H below this fraction of the largest are left out as degenerate
+constexpr int LIDAR_ICP_MAX_ITERS = 30; // ICP iteration cap for real-time safety
+constexpr double LIDAR_ICP_CONVERGENCE = 1e-4; // stop when |delta| is below this (in, rad)
 
 // robot footprint for the self-filter, from the EKF origin (in), TODO (#139/#154): measure on the robot
 constexpr double LIDAR_FOOTPRINT_FRONT_IN = 12.0;
@@ -92,17 +184,57 @@ constexpr double LIDAR_FOOTPRINT_MARGIN_IN = 1.0; // extra clearance around the 
 // C1 usable range (in), TODO: measure on hardware
 constexpr double LIDAR_R_MIN_IN = 2.0;
 
-// sensor 0 mount, robot frame (+X forward, +Y left, CCW+), TODO: measure, placeholder values
-constexpr double LIDAR_0_X_IN = 6.0;
-constexpr double LIDAR_0_Y_IN = 4.0;
-constexpr double LIDAR_0_PSI_RAD = 0.0; // mount yaw plus the C1's 0 deg offset, check with a target on the left
+constexpr double LIDAR_MASK_EPSILON_RAD = 1e-12; // tolerance on bearing mask edges (rad)
+
+// driver sweep building and sync fit
+constexpr std::size_t LIDAR_MAX_SCAN_SAMPLES = 4096; // most samples kept in one sweep
+constexpr std::size_t LIDAR_SYNC_FIT_WINDOW = 16; // sync times fitted over this many sweeps, ~1.6 s at 10 Hz
+constexpr double LIDAR_SYNC_MAX_SLOPE_ERROR = 0.02; // fitted sample period must stay this close to us_per_sample (fraction)
+constexpr double LIDAR_SYNC_RESYNC_US = 3000.0; // sync this late is a read delay once, dropped samples twice in a row (us)
+
+// sensor 0 mount, robot frame, x sideways (+X at heading 0), y forward (+Y at heading 0), yaw CW+, TODO: measure, placeholder values
+constexpr double LIDAR_0_X_IN = -4.0;
+constexpr double LIDAR_0_Y_IN = 6.0;
+constexpr double LIDAR_0_PSI_RAD = 0.0; // mount yaw plus the C1's 0 deg offset, check with a target on the left (should read bearing −90 deg)
 constexpr double LIDAR_0_HEIGHT_IN = 8.0; // scan plane height, below the field wall top (#144)
 
-// sensor 1 mount, robot frame (+X forward, +Y left, CCW+), TODO: measure, placeholder values
-constexpr double LIDAR_1_X_IN = 6.0;
-constexpr double LIDAR_1_Y_IN = -4.0;
-constexpr double LIDAR_1_PSI_RAD = 0.0; // mount yaw plus the C1's 0 deg offset, check with a target on the left
+// sensor 1 mount, robot frame, x sideways (+X at heading 0), y forward (+Y at heading 0), yaw CW+, TODO: measure, placeholder values
+constexpr double LIDAR_1_X_IN = 4.0;
+constexpr double LIDAR_1_Y_IN = 6.0;
+constexpr double LIDAR_1_PSI_RAD = 0.0; // mount yaw plus the C1's 0 deg offset, check with a target on the left (should read bearing −90 deg)
 constexpr double LIDAR_1_HEIGHT_IN = 8.0; // scan plane height, below the field wall top (#144)
 
+// odom_ekf_ pose buffer
+constexpr int LIDAR_POSE_BUFFER_CAPACITY = 200; // poses kept, 1 s at 200 Hz
+constexpr int64_t LIDAR_POSE_EXTRAPOLATE_US = 5000; // poseAt() returns the newest pose up to this far past it (us)
+constexpr int64_t LIDAR_POSE_GAP_US = 30000; // gap between odom poses that gets logged (us)
+constexpr int64_t LIDAR_POSE_GAP_LOG_US = 1000000; // at most one odom gap log per this long (us)
+constexpr double LIDAR_POSE_MIN_HZ = 50.0; // odom rate below this gets logged once (Hz)
+
+/* - - - - - - - - - - - - - - [MOCK EKF] - - - - - - - - - - - - - - */
+// stand-in EKF for LiDAR tests and the simulator (jetson-nano/src/localization/ekf/mockEkf.cpp)
+
+constexpr double MOCK_EKF_ODOM_RATE_HZ = 100.0; // default odom_ekf_ publish rate (A2)
+constexpr int64_t MOCK_EKF_HISTORY_US = 1000000; // how far back mainPoseAt() can look (us)
+
+// fixed covariance put on every mock pose
+constexpr double MOCK_EKF_POSE_SIGMA_IN = 0.5; // position std dev (in)
+constexpr double MOCK_EKF_POSE_SIGMA_RAD = 0.01; // heading std dev (rad)
+
+// deskew and scan merge
+constexpr uint64_t LIDAR_SWEEP_US = 100000; // one C1 sweep at 10 Hz (us)
+constexpr int LIDAR_STALE_SWEEPS = 3; // a sensor is stale after this many missed sweeps
+
+// double voxel downsampling (#143), parameter table in #148
+constexpr double LIDAR_VOXEL_IN = 2.0; // map voxel size v (in), 1.5 to 2.0, above the C1's point noise
+constexpr double LIDAR_VOXEL_ALPHA = 0.5; // P_merge cell size is alpha * v, in (0, 1]
+constexpr double LIDAR_VOXEL_BETA = 1.5; // P_hat cell size is beta * v, in [1, 2]
+
+/* - - - - - - - - - - - - - - [LIDAR DYNAMIC MAP] - - - - - - - - - - - - - - */
+// dynamic local map (#145), voxel size is LIDAR_VOXEL_IN
+constexpr std::size_t LIDAR_DYN_MAX_PER_VOXEL = 20;     // N_max, new points ignored when full
+constexpr double LIDAR_DYN_STATIC_SKIP_MULT = 2.0;      // skip points within this × v of the static layer
+constexpr double LIDAR_DYN_RANGE_MAX_IN = 120.0;        // r_max, prune voxels farther than this (in)
+constexpr uint64_t LIDAR_DYN_TTL_US = 3000000;          // drop a voxel not re-observed for this long (us)
 
 #endif
