@@ -88,19 +88,6 @@ FetchContent_Declare(
 
 FetchContent_MakeAvailable(yaml_cpp)
 
-# Static map implementation
-add_library(robotcore_static_map STATIC
-        src/mapping/staticLayer.cpp
-)
-
-target_include_directories(robotcore_static_map PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}/include
-)
-
-target_link_libraries(robotcore_static_map PRIVATE 
-        yaml-cpp
-)
-
 # - - - - - - - [STATIC MAP TEST] - - - - - - -
 
 add_executable(static_layer_geometry_test
@@ -108,7 +95,7 @@ add_executable(static_layer_geometry_test
 )
 
 target_link_libraries(static_layer_geometry_test PRIVATE
-    robotcore_static_map
+    robotcore_lidar
 )
 
 add_executable(static_layer_override_test
@@ -116,7 +103,7 @@ add_executable(static_layer_override_test
 )
 
 target_link_libraries(static_layer_override_test PRIVATE
-        robotcore_static_map
+        robotcore_lidar
 )
 
 # - - - - - - - [FIELD MAP TOOL] - - - - - - -
@@ -162,6 +149,7 @@ target_include_directories(robotcore_ekf PUBLIC
 
 # deskew uses se2 from the EKF core
 target_link_libraries(robotcore_lidar PUBLIC robotcore_ekf)
+target_link_libraries(robotcore_lidar PRIVATE yaml-cpp)
 
 # - - - - - - - - - - - - - - [NANO EXECUTABLE] - - - - - - - - - - - - - -
 # only built when jetson-nano/ is the top-level project (DreamSim's add_subdirectory skips it)
