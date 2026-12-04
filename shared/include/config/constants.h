@@ -196,13 +196,13 @@ constexpr double LIDAR_SYNC_RESYNC_US = 3000.0; // sync this late is a read dela
 constexpr double LIDAR_0_X_IN = -4.0;
 constexpr double LIDAR_0_Y_IN = 6.0;
 constexpr double LIDAR_0_PSI_RAD = 0.0; // mount yaw plus the C1's 0 deg offset, check with a target on the left (should read bearing −90 deg)
-constexpr double LIDAR_0_HEIGHT_IN = 8.0; // scan plane height, below the field wall top (#144)
+constexpr double LIDAR_0_HEIGHT_IN = 8.0; // scan plane height, below the field wall top 
 
 // sensor 1 mount, robot frame, x sideways (+X at heading 0), y forward (+Y at heading 0), yaw CW+, TODO: measure, placeholder values
 constexpr double LIDAR_1_X_IN = 4.0;
 constexpr double LIDAR_1_Y_IN = 6.0;
 constexpr double LIDAR_1_PSI_RAD = 0.0; // mount yaw plus the C1's 0 deg offset, check with a target on the left (should read bearing −90 deg)
-constexpr double LIDAR_1_HEIGHT_IN = 8.0; // scan plane height, below the field wall top (#144)
+constexpr double LIDAR_1_HEIGHT_IN = 8.0; // scan plane height, below the field wall top 
 
 // odom_ekf_ pose buffer
 constexpr int LIDAR_POSE_BUFFER_CAPACITY = 200; // poses kept, 1 s at 200 Hz
@@ -214,6 +214,10 @@ constexpr double LIDAR_POSE_MIN_HZ = 50.0; // odom rate below this gets logged o
 // static field map limits, StaticLayer::load rejects a file past them
 constexpr double LIDAR_STATIC_MAX_COORD_IN = 10000.0; // largest |x| or |y| a map coordinate can have (in)
 constexpr double LIDAR_STATIC_MAX_SAMPLES = 100000.0; // most points one wall or element can sample to
+constexpr double LIDAR_STATIC_VOXEL_IN = 1.0; // static map grid cell size (in)
+constexpr double LIDAR_STATIC_SPACING_IN = 0.5; // largest gap between static map samples (in)
+constexpr const char* LIDAR_STATIC_MAP_FILE = "config/field_3d_2026_2027.yaml"; // 3D static field map, each LiDAR loads the slice at its height, relative to where the program runs
+constexpr const char* LIDAR_STATIC_VENUE_FILE = ""; // venue wall offsets (config/field_overrides/<venue>.yaml), "" for none
 
 /* - - - - - - - - - - - - - - [MOCK EKF] - - - - - - - - - - - - - - */
 // stand-in EKF for LiDAR tests and the simulator (jetson-nano/src/localization/ekf/mockEkf.cpp)
@@ -229,7 +233,7 @@ constexpr double MOCK_EKF_POSE_SIGMA_RAD = 0.01; // heading std dev (rad)
 constexpr uint64_t LIDAR_SWEEP_US = 100000; // one C1 sweep at 10 Hz (us)
 constexpr int LIDAR_STALE_SWEEPS = 3; // a sensor is stale after this many missed sweeps
 
-// double voxel downsampling (#143), parameter table in #148
+// double voxel downsampling parameters
 constexpr double LIDAR_VOXEL_IN = 2.0; // map voxel size v (in), 1.5 to 2.0, above the C1's point noise
 constexpr double LIDAR_VOXEL_ALPHA = 0.5; // P_merge cell size is alpha * v, in (0, 1]
 constexpr double LIDAR_VOXEL_BETA = 1.5; // P_hat cell size is beta * v, in [1, 2]

@@ -55,6 +55,27 @@ std::unordered_map<std::string, Eigen::Vector2d> readOffsets(const std::string& 
 }
 
 /**
+ * @brief Picks the slice of a 3D field map that holds a scan height.
+ *
+ * @param file Parsed field YAML, either a 3D map with a slices: list or a single 2D map.
+ * @param scanHeightIn Scan plane height above the tiles (in).
+ * @return YAML::Node The slice with z_min <= scanHeightIn < z_max, or the file itself if it has no slices.
+ * Throws std::invalid_argument if no slice holds the height.
+ */
+YAML::Node sliceAt(const YAML::Node& file, double scanHeightIn) {
+    const YAML::Node slices = file["slices"];
+    if (!slices) {
+        return file;
+    }
+    for (const auto& slice : slices) {
+        if (slice["z_min"].as<double>() <= scanHeightIn && scanHeightIn < slice["z_max"].as<double>()) {
+            return slice;
+        }
+    }
+    throw std::invalid_argument("no slice holds the scan height");
+}
+
+/**
  * @brief Checks that sampling a length doesn't go past LIDAR_STATIC_MAX_SAMPLES.
  *
  * @param lengthIn Length to sample (in).
@@ -91,7 +112,7 @@ std::string_view StaticLayer::sourceName(size_t pointIndex) const {
 /**
  * @brief Loads field geometry from a YAML configuration.
  */
-bool StaticLayer::load(const std::string& fieldFile, const std::string& overrideFile, double voxelSizeIn, double spacingIn) {
+bool StaticLayer::load(const std::string& fieldFile, const std::string& overrideFile, double scanHeightIn, double voxelSizeIn, double spacingIn) {
     // if the grid or spacing is bad, return false so the current map is kept
     if (!std::isfinite(voxelSizeIn) || voxelSizeIn <= 0.0 || !std::isfinite(spacingIn) || spacingIn <= 0.0 ||
         spacingIn > voxelSizeIn / 2.0) {
@@ -99,7 +120,7 @@ bool StaticLayer::load(const std::string& fieldFile, const std::string& override
     }
 
     try {
-        const YAML::Node config = YAML::LoadFile(fieldFile);
+        const YAML::Node config = sliceAt(YAML::LoadFile(fieldFile), scanHeightIn);
         const YAML::Node walls = config["walls"];
         if (!walls || !walls.IsSequence()) {
             return false;
@@ -181,6 +202,13 @@ bool StaticLayer::load(const std::string& fieldFile, const std::string& override
         // if the YAML is malformed or a shape is bad, return false so the current map is kept
         return false;
     }
+}
+
+/**
+ * @brief Loads the robot's map at one scan height from the LIDAR_STATIC_ settings.
+ */
+bool StaticLayer::load(double scanHeightIn) {
+    return load(LIDAR_STATIC_MAP_FILE, LIDAR_STATIC_VENUE_FILE, scanHeightIn, LIDAR_STATIC_VOXEL_IN, LIDAR_STATIC_SPACING_IN);
 }
 
 /**

@@ -7,6 +7,7 @@
 #include "autonomous/autonomous.hpp"
 #include "config/constants.h"
 #include "localization/odometry.hpp"
+#include "mapping/staticLayer.hpp"
 #include "motion/control/mpc.hpp"
 #include "motion/pathFollower.hpp"
 #include "motion/pathing/paths.hpp"
@@ -33,6 +34,14 @@ static std::optional<Pose> latestPose() {
 }
 
 int main() {
+    // static field map per LiDAR, each the slice at its scan height (settings in config/constants.h [LIDAR])
+    StaticLayer staticMap0;
+    StaticLayer staticMap1;
+    if (!staticMap0.load(LIDAR_0_HEIGHT_IN) || !staticMap1.load(LIDAR_1_HEIGHT_IN)) {
+        std::cerr << "Could not load the static field map from " << LIDAR_STATIC_MAP_FILE << "\n";
+        return 1;
+    }
+
     // link and path file settings are in config/constants.h ([NANO])
     Pose startPose{0.0, 0.0, 0.0};
     std::vector<PathFlag> pathFlags;

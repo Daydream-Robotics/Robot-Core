@@ -23,17 +23,26 @@
 class StaticLayer : public MapLayer {
 public:
     /**
-     * @brief Loads the field YAML, applies the venue offsets and samples every shape.
+     * @brief Loads the field slice at one scan height, applies the venue offsets and samples every shape.
      *
-     * The current map is only replaced if the whole file loads.
+     * The current map is only replaced if the whole slice loads.
      *
-     * @param fieldFile 2D field YAML (walls and elements).
+     * @param fieldFile 3D field YAML from field_map_tool build, or a single 2D map from slice (height is then unused).
      * @param overrideFile Venue offsets YAML, or "" for none.
+     * @param scanHeightIn Scan plane height above the tiles (in), picks the slice with z_min <= height < z_max.
      * @param voxelSizeIn Grid cell size (in).
      * @param spacingIn Largest gap between samples (in), at most voxelSizeIn / 2.
+     * @return bool true if the map loaded, false if the file is bad or no slice holds the height.
+     */
+    bool load(const std::string& fieldFile, const std::string& overrideFile, double scanHeightIn, double voxelSizeIn, double spacingIn);
+
+    /**
+     * @brief Loads the robot's map at one scan height, using the LIDAR_STATIC_ file, venue, voxel and spacing settings.
+     *
+     * @param scanHeightIn Scan plane height above the tiles (in), e.g. LIDAR_0_HEIGHT_IN.
      * @return bool true if the map loaded.
      */
-    bool load(const std::string& fieldFile, const std::string& overrideFile, double voxelSizeIn, double spacingIn);
+    bool load(double scanHeightIn);
 
     /**
      * @brief Nearest map point to q within maxDist, searching the cells around q.
