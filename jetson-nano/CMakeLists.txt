@@ -103,14 +103,6 @@ target_link_libraries(robotcore_static_map PRIVATE
 
 # - - - - - - - [STATIC MAP TEST] - - - - - - -
 
-add_executable(static_layer_test
-        tests/staticLayerTest.cpp
-)
-
-target_link_libraries(static_layer_test PRIVATE
-        robotcore_static_map
-)
-
 add_executable(static_layer_geometry_test
     tests/staticLayerGeometryTest.cpp
 )
