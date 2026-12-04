@@ -44,11 +44,25 @@ PipelineStats LidarPipeline::stats() const {
 }
 
 std::optional<Pose> LidarPipeline::initialGuess(int64_t tRefUs) const {
-    // TODO(#151): if m_ekf.mainPoseAt(tRefUs) has a pose, return it (A7)
-    // TODO(#151): otherwise latest = mainPoseLatest(), and if m_odom has poses at latest.tUs and tRefUs, return
-    //             se2::compose(latest.pose, se2::between(odom(latest.tUs), odom(tRefUs))), else nothing
-    (void)tRefUs;
-    return std::nullopt;
+    // if main has a pose at t_ref, return it 
+    const std::optional<StampedPose> mainPose = m_ekf.mainPoseAt(tRefUs);
+    if (mainPose.has_value()) {
+        return mainPose->pose;
+    }
+
+    // otherwise main's latest pose, and odom's pose at that time and at t_ref
+    const StampedPose latest = m_ekf.mainPoseLatest();
+    const std::optional<Pose> odomPoseLatest = m_odom.poseAt(latest.tUs);
+    const std::optional<Pose> odomPoseRef = m_odom.poseAt(tRefUs);
+
+    // if odom has nothing at either time, return nothing
+    if (!odomPoseLatest || !odomPoseRef) {
+        return std::nullopt;
+    }
+
+    // odom's motion from the latest time to t_ref, applied to main's latest pose
+    const Pose odomMotion = se2::between(*odomPoseLatest, *odomPoseRef);
+    return se2::compose(latest.pose, odomMotion);
 }
 
 FrameOutcome LidarPipeline::gate(const IcpResult& result, const Pose& tInit) {
