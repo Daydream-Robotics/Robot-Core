@@ -1,0 +1,205 @@
+#pragma once
+
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <mutex>
+#include <optional>
+
+#include <Eigen/Dense>
+
+#include "config/constants.h"
+#include "localization/ekf/ekfInterface.hpp"
+#include "localization/odometry.hpp"
+#include "perception/lidar/adaptiveThreshold.hpp"
+#include "perception/lidar/deskew.hpp"
+#include "perception/lidar/icp.hpp"
+#include "perception/lidar/lidarTypes.hpp"
+#include "perception/lidar/poseBuffer.hpp"
+#include "perception/lidar/voxelDownsample.hpp"
+
+/**
+ * @brief Bits for LidarMeasurement::healthFlags, logged only (main_ekf_ doesn't reject on them).
+ */
+namespace lidar_health {
+constexpr uint32_t SINGLE_SENSOR = 1u << 0; ///< one sensor was stale or missing in this frame
+constexpr uint32_t DEGENERATE = 1u << 1; ///< a direction of H was weak, its covariance was inflated
+constexpr uint32_t NOT_CONVERGED = 1u << 2; ///< ICP stopped at LIDAR_ICP_MAX_ITERS
+constexpr uint32_t DROPPED_POINTS = 1u << 3; ///< deskew dropped points that had no odom pose
+}
+
+/**
+ * @brief Why a registration frame didn't publish.
+ */
+enum class FrameOutcome : uint8_t {
+    PUBLISHED, ///< passed every gate and was submitted
+    NOT_PUBLISHING, ///< passed every gate, but publishing is turned off
+    NO_CLOUD, ///< no new deskewed cloud, or it was empty
+    NO_GUESS, ///< no main_ekf_ pose at t_ref, even reconstructed
+    TOO_FEW_STATIC, ///< fewer than LIDAR_GATE_MIN_STATIC correspondences on the static layer
+    CORRECTION_TOO_LARGE, ///< ICP moved the guess more than LIDAR_GATE_MAX_CORRECTION_IN or _RAD
+    SINGULAR, ///< H was too close to singular to give a covariance
+    AMBIGUOUS, ///< another 90 deg rotation of the guess fits about as well, so the heading can't be trusted
+    HEADING_WRONG ///< another 90 deg rotation clearly fit better since the last pose reset, nothing is published until the next one
+};
+
+constexpr std::size_t FRAME_OUTCOME_COUNT = 9; ///< number of FrameOutcome values
+
+/**
+ * @brief What the heading check found.
+ */
+enum class HeadingCheck : uint8_t {
+    UNIQUE,    ///< the guessed heading fits clearly best
+    AMBIGUOUS, ///< another 90 deg rotation fits within LIDAR_AMBIGUITY_MARGIN of the guess
+    WRONG      ///< another 90 deg rotation fits better than the guess by more than LIDAR_AMBIGUITY_MARGIN
+};
+
+/**
+ * @brief Counters since construction, for logging and tuning.
+ */
+struct PipelineStats {
+    std::array<uint32_t, FRAME_OUTCOME_COUNT> outcomes{}; ///< frames per FrameOutcome, indexed by its value
+    int rejectStreak = 0; ///< consecutive gate rejections, 0 after a publish
+    int64_t lastLatencyUs = 0; ///< publish time minus t_ref of the last published measurement (us)
+    int64_t maxLatencyUs = 0; ///< largest publish minus t_ref so far (us)
+};
+
+/**
+ * @brief The LiDAR registration loop: deskew, downsample, initial guess, ICP, gate, publish.
+ *
+ * addScan() is called from the driver threads. step() runs one registration frame on the registration
+ * thread. setPublishing() and stats() may be called from any thread. Pose resets from main_ekf_ arrive
+ * on the EKF thread and are applied at the start of the next step().
+ *
+ * After startup, after a pose reset, and every LIDAR_AMBIGUITY_EVERY_FRAMES frames, a frame that passes the
+ * gates is also aligned from the guess rotated 90, 180 and 270 deg. It is only published if the guessed
+ * heading fits clearly best, which catches a heading that is 90 or 180 deg wrong.
+ */
+class LidarPipeline {
+public:
+    /**
+     * @brief Wires the pipeline to the EKFs and the map layers, and subscribes to pose resets.
+     *
+     * @param ekf EKF interface, for the initial guess, publishing and pose resets. Must outlive this pipeline.
+     * @param odom odom_ekf_ pose buffer, for deskew and the reconstructed guess. Must outlive this pipeline.
+     * @param staticMap Static field map layer, StaticLayer once it implements MapLayer (#144), a test layer until then.
+     *                  Must outlive this pipeline.
+     * @param localMap Dynamic local map layer (#145), nullptr until #145 exists. Must outlive this pipeline.
+     */
+    LidarPipeline(EkfInterface& ekf, const PoseBuffer& odom, const MapLayer* staticMap, const MapLayer* localMap);
+
+    /**
+     * @brief Stores a sensor's newest sweep for the next frame (driver threads).
+     *
+     * @param scan Robot-frame scan from one sensor.
+     */
+    void addScan(const RobotScan& scan);
+
+    /**
+     * @brief Runs one registration frame.
+     *
+     * @param nowUs Current Nano steady_clock time (us), for the latency measurement.
+     * @return FrameOutcome What happened to this frame.
+     */
+    FrameOutcome step(int64_t nowUs);
+
+    /**
+     * @brief Turns publishing to main_ekf_ on or off at runtime. Frames still run and are counted.
+     *
+     * @param enabled False keeps every measurement from being submitted.
+     */
+    void setPublishing(bool enabled);
+
+    /**
+     * @brief Whether measurements are being submitted.
+     *
+     * @return bool True while publishing.
+     */
+    bool publishing() const;
+
+    /**
+     * @brief Counters since construction (thread-safe).
+     *
+     * @return PipelineStats A copy.
+     */
+    PipelineStats stats() const;
+
+private:
+    /**
+     * @brief main_ekf_'s pose at t_ref
+     *
+     * @param tRefUs Reference time of the cloud (us).
+     * @return std::optional<Pose> Nothing if neither way gives a pose.
+     */
+    std::optional<Pose> initialGuess(int64_t tRefUs) const;
+
+    /**
+     * @brief Checks an ICP result against the max-correction and static-support gates.
+     *
+     * @param result ICP result.
+     * @param tInit Initial guess ICP started from.
+     * @return FrameOutcome PUBLISHED if it passes, otherwise the gate that rejected it.
+     */
+    static FrameOutcome gate(const IcpResult& result, const Pose& tInit);
+
+    /**
+     * @brief Measurement covariance Σ_icp ≈ s²·H⁻¹, inflated along weak directions of H.
+     *
+     * @param result ICP result, H and the residual come from it.
+     * @param sigma The σ ICP used (in), from #147, so H's 1/κ scale from the weights can be taken out.
+     * @param healthFlags DEGENERATE is set here if a direction was inflated.
+     * @return std::optional<Eigen::Matrix3d> Nothing if H is too close to singular (LIDAR_GATE_MIN_EIGEN_RATIO).
+     */
+    static std::optional<Eigen::Matrix3d> covariance(const IcpResult& result, double sigma, uint32_t& healthFlags);
+
+    /**
+     * @brief How well an ICP result fits the map, for comparing fits of the same scan.
+     *
+     * @param result ICP result.
+     * @return double Inlier ratio minus LIDAR_AMBIGUITY_RESIDUAL_WEIGHT per inch of mean residual, higher is better.
+     */
+    static double fitScore(const IcpResult& result);
+
+    /**
+     * @brief Compares the guessed heading's fit with the guess rotated 90, 180 and 270 deg.
+     *
+     * Runs ICP three more times on the same points with the same tau and sigma.
+     *
+     * @param points Downsampled scan points, robot frame (in).
+     * @param tInit Initial guess the main ICP run started from.
+     * @param result The main ICP run's result.
+     * @param sigma The σ the main ICP run used (in).
+     * @return HeadingCheck UNIQUE if the guess leads every other rotation by LIDAR_AMBIGUITY_MARGIN, WRONG if another
+     * rotation leads the guess by more than that, AMBIGUOUS otherwise.
+     */
+    HeadingCheck checkHeading(const std::vector<Eigen::Vector2d>& points, const Pose& tInit, const IcpResult& result,
+                              double sigma) const;
+
+    /**
+     * @brief Applies a pending pose reset: resets the threshold and the local map. Registration thread only.
+     */
+    void applyPendingReset();
+
+    /**
+     * @brief Counts a frame's outcome and updates the reject streak.
+     *
+     * @param outcome What happened to the frame.
+     * @return FrameOutcome The same outcome, so step() can return it directly.
+     */
+    FrameOutcome record(FrameOutcome outcome);
+
+    EkfInterface& m_ekf; ///< initial guess, publishing, pose resets
+    const PoseBuffer& m_odom; ///< odom_ekf_ poses for deskew and the reconstructed guess
+    ScanMerger m_merger; ///< latest sweep per sensor, deskewed to t_ref
+    VoxelDownsampler m_downsampler; ///< P_merge and P_hat from the deskewed cloud
+    AdaptiveThreshold m_threshold; ///< τ_t and σ_t
+    Icp m_icp; ///< registration against the static and local layers
+    std::atomic<bool> m_publishing{LIDAR_PUBLISH_ENABLED}; ///< runtime publish switch
+    std::atomic<bool> m_resetPending{false}; ///< set by the pose reset callback, cleared by step()
+    bool m_checkPending = true; ///< true if the next frame that passes the gates must run the heading check, registration thread only
+    int m_framesSinceCheck = 0; ///< frames since the heading check last passed, registration thread only
+    bool m_headingWrong = false; ///< true once the heading check found WRONG, cleared by the next pose reset, registration thread only
+    mutable std::mutex m_statsMutex; ///< guards m_stats
+    PipelineStats m_stats; ///< counters since construction
+};

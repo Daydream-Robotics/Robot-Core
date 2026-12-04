@@ -1,0 +1,296 @@
+#include "perception/lidar/lidarPipeline.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+#include "localization/ekf/se2.hpp"
+#include "utils/mathHelpers.hpp"
+
+LidarPipeline::LidarPipeline(EkfInterface& ekf, const PoseBuffer& odom, const MapLayer* staticMap, const MapLayer* localMap)
+    : m_ekf(ekf),
+      m_odom(odom),
+      m_icp(staticMap, localMap, IcpMapMode::STATIC_PLUS_LOCAL) {
+        // on a pose reset, only mark it, step() applies it on the registration thread
+        m_ekf.onPoseReset([this](const StampedPose&) {
+        m_resetPending = true;
+    });
+}
+
+void LidarPipeline::addScan(const RobotScan& scan) {
+    m_merger.addScan(scan);
+}
+
+FrameOutcome LidarPipeline::step(int64_t nowUs) {
+    // apply a pose reset from the EKF thread before this frame
+    applyPendingReset();
+
+    // 1. deskew and merge the newest sweeps to t_ref, if there's nothing new return NO_CLOUD
+    const std::optional<DeskewedCloud> cloud = m_merger.build(m_odom);
+    if (!cloud) {
+        return record(FrameOutcome::NO_CLOUD);
+    }
+
+    // 2. downsample, then copy P_hat into ICP's point type, robot frame at t_ref
+    const DownsampledCloud down = m_downsampler.doubleDownsample(*cloud);
+    std::vector<Eigen::Vector2d> points;
+    points.reserve(down.icp.size());
+    for (const DeskewedPoint& p : down.icp) {
+        points.emplace_back(p.xIn, p.yIn);
+    }
+
+    // 3. main's pose at t_ref as the guess, if there's none return NO_GUESS
+    const int64_t tRef = static_cast<int64_t>(cloud->tRefUs);
+    const std::optional<Pose> tInit = initialGuess(tRef);
+    if (!tInit) {
+        return record(FrameOutcome::NO_GUESS);
+    }
+
+    // 4. ICP with this frame's sigma
+    const double sigma = m_threshold.sigma();
+    const IcpResult result = m_icp.align(points, *tInit, m_threshold.tau(), sigma);
+
+    // 5. if a gate rejects it, return that outcome
+    const FrameOutcome gated = gate(result, *tInit);
+    if (gated != FrameOutcome::PUBLISHED) {
+        return record(gated);
+    }
+
+    // if the heading was found wrong since the last pose reset, publish nothing until the next one
+    if (m_headingWrong) {
+        return record(FrameOutcome::HEADING_WRONG);
+    }
+
+    // if the heading check is due, compare the guess with its 90 deg rotations
+    ++m_framesSinceCheck;
+    if (m_checkPending || m_framesSinceCheck >= LIDAR_AMBIGUITY_EVERY_FRAMES) {
+        const HeadingCheck heading = checkHeading(points, *tInit, result, sigma);
+
+        // if another rotation clearly fits better, latch the heading as wrong until the next pose reset
+        if (heading == HeadingCheck::WRONG) {
+            m_headingWrong = true;
+            return record(FrameOutcome::HEADING_WRONG);
+        }
+
+        // if another rotation fits about as well, check again next frame
+        if (heading == HeadingCheck::AMBIGUOUS) {
+            m_checkPending = true;
+            return record(FrameOutcome::AMBIGUOUS);
+        }
+
+        // otherwise the check passed
+        m_checkPending = false;
+        m_framesSinceCheck = 0;
+    }
+
+    // feed the correction into the threshold only for a frame that passed every check
+    m_threshold.update(*tInit, result.pose);
+    // TODO(#145): update the local map with down.merge at result.pose
+
+    // health bits from the cloud and the ICP result
+    uint32_t flags = 0;
+    if (cloud->singleSensor) {
+        flags |= lidar_health::SINGLE_SENSOR;
+    }
+    if (cloud->dropped > 0) {
+        flags |= lidar_health::DROPPED_POINTS;
+    }
+    if (!result.converged) {
+        flags |= lidar_health::NOT_CONVERGED;
+    }
+
+    // covariance, if H is too close to singular return SINGULAR
+    const std::optional<Eigen::Matrix3d> cov = covariance(result, sigma, flags);
+    if (!cov) {
+        return record(FrameOutcome::SINGULAR);
+    }
+
+    // if publishing is off, count it without submitting
+    if (!m_publishing) {
+        return record(FrameOutcome::NOT_PUBLISHING);
+    }
+
+    // submit, stamped with t_ref
+    m_ekf.submitLidarMeasurement(LidarMeasurement{tRef, result.pose, *cov, flags});
+
+    // publish time minus t_ref, released before record() takes the same lock
+    {
+        std::lock_guard<std::mutex> lock(m_statsMutex);
+        m_stats.lastLatencyUs = nowUs - tRef;
+        m_stats.maxLatencyUs = std::max(m_stats.maxLatencyUs, m_stats.lastLatencyUs);
+    }
+
+    // TODO(#151): re-localization from nearby seeds after LIDAR_RELOC_REJECTS rejections, if LIDAR_RELOC_ENABLED
+    return record(FrameOutcome::PUBLISHED);
+}
+
+void LidarPipeline::setPublishing(bool enabled) {
+    m_publishing = enabled;
+}
+
+bool LidarPipeline::publishing() const {
+    return m_publishing;
+}
+
+PipelineStats LidarPipeline::stats() const {
+    std::lock_guard<std::mutex> lock(m_statsMutex);
+    return m_stats;
+}
+
+std::optional<Pose> LidarPipeline::initialGuess(int64_t tRefUs) const {
+    // if main has a pose at t_ref, return it 
+    const std::optional<StampedPose> mainPose = m_ekf.mainPoseAt(tRefUs);
+    if (mainPose.has_value()) {
+        return mainPose->pose;
+    }
+
+    // otherwise main's latest pose, and odom's pose at that time and at t_ref
+    const StampedPose latest = m_ekf.mainPoseLatest();
+    const std::optional<Pose> odomPoseLatest = m_odom.poseAt(latest.tUs);
+    const std::optional<Pose> odomPoseRef = m_odom.poseAt(tRefUs);
+
+    // if odom has nothing at either time, return nothing
+    if (!odomPoseLatest || !odomPoseRef) {
+        return std::nullopt;
+    }
+
+    // odom's motion from the latest time to t_ref, applied to main's latest pose
+    const Pose odomMotion = se2::between(*odomPoseLatest, *odomPoseRef);
+    return se2::compose(latest.pose, odomMotion);
+}
+
+FrameOutcome LidarPipeline::gate(const IcpResult& result, const Pose& tInit) {
+    // if too few correspondences hit the static layer, reject
+    if (result.staticCorrespondences < LIDAR_GATE_MIN_STATIC) {
+        return FrameOutcome::TOO_FEW_STATIC;
+    }
+
+    // how far ICP moved (in) and turned (rad) the guess, heading the short way around
+    const double moveIn = std::hypot(result.pose.x - tInit.x, result.pose.y - tInit.y);
+    const double turnRad = std::abs(utils::wrapAngle(result.pose.theta - tInit.theta));
+
+    // if ICP moved or turned the guess more than the max correction, reject
+    if (moveIn > LIDAR_GATE_MAX_CORRECTION_IN || turnRad > LIDAR_GATE_MAX_CORRECTION_RAD) {
+        return FrameOutcome::CORRECTION_TOO_LARGE;
+    }
+
+    return FrameOutcome::PUBLISHED;
+}
+
+std::optional<Eigen::Matrix3d> LidarPipeline::covariance(const IcpResult& result, double sigma, uint32_t& healthFlags) {
+    // same kernel scale ICP used (in²), H = JᵀJ / kappa near zero error, so (JᵀJ)⁻¹ = H⁻¹ / kappa
+    const double kappa = (sigma / 3.0) * (sigma / 3.0);
+
+    // if H has a non-positive or non-finite diagonal, return nothing
+    const Eigen::Vector3d diag = result.hessian.diagonal();
+    if (!diag.allFinite() || (diag.array() <= 0.0).any()) {
+        return std::nullopt;
+    }
+
+    // scale H to unit diagonal (D = diag(1/√H_ii)) so x, y (in) and θ (rad) compare on the same footing
+    const Eigen::Vector3d d = diag.cwiseSqrt().cwiseInverse();
+    const Eigen::Matrix3d hs = d.asDiagonal() * result.hessian * d.asDiagonal();
+
+    // eigenvalues of the scaled H smallest first, and their directions as columns
+    const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> eig(hs);
+    if (eig.info() != Eigen::Success) {
+        return std::nullopt;
+    }
+    const Eigen::Vector3d lambda = eig.eigenvalues();
+    const Eigen::Matrix3d vecs = eig.eigenvectors();
+
+    // if H has no constraint or its weakest direction is too weak to trust, return nothing
+    if (lambda(2) <= 0.0 || lambda(0) < LIDAR_GATE_MIN_EIGEN_RATIO * lambda(2)) {
+        return std::nullopt;
+    }
+
+    // residual variance s² from the weighted mean residual
+    const double s2 = result.meanResidual * result.meanResidual;
+
+    // Σ = s² · D · Hs⁻¹ · D / kappa, built one scaled direction at a time, weak directions inflated after
+    Eigen::Matrix3d sigmaIcp = Eigen::Matrix3d::Zero();
+    for (Eigen::Index i = 0; i < 3; ++i) {
+        // this direction back in x, y, θ units
+        const Eigen::Vector3d u = d.asDiagonal() * vecs.col(i);
+
+        // if this direction is weak, flag it and add a large variance along it, otherwise s² over kappa times its eigenvalue
+        if (lambda(i) < LIDAR_DEGENERATE_EIGEN_RATIO * lambda(2)) {
+            healthFlags |= lidar_health::DEGENERATE;
+            const Eigen::Vector3d dir = u.normalized();
+            sigmaIcp += LIDAR_DEGENERATE_SIGMA_IN * LIDAR_DEGENERATE_SIGMA_IN * dir * dir.transpose();
+        }
+        else {
+            sigmaIcp += (s2 / (kappa * lambda(i))) * u * u.transpose();
+        }
+    }
+
+    return sigmaIcp;
+}
+
+double LidarPipeline::fitScore(const IcpResult& result) {
+    // inlier ratio, minus a little per inch of mean residual
+    return result.inlierRatio - LIDAR_AMBIGUITY_RESIDUAL_WEIGHT * result.meanResidual;
+}
+
+HeadingCheck LidarPipeline::checkHeading(const std::vector<Eigen::Vector2d>& points, const Pose& tInit, const IcpResult& result, double sigma) const {
+    const double own = fitScore(result);
+
+    // best fit score of the guess rotated 90, 180 and 270 deg, aligned with the same tau and sigma
+    double bestOther = -1e9;
+    for (int quarter = 1; quarter <= 3; ++quarter) {
+        const Pose rotated{tInit.x, tInit.y, utils::wrapAngle(tInit.theta + quarter * M_PI / 2.0)};
+        bestOther = std::max(bestOther, fitScore(m_icp.align(points, rotated, m_threshold.tau(), sigma)));
+    }
+
+    // if another rotation leads the guess by more than the margin, the heading is wrong
+    if (bestOther > own + LIDAR_AMBIGUITY_MARGIN) {
+        return HeadingCheck::WRONG;
+    }
+
+    // if another rotation is within the margin of the guess, it's ambiguous
+    if (bestOther > own - LIDAR_AMBIGUITY_MARGIN) {
+        return HeadingCheck::AMBIGUOUS;
+    }
+
+    return HeadingCheck::UNIQUE;
+}
+
+void LidarPipeline::applyPendingReset() {
+    // if a reset is pending, clear it, reset the threshold, clear a wrong heading, and check the heading on the next frame
+    if (m_resetPending.exchange(false)) {
+        m_threshold.reset();
+        m_headingWrong = false;
+        m_checkPending = true;
+        // TODO(#145): reset the local map
+    }
+}
+
+FrameOutcome LidarPipeline::record(FrameOutcome outcome) {
+    std::lock_guard<std::mutex> lock(m_statsMutex);
+
+    // count this outcome
+    ++m_stats.outcomes[static_cast<std::size_t>(outcome)];
+
+    switch (outcome) {
+        // a gate rejection adds to the streak
+        case FrameOutcome::TOO_FEW_STATIC:
+        case FrameOutcome::CORRECTION_TOO_LARGE:
+        case FrameOutcome::SINGULAR:
+        case FrameOutcome::AMBIGUOUS:
+        case FrameOutcome::HEADING_WRONG:
+            ++m_stats.rejectStreak;
+            break;
+
+        // a frame that passed every gate ends the streak, published or not
+        case FrameOutcome::PUBLISHED:
+        case FrameOutcome::NOT_PUBLISHING:
+            m_stats.rejectStreak = 0;
+            break;
+
+        // no cloud or no guess leaves the streak as it is
+        case FrameOutcome::NO_CLOUD:
+        case FrameOutcome::NO_GUESS:
+            break;
+    }
+
+    return outcome;
+}
