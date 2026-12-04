@@ -196,13 +196,13 @@ constexpr double LIDAR_SYNC_RESYNC_US = 3000.0; // sync this late is a read dela
 constexpr double LIDAR_0_X_IN = -4.0;
 constexpr double LIDAR_0_Y_IN = 6.0;
 constexpr double LIDAR_0_PSI_RAD = 0.0; // mount yaw plus the C1's 0 deg offset, check with a target on the left (should read bearing −90 deg)
-constexpr double LIDAR_0_HEIGHT_IN = 8.0; // scan plane height, below the field wall top 
+constexpr double LIDAR_0_HEIGHT_IN = 1.5; // scan plane height, below the field wall top 
 
 // sensor 1 mount, robot frame, x sideways (+X at heading 0), y forward (+Y at heading 0), yaw CW+, TODO: measure, placeholder values
 constexpr double LIDAR_1_X_IN = 4.0;
 constexpr double LIDAR_1_Y_IN = 6.0;
 constexpr double LIDAR_1_PSI_RAD = 0.0; // mount yaw plus the C1's 0 deg offset, check with a target on the left (should read bearing −90 deg)
-constexpr double LIDAR_1_HEIGHT_IN = 8.0; // scan plane height, below the field wall top
+constexpr double LIDAR_1_HEIGHT_IN = 1.5; // scan plane height, below the field wall top
 
 // both scans are merged and matched against one static map slice, so the mounts have to be at the same height
 static_assert(LIDAR_0_HEIGHT_IN == LIDAR_1_HEIGHT_IN, "both LiDARs must be at the same height");

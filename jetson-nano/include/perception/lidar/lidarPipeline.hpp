@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <optional>
 
@@ -44,10 +45,11 @@ enum class FrameOutcome : uint8_t {
     SINGULAR, ///< H was too close to singular to give a covariance
     AMBIGUOUS, ///< another 90 deg rotation of the guess fits about as well, so the heading can't be trusted
     HEADING_WRONG, ///< another 90 deg rotation clearly fit better since the last pose reset, nothing is published until the next one
-    RELOCALIZED ///< the guess was rejected repeatedly and a seed search found the pose, the next frames track from it
+    RELOCALIZED ///< the guess was rejected repeatedly and a seed search found the pose, the next frames track from it. keep last, FRAME_OUTCOME_COUNT's static_assert uses it
 };
 
 constexpr std::size_t FRAME_OUTCOME_COUNT = 10; ///< number of FrameOutcome values
+static_assert(FRAME_OUTCOME_COUNT == static_cast<std::size_t>(FrameOutcome::RELOCALIZED) + 1, "FRAME_OUTCOME_COUNT must match FrameOutcome");
 static_assert(FRAME_OUTCOME_COUNT == static_cast<std::size_t>(FrameOutcome::RELOCALIZED) + 1, "FRAME_OUTCOME_COUNT must match FrameOutcome");
 
 /**
@@ -243,7 +245,7 @@ private:
     Icp m_icp; ///< registration against the static and local layers
     Icp m_relocIcp; ///< static layer only, for the seed search, so a local map built at a drifted pose can't pull the seeds
     std::atomic<bool> m_publishing{LIDAR_PUBLISH_ENABLED}; ///< runtime publish switch
-    std::atomic<bool> m_resetPending{false}; ///< set by the pose reset callback, cleared by step()
+    std::shared_ptr<std::atomic<bool>> m_resetPending = std::make_shared<std::atomic<bool>>(false); ///< set by the pose reset callback, cleared by step(), the callback holds its own copy so it stays valid after this pipeline is destroyed
     bool m_checkPending = true; ///< true if the next frame that passes the gates must run the heading check, registration thread only
     int m_framesSinceCheck = 0; ///< frames since the heading check last passed, registration thread only
     int m_rejectsSinceSearch = 0; ///< guess-off rejections since the last seed search or passing frame, registration thread only

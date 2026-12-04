@@ -13,9 +13,10 @@ LidarPipeline::LidarPipeline(EkfInterface& ekf, const PoseBuffer& odom, const Ma
       m_localMap(localMap),
       m_icp(staticMap, localMap, IcpMapMode::STATIC_PLUS_LOCAL),
       m_relocIcp(staticMap, nullptr, IcpMapMode::STATIC_ONLY) {
-    // on a pose reset, only mark it, step() applies it on the registration thread
-    m_ekf.onPoseReset([this](const StampedPose&) {
-        m_resetPending = true;
+    // on a pose reset, only set the flag, step() applies it on the registration thread. the callback copies the flag's
+    // shared pointer instead of this, so it doesn't need to unsubscribe when the pipeline is destroyed
+    m_ekf.onPoseReset([resetPending = m_resetPending](const StampedPose&) {
+        *resetPending = true;
     });
 }
 
@@ -393,7 +394,7 @@ FrameOutcome LidarPipeline::publish(const IcpResult& result, const Eigen::Matrix
 void LidarPipeline::applyPendingReset() {
     // if a reset is pending, clear it, reset the threshold, end any track, restart the search count, clear a wrong heading,
     // and check the heading on the next frame
-    if (m_resetPending.exchange(false)) {
+    if (m_resetPending->exchange(false)) {
         m_threshold.reset();
         m_headingWrong = false;
         m_trackPose.reset();
