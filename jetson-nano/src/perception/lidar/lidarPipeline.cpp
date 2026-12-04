@@ -1,6 +1,9 @@
 #include "perception/lidar/lidarPipeline.hpp"
 
+#include <cmath>
+
 #include "localization/ekf/se2.hpp"
+#include "utils/mathHelpers.hpp"
 
 LidarPipeline::LidarPipeline(EkfInterface& ekf, const PoseBuffer& odom, const MapLayer* staticMap, const MapLayer* localMap)
     : m_ekf(ekf),
@@ -66,11 +69,20 @@ std::optional<Pose> LidarPipeline::initialGuess(int64_t tRefUs) const {
 }
 
 FrameOutcome LidarPipeline::gate(const IcpResult& result, const Pose& tInit) {
-    // TODO(#151): if result.staticCorrespondences < LIDAR_GATE_MIN_STATIC, return TOO_FEW_STATIC
-    // TODO(#151): if the distance from tInit to result.pose is over LIDAR_GATE_MAX_CORRECTION_IN, or the wrapped
-    //             heading change is over LIDAR_GATE_MAX_CORRECTION_RAD, return CORRECTION_TOO_LARGE
-    (void)result;
-    (void)tInit;
+    // if too few correspondences hit the static layer, reject
+    if (result.staticCorrespondences < LIDAR_GATE_MIN_STATIC) {
+        return FrameOutcome::TOO_FEW_STATIC;
+    }
+
+    // how far ICP moved (in) and turned (rad) the guess, heading the short way around
+    const double moveIn = std::hypot(result.pose.x - tInit.x, result.pose.y - tInit.y);
+    const double turnRad = std::abs(utils::wrapAngle(result.pose.theta - tInit.theta));
+
+    // if ICP moved or turned the guess more than the max correction, reject
+    if (moveIn > LIDAR_GATE_MAX_CORRECTION_IN || turnRad > LIDAR_GATE_MAX_CORRECTION_RAD) {
+        return FrameOutcome::CORRECTION_TOO_LARGE;
+    }
+
     return FrameOutcome::PUBLISHED;
 }
 
