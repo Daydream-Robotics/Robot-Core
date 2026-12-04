@@ -1,0 +1,58 @@
+# Field map sources, VEX V5RC Override 2026-2027
+# Source CAD: official field model 276-9250-000 (2026-04-26).STEP
+#
+# Walls are ideal lines, not CAD: portable competition fields never match the CAD's rail and joint detail,
+# so the map uses the manual's inner faces and per-venue offsets go in field_overrides/<venue>.yaml.
+# Goals and match loaders are rigid, so they come from the CAD. Only what is listed under elements
+# reaches the map: game pieces (276-9250-80x, -81x), tape, tiles and mats never do.
+#
+# field_meshes/override_fixed.obj comes from (run in jetson-nano/):
+#   python ../common-utils/field-map/scripts/step_to_obj.py "276-9250-000 (2026-04-26).STEP" \
+#     --out config/field_meshes/override_fixed.obj --include "*/276-9250-840_*" "*/276-9250-830_*"
+#
+# Then (in jetson-nano/config/):
+#   field_map_tool build field_sources_2026_2027.yaml -o field_3d_2026_2027.yaml
+#   field_map_tool slice field_3d_2026_2027.yaml -o field_override_2026_2027.yaml
+
+# inner wall faces at +-half_width_in (manual: 140.4 in inside), from the tiles up to height_in
+# (top of the 276-7596 perimeter in the CAD). The map stops at the wall top.
+perimeter:
+  half_width_in: 70.2
+  height_in: 11.54
+
+units: mm
+
+# CAD is Y-up with the red driver station at -X. FIELD_FRAME.md: +X away from red,
+# +Y left of +X, so up_axis y alone lands in the field frame. Tile top is CAD y = -11.60 in,
+# lifted to z = 0 so heights match the mount heights in constants.h.
+transform:
+  up_axis: y
+  rotate_deg: 0
+  translate_in: [0.0, 0.0, 11.60]
+
+# CAD seating fixes (moved before anything is sliced). The match loaders are mis-seated in the CAD: the red
+# loader body and its mounts sit 7.91 mm above the tiles, the blue ones 0.05 mm, while the wall bracket (032)
+# is at 3.98 mm on both sides. Both loaders are put level with the bracket: 3.93 mm = 0.1547 in each way.
+adjust:
+  - objects: ["*/276-9250-830_276-9250-831/*"]   # red loader assembly
+    exclude: ["*/276-9250-032"]                  # bracket is already right
+    dz_in: -0.1547
+  - objects: ["*/276-9250-830_276-9250-832/*"]   # blue loader assembly
+    exclude: ["*/276-9250-032"]
+    dz_in: 0.1547
+
+# fasteners and stickers: small, and they change the section every few hundredths of an inch
+fastener_excludes: &fasteners ["*/SBT0832*", "*/NNY_Imperial*", "*/THF0832*", "*/94629A270*", "*/SPTM3*", "*/276-9250-006_AprilTag*"]
+
+sources:
+  # 276-9250-840: center goal, two long neutral goals, red/blue corner goals
+  - name: goal
+    exclude: *fasteners
+    file: field_meshes/override_fixed.obj
+    objects: ["*/276-9250-840_*"]
+
+  # 276-9250-830: red (831) and blue (832) match loaders on the perimeter
+  - name: matchloader
+    exclude: *fasteners
+    file: field_meshes/override_fixed.obj
+    objects: ["*/276-9250-830_*"]

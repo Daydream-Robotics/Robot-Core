@@ -117,6 +117,35 @@ target_link_libraries(static_layer_override_test PRIVATE
         robotcore_static_map
 )
 
+# - - - - - - - [FIELD MAP TOOL] - - - - - - -
+# host only: slices the field CAD into the pre-sliced 2D YAML StaticLayer loads, see common-utils/field-map
+set(FIELD_MAP_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../common-utils/field-map)
+
+add_library(robotcore_field_map STATIC
+        ${FIELD_MAP_DIR}/src/slicer.cpp
+        ${FIELD_MAP_DIR}/src/io.cpp
+)
+
+target_include_directories(robotcore_field_map PUBLIC
+        ${FIELD_MAP_DIR}/include
+)
+
+target_link_libraries(robotcore_field_map PRIVATE
+        yaml-cpp
+)
+
+add_executable(field_map_tool
+        ${FIELD_MAP_DIR}/src/main.cpp
+)
+
+target_include_directories(field_map_tool PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../shared/include
+)
+
+target_link_libraries(field_map_tool PRIVATE
+        robotcore_field_map
+)
+
 # - - - - - - - - - - - - - - [NANO EXECUTABLE] - - - - - - - - - - - - - -
 # only built when jetson-nano/ is the top-level project (DreamSim's add_subdirectory skips it)
 # CMAKE_SOURCE_DIR check instead of PROJECT_IS_TOP_LEVEL, which needs cmake 3.21
