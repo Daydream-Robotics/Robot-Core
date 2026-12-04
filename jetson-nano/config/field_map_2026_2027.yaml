@@ -2,7 +2,7 @@
 # Static field map at scan height z = 8 in, slice [5.82, 8.77) in.
 # Field frame and inches (docs/FIELD_FRAME.md). Walls are the ideal inner faces (per-venue offsets go in
 # field_overrides/), goals and match loaders come from the CAD. Game pieces are never included.
-# Regenerate: field_map_tool slice field_3d_2026_2027.yaml -o field_override_2026_2027.yaml
+# Regenerate: field_map_tool slice field_3d_2026_2027.yaml -o field_map_2026_2027.yaml
 
 frame:
   origin: field_center

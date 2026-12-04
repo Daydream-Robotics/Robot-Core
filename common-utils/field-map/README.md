@@ -1,7 +1,7 @@
 # field-map
 
 How to make the LiDAR static field map from the field CAD. All of this runs on a laptop, not the Nano.
-The robot only loads the finished 2D file, `jetson-nano/config/field_override_<season>.yaml`.
+The robot only loads the finished 2D file, `jetson-nano/config/field_map_<season>.yaml`.
 
 ## Steps
 
@@ -9,7 +9,7 @@ The robot only loads the finished 2D file, `jetson-nano/config/field_override_<s
 |---|---|---|---|
 | 1 | `scripts/step_to_obj.py` | field STEP | `config/field_meshes/<name>.obj` |
 | 2 | `field_map_tool build` | `field_sources_<season>.yaml` + OBJ | `field_3d_<season>.yaml` |
-| 3 | `field_map_tool slice` | `field_3d_<season>.yaml` | `field_override_<season>.yaml` |
+| 3 | `field_map_tool slice` | `field_3d_<season>.yaml` | `field_map_<season>.yaml` |
 | 4 (optional) | `field_map_tool probe` | `field_sources_<season>.yaml` | debug YAML at one height |
 | 5 (optional) | `scripts/plot_field.py` | any of the YAMLs | PNG |
 
@@ -86,7 +86,7 @@ It prints each slice's height range and element count.
 ## 3. Slice at the LiDAR height
 
 ```
-field_map_tool slice field_3d_<season>.yaml -o field_override_<season>.yaml
+field_map_tool slice field_3d_<season>.yaml -o field_map_<season>.yaml
 ```
 
 With no `--height` it uses `LIDAR_0_HEIGHT_IN` from `constants.h`. Pass `--height <in>` for any other
@@ -114,7 +114,7 @@ It takes the same `--tol` and `--ray` options as `build`.
 ## 5. Plot
 
 ```
-python ../../common-utils/field-map/scripts/plot_field.py field_override_<season>.yaml map.png
+python ../../common-utils/field-map/scripts/plot_field.py field_map_<season>.yaml map.png
 python ../../common-utils/field-map/scripts/plot_field.py field_3d_<season>.yaml slices.png --heights 1 4 8
 python ../../common-utils/field-map/scripts/plot_field.py probe.yaml probe.png --raw probe.yaml.raw.yaml --zoom -10 10 -10 10
 ```

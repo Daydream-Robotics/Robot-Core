@@ -1,6 +1,6 @@
 """Draws a field map YAML to a PNG, to check by eye against the game manual.
 
-    python plot_field.py field_override_2026_2027.yaml field.png [--raw probe.yaml.raw.yaml] [--zoom x0 x1 y0 y1]
+    python plot_field.py field_map_2026_2027.yaml field.png [--raw probe.yaml.raw.yaml] [--zoom x0 x1 y0 y1]
     python plot_field.py field_3d_2026_2027.yaml slices.png [--heights 1 4 8 12]
 
 A 2D file (StaticLayer schema) is one plot. A 3D file gets one panel per slice, or only the slices
