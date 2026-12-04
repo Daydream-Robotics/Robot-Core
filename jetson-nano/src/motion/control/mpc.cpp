@@ -671,7 +671,7 @@ void MPCController<Drive, V, F>::predictState(Pose& pose, VecM& omega, double ag
     omega = w_end;
 }
 
-//clears all dynamic data for fresh start (ie. new path segment)
+//clears all dynamic data for a fresh start when the drive is stopped (chained paths use startPath(), which keeps u_prev)
 template<class Drive, std::size_t V, std::size_t F>
 void MPCController<Drive, V, F>::reset() {
     m_x_hat.setZero();
@@ -695,6 +695,15 @@ void MPCController<Drive, V, F>::reset() {
     }
 }
 
+template<class Drive, std::size_t V, std::size_t F>
+void MPCController<Drive, V, F>::startPath() {
+    // last voltage sent, still applied by the drive
+    const VecM uPrev = m_u_prev;
+    // clear the old path's reference and warm start
+    reset();
+    // put the voltage back so the first move is limited from it, not from 0 V
+    m_u_prev = uPrev;
+}
 
 template<class Drive, std::size_t V, std::size_t F>
 MPCController<Drive, V, F>::~MPCController() {

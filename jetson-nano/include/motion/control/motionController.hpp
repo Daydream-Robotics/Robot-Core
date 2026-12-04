@@ -76,4 +76,12 @@ class MotionController {
          * @note This implementaion is optional for child classes
          */
         virtual void reset() {}
+
+        /**
+         * @brief resets for a new path while the drive is still running from the last one
+         * @note optional for child classes: by default it is a full reset()
+         */
+        virtual void startPath() {
+            reset();
+        }
 };

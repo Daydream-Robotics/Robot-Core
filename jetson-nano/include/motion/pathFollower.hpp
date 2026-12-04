@@ -26,6 +26,7 @@ class PathFollower {
 
         /**
          * @brief Loads new trajectory and resets parameters
+         * @note If the drive is still running from the last path, the controller keeps its last command (startPath()), otherwise it resets fully
          * @param path Splined path containing information along the path. must outlive the follower's use of it
          * @param flag Direction of travel
          */
@@ -34,6 +35,7 @@ class PathFollower {
         /**
          * @brief Executes a single clock step of the tracking controller
          * @returns Boolean true if path has reached the end of the path within tolerance
+         * @note Doesn't stop the drive at the end of the path, the last command keeps running. Call stop() after the last path
          */
         bool step();
 
@@ -58,4 +60,6 @@ class PathFollower {
         bool m_isFinished = false; /**< Boolean true if end of path reached */
 
         PathFlag flag = PathFlag::FORWARDS; /**< Direction config parameter */
+
+        bool m_driveStopped = true; ///< true if the last thing sent to the drive was STOP
 };
