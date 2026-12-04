@@ -71,6 +71,7 @@ struct PipelineStats {
     int64_t maxLatencyUs = 0; ///< largest publish minus t_ref so far (us)
     int64_t lastSearchUs = 0; ///< how long the last seed search took (us)
     int64_t maxSearchUs = 0; ///< longest seed search so far (us)
+    int64_t wideRetries = 0; ///< frames whose static share was below LIDAR_WIDE_RETRY_STATIC_SHARE and were aligned again wide
 };
 
 /**
@@ -91,6 +92,10 @@ struct PipelineStats {
  * For LIDAR_WARMUP_FRAMES passing frames after startup, a pose reset or a re-localization, ICP first aligns wide
  * (LIDAR_RELOC_TAU_IN, LIDAR_RELOC_SIGMA_IN) and then refines, both on the static layer only, and the local map
  * isn't updated. A guess a few inches off then pulls in, and the local map only starts from a settled pose.
+ *
+ * Outside the warm-up, a frame whose share of static matches is below LIDAR_WIDE_RETRY_STATIC_SHARE is aligned again
+ * the same wide, static-only way. If the retry's static share is higher it's kept and the warm-up restarts, which
+ * catches a fit the local map is holding at a wrong pose, such as after a shove.
  */
 class LidarPipeline {
 public:
@@ -169,6 +174,14 @@ private:
      * @return std::optional<Eigen::Matrix3d> Nothing if H is too close to singular (LIDAR_GATE_MIN_EIGEN_RATIO).
      */
     static std::optional<Eigen::Matrix3d> covariance(const IcpResult& result, double sigma, uint32_t& healthFlags);
+
+    /**
+     * @brief Share of an ICP result's matches that are on the static layer.
+     *
+     * @param result ICP result.
+     * @return double Static correspondences over all correspondences, 0 if there are none.
+     */
+    static double staticShare(const IcpResult& result);
 
     /**
      * @brief How well an ICP result fits the map, for comparing fits of the same scan.

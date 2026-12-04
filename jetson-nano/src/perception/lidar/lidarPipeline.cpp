@@ -67,13 +67,33 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
     // 4. ICP with this frame's sigma. if warming up, align wide first and use the static layer only, so a guess a few
     // inches off pulls in and the local map can't hold a wrong pose
     const double sigma = m_threshold.sigma();
-    const bool warmingUp = m_warmupFrames > 0;
-    const Icp& icp = warmingUp ? m_relocIcp : m_icp;
+    bool warmingUp = m_warmupFrames > 0;
     Pose start = *tInit;
     if (warmingUp) {
         start = m_relocIcp.align(points, *tInit, LIDAR_RELOC_TAU_IN, LIDAR_RELOC_SIGMA_IN).pose;
     }
-    const IcpResult result = icp.align(points, start, m_threshold.tau(), sigma);
+    IcpResult result = (warmingUp ? m_relocIcp : m_icp).align(points, start, m_threshold.tau(), sigma);
+
+    // if not warming up and the static share is below LIDAR_WIDE_RETRY_STATIC_SHARE, align again wide then refined on
+    // the static layer only. if the retry's static share is higher, keep it and restart the warm-up so the local map
+    // stops adding points
+    if (!warmingUp && staticShare(result) < LIDAR_WIDE_RETRY_STATIC_SHARE) {
+        const Pose wide = m_relocIcp.align(points, *tInit, LIDAR_RELOC_TAU_IN, LIDAR_RELOC_SIGMA_IN).pose;
+        const IcpResult retry = m_relocIcp.align(points, wide, m_threshold.tau(), sigma);
+
+        // released before record() takes the same lock
+        {
+            std::lock_guard<std::mutex> lock(m_statsMutex);
+            ++m_stats.wideRetries;
+        }
+
+        if (staticShare(retry) > staticShare(result)) {
+            result = retry;
+            m_warmupFrames = LIDAR_WARMUP_FRAMES;
+            warmingUp = true;
+        }
+    }
+    const Icp& icp = warmingUp ? m_relocIcp : m_icp;
 
     // 5. if a gate rejects it, try re-localization if it's due, otherwise return that outcome
     const FrameOutcome gated = gate(result, *tInit);
@@ -299,6 +319,14 @@ std::optional<Eigen::Matrix3d> LidarPipeline::covariance(const IcpResult& result
     sigmaIcp(2, 2) = std::max(sigmaIcp(2, 2), LIDAR_COV_FLOOR_RAD * LIDAR_COV_FLOOR_RAD);
 
     return sigmaIcp;
+}
+
+double LidarPipeline::staticShare(const IcpResult& result) {
+    // if there are no matches, return 0
+    if (result.correspondences <= 0) {
+        return 0.0;
+    }
+    return static_cast<double>(result.staticCorrespondences) / result.correspondences;
 }
 
 double LidarPipeline::fitScore(const IcpResult& result) {
