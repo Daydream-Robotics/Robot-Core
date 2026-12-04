@@ -87,6 +87,10 @@ struct PipelineStats {
  * After a seed search finds the pose, the next frames take their guess from the last tracked pose moved by odom.
  * Each one is submitted with its own t_ref and the RELOCALIZED bit. This goes on until main_ekf_'s pose agrees
  * or LIDAR_RELOC_TRACK_FRAMES frames have passed.
+ *
+ * For LIDAR_WARMUP_FRAMES passing frames after startup, a pose reset or a re-localization, ICP first aligns wide
+ * (LIDAR_RELOC_TAU_IN, LIDAR_RELOC_SIGMA_IN) and then refines, both on the static layer only, and the local map
+ * isn't updated. A guess a few inches off then pulls in, and the local map only starts from a settled pose.
  */
 class LidarPipeline {
 public:
@@ -156,7 +160,8 @@ private:
     static FrameOutcome gate(const IcpResult& result, const Pose& tInit);
 
     /**
-     * @brief Measurement covariance Σ_icp ≈ s²·H⁻¹, inflated along weak directions of H.
+     * @brief Measurement covariance Σ_icp ≈ s²·H⁻¹, inflated along weak directions of H, with its x, y and heading
+     * variances floored at LIDAR_COV_FLOOR_XY_IN² and LIDAR_COV_FLOOR_RAD².
      *
      * @param result ICP result, H and the residual come from it.
      * @param sigma The σ ICP used (in), from #147, so H's 1/κ scale from the weights can be taken out.
@@ -243,7 +248,7 @@ private:
     VoxelDownsampler m_downsampler; ///< P_merge and P_hat from the deskewed cloud
     AdaptiveThreshold m_threshold; ///< τ_t and σ_t
     Icp m_icp; ///< registration against the static and local layers
-    Icp m_relocIcp; ///< static layer only, for the seed search, so a local map built at a drifted pose can't pull the seeds
+    Icp m_relocIcp; ///< static layer only, for the seed search and the warm-up, so a local map built at a drifted pose can't pull them
     std::atomic<bool> m_publishing{LIDAR_PUBLISH_ENABLED}; ///< runtime publish switch
     std::shared_ptr<std::atomic<bool>> m_resetPending = std::make_shared<std::atomic<bool>>(false); ///< set by the pose reset callback, cleared by step(), the callback holds its own copy so it stays valid after this pipeline is destroyed
     bool m_checkPending = true; ///< true if the next frame that passes the gates must run the heading check, registration thread only
@@ -253,6 +258,7 @@ private:
     std::optional<Pose> m_trackPose; ///< last re-localized or tracked ICP pose, nothing when not tracking, registration thread only
     Pose m_trackOdom{0.0, 0.0, 0.0}; ///< odom_ekf_ pose at m_trackPose's t_ref, registration thread only
     int m_trackFrames = 0; ///< tracked frames since the last seed search, registration thread only
+    int m_warmupFrames = LIDAR_WARMUP_FRAMES; ///< passing frames left that align wide then static-only and skip the local map, registration thread only
     mutable std::mutex m_statsMutex; ///< guards m_stats
     PipelineStats m_stats; ///< counters since construction
 };

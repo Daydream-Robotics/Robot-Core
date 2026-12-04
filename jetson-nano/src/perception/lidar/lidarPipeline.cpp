@@ -64,9 +64,16 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
         return record(FrameOutcome::NO_GUESS);
     }
 
-    // 4. ICP with this frame's sigma
+    // 4. ICP with this frame's sigma. if warming up, align wide first and use the static layer only, so a guess a few
+    // inches off pulls in and the local map can't hold a wrong pose
     const double sigma = m_threshold.sigma();
-    const IcpResult result = m_icp.align(points, *tInit, m_threshold.tau(), sigma);
+    const bool warmingUp = m_warmupFrames > 0;
+    const Icp& icp = warmingUp ? m_relocIcp : m_icp;
+    Pose start = *tInit;
+    if (warmingUp) {
+        start = m_relocIcp.align(points, *tInit, LIDAR_RELOC_TAU_IN, LIDAR_RELOC_SIGMA_IN).pose;
+    }
+    const IcpResult result = icp.align(points, start, m_threshold.tau(), sigma);
 
     // 5. if a gate rejects it, try re-localization if it's due, otherwise return that outcome
     const FrameOutcome gated = gate(result, *tInit);
@@ -113,7 +120,7 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
     // if the heading check is due, compare the guess with its 90 deg rotations
     ++m_framesSinceCheck;
     if (m_checkPending || m_framesSinceCheck >= LIDAR_AMBIGUITY_EVERY_FRAMES) {
-        const HeadingCheck heading = checkHeading(m_icp, points, *tInit, result, sigma);
+        const HeadingCheck heading = checkHeading(icp, points, *tInit, result, sigma);
 
         // if another rotation clearly fits better, latch the heading as wrong until the next pose reset
         if (heading == HeadingCheck::WRONG) {
@@ -156,10 +163,16 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
     // the guess isn't off, so restart the count toward a seed search
     m_rejectsSinceSearch = 0;
 
+    // if warming up, count this passing frame toward the end of the warm-up
+    if (warmingUp) {
+        --m_warmupFrames;
+    }
+
     // feed the correction into the threshold only for a frame that passed every check and has a covariance
     m_threshold.update(*tInit, result.pose);
-    // if there's a local map, add this frame's points at the ICP pose and drop voxels out of range or too old
-    if (m_localMap) {
+    // if there's a local map and the warm-up is over, add this frame's points at the ICP pose and drop voxels out of
+    // range or too old
+    if (m_localMap && !warmingUp) {
         m_localMap->update(down.merge, result.pose, cloud->tRefUs);
         m_localMap->pruneOutside(result.pose, LIDAR_R_MAX, cloud->tRefUs);
     }
@@ -280,6 +293,11 @@ std::optional<Eigen::Matrix3d> LidarPipeline::covariance(const IcpResult& result
         }
     }
 
+    // floor the x, y and heading variances, since 1/N over many points makes Σ smaller than the real error
+    sigmaIcp(0, 0) = std::max(sigmaIcp(0, 0), LIDAR_COV_FLOOR_XY_IN * LIDAR_COV_FLOOR_XY_IN);
+    sigmaIcp(1, 1) = std::max(sigmaIcp(1, 1), LIDAR_COV_FLOOR_XY_IN * LIDAR_COV_FLOOR_XY_IN);
+    sigmaIcp(2, 2) = std::max(sigmaIcp(2, 2), LIDAR_COV_FLOOR_RAD * LIDAR_COV_FLOOR_RAD);
+
     return sigmaIcp;
 }
 
@@ -362,11 +380,13 @@ FrameOutcome LidarPipeline::relocalized(const IcpResult& found, const Pose& odom
     m_trackOdom = odomAtRef;
     m_trackFrames = 0;
 
-    // reset the threshold and local map since they were built at the wrong pose, and check the heading next frame
+    // reset the threshold and local map since they were built at the wrong pose, restart the warm-up, and check the
+    // heading next frame
     m_threshold.reset();
     if (m_localMap) {
         m_localMap->reset();
     }
+    m_warmupFrames = LIDAR_WARMUP_FRAMES;
     m_checkPending = true;
 
     return record(FrameOutcome::RELOCALIZED);
@@ -392,13 +412,14 @@ FrameOutcome LidarPipeline::publish(const IcpResult& result, const Eigen::Matrix
 }
 
 void LidarPipeline::applyPendingReset() {
-    // if a reset is pending, clear it, reset the threshold, end any track, restart the search count, clear a wrong heading,
-    // and check the heading on the next frame
+    // if a reset is pending, clear it, reset the threshold, end any track, restart the search count and the warm-up,
+    // clear a wrong heading, and check the heading on the next frame
     if (m_resetPending->exchange(false)) {
         m_threshold.reset();
         m_headingWrong = false;
         m_trackPose.reset();
         m_rejectsSinceSearch = 0;
+        m_warmupFrames = LIDAR_WARMUP_FRAMES;
         m_checkPending = true;
 
         // if there's a local map, clear it since its points are in the old frame
