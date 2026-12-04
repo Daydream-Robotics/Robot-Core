@@ -50,9 +50,18 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
     const double sigma = m_threshold.sigma();
     const IcpResult result = m_icp.align(points, *tInit, m_threshold.tau(), sigma);
 
-    // 5. if a gate rejects it, return that outcome
+    // 5. if a gate rejects it, try re-localization if it's due, otherwise return that outcome
     const FrameOutcome gated = gate(result, *tInit);
     if (gated != FrameOutcome::PUBLISHED) {
+        // due when this rejection makes the streak a multiple of LIDAR_RELOC_REJECTS, only for a guess that's off,
+        // and not while the heading is latched wrong, since that publishes nothing until the next pose reset
+        const bool guessOff = gated == FrameOutcome::TOO_FEW_STATIC || gated == FrameOutcome::CORRECTION_TOO_LARGE;
+        const bool due = LIDAR_RELOC_ENABLED && guessOff && !m_headingWrong && (stats().rejectStreak + 1) % LIDAR_RELOC_REJECTS == 0;
+        if (due) {
+            if (const std::optional<IcpResult> found = relocalize(points, *tInit, sigma)) {
+                return relocalized(*found, sigma, *cloud, tRef, nowUs);
+            }
+        }
         return record(gated);
     }
 
@@ -238,10 +247,12 @@ HeadingCheck LidarPipeline::checkHeading(const std::vector<Eigen::Vector2d>& poi
 }
 
 std::optional<IcpResult> LidarPipeline::relocalize(const std::vector<Eigen::Vector2d>& points, const Pose& tInit, double sigma) const {
+    // align from every -1, 0, +1 step in x, y and heading around the guess, 26 seeds
     std::vector<IcpResult> fits;
     for (int i = -1; i <= 1; ++i) {
         for (int j = -1; j <= 1; ++j) {
             for (int k = -1; k <= 1; ++k) {
+                // if it's the guess itself, skip it since it was just rejected
                 if (i == 0 && j == 0 && k == 0) {
                     continue;
                 }
@@ -250,17 +261,20 @@ std::optional<IcpResult> LidarPipeline::relocalize(const std::vector<Eigen::Vect
             }
         }
     }
-    
+
+    // best converged fit with enough static correspondences
     const IcpResult* best = nullptr;
     for (const IcpResult& fit : fits) {
         if (fit.converged && fit.staticCorrespondences >= LIDAR_GATE_MIN_STATIC && (!best || fitScore(fit) > fitScore(*best))) {
             best = &fit;
         }
     }
+    // if no fit qualifies or the best scores below LIDAR_RELOC_MIN_SCORE, return nothing
     if (!best || fitScore(*best) < LIDAR_RELOC_MIN_SCORE) {
         return std::nullopt;
     }
 
+    // if a fit that ended more than a seed step away scores within LIDAR_AMBIGUITY_MARGIN of the best, return nothing
     for (const IcpResult& fit : fits) {
         const bool farAway = std::hypot(fit.pose.x - best->pose.x, fit.pose.y - best->pose.y) > LIDAR_RELOC_STEP_IN;
         if (&fit != best && fit.converged && farAway && fitScore(fit) > fitScore(*best) - LIDAR_AMBIGUITY_MARGIN) {
@@ -271,12 +285,14 @@ std::optional<IcpResult> LidarPipeline::relocalize(const std::vector<Eigen::Vect
 }
 
 FrameOutcome LidarPipeline::relocalized(const IcpResult& found, double sigma, const DeskewedCloud& cloud, int64_t tRef, int64_t nowUs) {
+    // reset the threshold and local map since they were built at the wrong pose, and check the heading next frame
     m_threshold.reset();
     if (m_localMap) {
         m_localMap->reset();
     }
     m_checkPending = true;
 
+    // health bits, RELOCALIZED plus the cloud's
     uint32_t flags = lidar_health::RELOCALIZED;
     if (cloud.singleSensor) {
         flags |= lidar_health::SINGLE_SENSOR;
