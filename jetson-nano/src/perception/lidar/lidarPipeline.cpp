@@ -285,13 +285,6 @@ std::optional<IcpResult> LidarPipeline::relocalize(const std::vector<Eigen::Vect
 }
 
 FrameOutcome LidarPipeline::relocalized(const IcpResult& found, double sigma, const DeskewedCloud& cloud, int64_t tRef, int64_t nowUs) {
-    // reset the threshold and local map since they were built at the wrong pose, and check the heading next frame
-    m_threshold.reset();
-    if (m_localMap) {
-        m_localMap->reset();
-    }
-    m_checkPending = true;
-
     // health bits, RELOCALIZED plus the cloud's
     uint32_t flags = lidar_health::RELOCALIZED;
     if (cloud.singleSensor) {
@@ -300,7 +293,19 @@ FrameOutcome LidarPipeline::relocalized(const IcpResult& found, double sigma, co
     if (cloud.dropped > 0) {
         flags |= lidar_health::DROPPED_POINTS;
     }
-    return publish(found, sigma, flags, tRef, nowUs, FrameOutcome::RELOCALIZED);
+    const FrameOutcome outcome = publish(found, sigma, flags, tRef, nowUs, FrameOutcome::RELOCALIZED);
+
+    // if the found pose had a covariance, reset the threshold and local map since they were built at the wrong pose,
+    // and check the heading next frame
+    if (outcome != FrameOutcome::SINGULAR) {
+        m_threshold.reset();
+        if (m_localMap) {
+            m_localMap->reset();
+        }
+        m_checkPending = true;
+    }
+
+    return outcome;
 }
 
 FrameOutcome LidarPipeline::publish(const IcpResult& result, double sigma, uint32_t flags, int64_t tRef, int64_t nowUs, FrameOutcome outcome) {
