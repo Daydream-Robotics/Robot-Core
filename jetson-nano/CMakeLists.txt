@@ -64,6 +64,7 @@ add_library(robotcore_lidar STATIC
     src/perception/lidar/voxelDownsample.cpp
     src/perception/lidar/icp.cpp
     src/mapping/staticLayer.cpp
+    src/mapping/dynamicLayer.cpp
 )
 target_include_directories(robotcore_lidar PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
