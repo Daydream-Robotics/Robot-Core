@@ -1,5 +1,6 @@
 #include "perception/lidar/lidarPipeline.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include "localization/ekf/se2.hpp"
@@ -9,7 +10,10 @@ LidarPipeline::LidarPipeline(EkfInterface& ekf, const PoseBuffer& odom, const Ma
     : m_ekf(ekf),
       m_odom(odom),
       m_icp(staticMap, localMap, IcpMapMode::STATIC_PLUS_LOCAL) {
-    // TODO(#151): m_ekf.onPoseReset() -> set m_resetPending, so step() resets on its own thread
+        // on a pose reset, only mark it, step() applies it on the registration thread
+        m_ekf.onPoseReset([this](const StampedPose&) {
+        m_resetPending = true;
+    });
 }
 
 void LidarPipeline::addScan(const RobotScan& scan) {
@@ -17,20 +21,77 @@ void LidarPipeline::addScan(const RobotScan& scan) {
 }
 
 FrameOutcome LidarPipeline::step(int64_t nowUs) {
-    // TODO(#151): applyPendingReset()
-    // TODO(#151): 1. m_merger.build(m_odom), if nothing or no points return record(NO_CLOUD)
-    // TODO(#151): 2. m_downsampler.doubleDownsample(cloud), convert P_hat to Eigen points
-    // TODO(#151): 3. initialGuess(cloud.tRefUs), if nothing return record(NO_GUESS)
-    // TODO(#151): 4. m_icp.align(points, tInit, m_threshold.tau(), m_threshold.sigma()),
-    //             then m_threshold.update(tInit, result.pose), then the local map update (#145) with P_merge
-    // TODO(#151): 5. gate(result, tInit), if it rejects return record(that outcome)
-    //             covariance(result, flags), if nothing return record(SINGULAR)
-    //             set SINGLE_SENSOR, NOT_CONVERGED and DROPPED_POINTS in flags from the cloud and the result
-    // TODO(#151): if publishing, submitLidarMeasurement({t_ref, result.pose, cov, flags}),
-    //             store nowUs - t_ref as the latency, return record(PUBLISHED), otherwise record(NOT_PUBLISHING)
+    // apply a pose reset from the EKF thread before this frame
+    applyPendingReset();
+
+    // 1. deskew and merge the newest sweeps to t_ref, if there's nothing new return NO_CLOUD
+    const std::optional<DeskewedCloud> cloud = m_merger.build(m_odom);
+    if (!cloud) {
+        return record(FrameOutcome::NO_CLOUD);
+    }
+
+    // 2. downsample, then copy P_hat into ICP's point type, robot frame at t_ref
+    const DownsampledCloud down = m_downsampler.doubleDownsample(*cloud);
+    std::vector<Eigen::Vector2d> points;
+    points.reserve(down.icp.size());
+    for (const DeskewedPoint& p : down.icp) {
+        points.emplace_back(p.xIn, p.yIn);
+    }
+
+    // 3. main's pose at t_ref as the guess, if there's none return NO_GUESS
+    const int64_t tRef = static_cast<int64_t>(cloud->tRefUs);
+    const std::optional<Pose> tInit = initialGuess(tRef);
+    if (!tInit) {
+        return record(FrameOutcome::NO_GUESS);
+    }
+
+    // 4. ICP with this frame's sigma, then feed the correction back into the threshold
+    const double sigma = m_threshold.sigma();
+    const IcpResult result = m_icp.align(points, *tInit, m_threshold.tau(), sigma);
+    m_threshold.update(*tInit, result.pose);
+    // TODO(#145): update the local map with down.merge at result.pose
+
+    // 5. if a gate rejects it, return that outcome
+    const FrameOutcome gated = gate(result, *tInit);
+    if (gated != FrameOutcome::PUBLISHED) {
+        return record(gated);
+    }
+
+    // health bits from the cloud and the ICP result
+    uint32_t flags = 0;
+    if (cloud->singleSensor) {
+        flags |= lidar_health::SINGLE_SENSOR;
+    }
+    if (cloud->dropped > 0) {
+        flags |= lidar_health::DROPPED_POINTS;
+    }
+    if (!result.converged) {
+        flags |= lidar_health::NOT_CONVERGED;
+    }
+
+    // covariance, if H is too close to singular return SINGULAR
+    const std::optional<Eigen::Matrix3d> cov = covariance(result, sigma, flags);
+    if (!cov) {
+        return record(FrameOutcome::SINGULAR);
+    }
+
+    // if publishing is off, count it without submitting
+    if (!m_publishing) {
+        return record(FrameOutcome::NOT_PUBLISHING);
+    }
+
+    // submit, stamped with t_ref
+    m_ekf.submitLidarMeasurement(LidarMeasurement{tRef, result.pose, *cov, flags});
+
+    // publish time minus t_ref, released before record() takes the same lock
+    {
+        std::lock_guard<std::mutex> lock(m_statsMutex);
+        m_stats.lastLatencyUs = nowUs - tRef;
+        m_stats.maxLatencyUs = std::max(m_stats.maxLatencyUs, m_stats.lastLatencyUs);
+    }
+
     // TODO(#151): re-localization from nearby seeds after LIDAR_RELOC_REJECTS rejections, if LIDAR_RELOC_ENABLED
-    (void)nowUs;
-    return record(FrameOutcome::NO_CLOUD);
+    return record(FrameOutcome::PUBLISHED);
 }
 
 void LidarPipeline::setPublishing(bool enabled) {
@@ -86,23 +147,80 @@ FrameOutcome LidarPipeline::gate(const IcpResult& result, const Pose& tInit) {
     return FrameOutcome::PUBLISHED;
 }
 
-std::optional<Eigen::Matrix3d> LidarPipeline::covariance(const IcpResult& result, uint32_t& healthFlags) {
-    // TODO(#151): eigen-decompose result.hessian (SelfAdjointEigenSolver)
-    // TODO(#151): if the smallest eigenvalue is below LIDAR_GATE_MIN_EIGEN_RATIO of the largest, return nothing
-    // TODO(#151): Σ = s² · H⁻¹ with s² from result.meanResidual (A8 units: in², rad²)
-    // TODO(#151): for each eigenvector weaker than LIDAR_DEGENERATE_EIGEN_RATIO of the largest, add
-    //             LIDAR_DEGENERATE_SIGMA_IN² along it and set lidar_health::DEGENERATE
-    (void)result;
-    (void)healthFlags;
-    return std::nullopt;
+std::optional<Eigen::Matrix3d> LidarPipeline::covariance(const IcpResult& result, double sigma, uint32_t& healthFlags) {
+    // same kernel scale ICP used (in²), H carries a factor of 1 / kappa from the weights
+    const double kappa = (sigma / 3.0) * (sigma / 3.0);
+
+    // eigenvalues of H smallest first, and their directions as columns
+    const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> eig(result.hessian);
+    if (eig.info() != Eigen::Success) {
+        return std::nullopt;
+    }
+    const Eigen::Vector3d lambda = eig.eigenvalues();
+    const Eigen::Matrix3d vecs = eig.eigenvectors();
+
+    // if H has no constraint or its weakest direction is too weak to trust, return nothing
+    if (lambda(2) <= 0.0 || lambda(0) < LIDAR_GATE_MIN_EIGEN_RATIO * lambda(2)) {
+        return std::nullopt;
+    }
+
+    // residual variance s² from the weighted mean residual
+    const double s2 = result.meanResidual * result.meanResidual;
+
+    // build Σ one direction of H at a time
+    Eigen::Matrix3d sigmaIcp = Eigen::Matrix3d::Zero();
+    for (Eigen::Index i = 0; i < 3; ++i) {
+        const Eigen::Vector3d v = vecs.col(i);
+
+        // if this direction is weak, give it a large variance and flag it, otherwise s² over its eigenvalue
+        double variance = 0.0;
+        if (lambda(i) < LIDAR_DEGENERATE_EIGEN_RATIO * lambda(2)) {
+            variance = LIDAR_DEGENERATE_SIGMA_IN * LIDAR_DEGENERATE_SIGMA_IN;
+            healthFlags |= lidar_health::DEGENERATE;
+        }
+        else {
+            variance = kappa * s2 / lambda(i);
+        }
+
+        sigmaIcp += variance * v * v.transpose();
+    }
+
+    return sigmaIcp;
 }
 
 void LidarPipeline::applyPendingReset() {
-    // TODO(#151): if m_resetPending is set, clear it, m_threshold.reset(), and reset the local map (#145)
+    // if a reset is pending, clear it and reset the threshold
+    if (m_resetPending.exchange(false)) {
+        m_threshold.reset();
+        // TODO(#145): reset the local map
+    }
 }
 
 FrameOutcome LidarPipeline::record(FrameOutcome outcome) {
-    // TODO(#151): under m_statsMutex, count outcome, and update rejectStreak (gate rejections add 1,
-    //             PUBLISHED and NOT_PUBLISHING reset it, NO_CLOUD and NO_GUESS leave it)
+    std::lock_guard<std::mutex> lock(m_statsMutex);
+
+    // count this outcome
+    ++m_stats.outcomes[static_cast<std::size_t>(outcome)];
+
+    switch (outcome) {
+        // a gate rejection adds to the streak
+        case FrameOutcome::TOO_FEW_STATIC:
+        case FrameOutcome::CORRECTION_TOO_LARGE:
+        case FrameOutcome::SINGULAR:
+            ++m_stats.rejectStreak;
+            break;
+
+        // a frame that passed every gate ends the streak, published or not
+        case FrameOutcome::PUBLISHED:
+        case FrameOutcome::NOT_PUBLISHING:
+            m_stats.rejectStreak = 0;
+            break;
+
+        // no cloud or no guess leaves the streak as it is
+        case FrameOutcome::NO_CLOUD:
+        case FrameOutcome::NO_GUESS:
+            break;
+    }
+
     return outcome;
 }

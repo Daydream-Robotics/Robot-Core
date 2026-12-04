@@ -132,10 +132,11 @@ private:
      * @brief Measurement covariance Σ_icp ≈ s²·H⁻¹, inflated along weak directions of H.
      *
      * @param result ICP result, H and the residual come from it.
+     * @param sigma The σ ICP used (in), from #147, so H's 1/κ scale from the weights can be taken out.
      * @param healthFlags DEGENERATE is set here if a direction was inflated.
      * @return std::optional<Eigen::Matrix3d> Nothing if H is too close to singular (LIDAR_GATE_MIN_EIGEN_RATIO).
      */
-    static std::optional<Eigen::Matrix3d> covariance(const IcpResult& result, uint32_t& healthFlags);
+    static std::optional<Eigen::Matrix3d> covariance(const IcpResult& result, double sigma, uint32_t& healthFlags);
 
     /**
      * @brief Applies a pending pose reset: resets the threshold and the local map. Registration thread only.
