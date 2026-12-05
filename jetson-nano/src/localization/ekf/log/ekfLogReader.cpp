@@ -1,9 +1,329 @@
 #include "localization/ekf/log/ekfLogReader.hpp"
 
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+#include <type_traits>
+
+namespace {
+
+/**
+ * @brief Splits text at every separator, keeping empty parts.
+ *
+ * @param text Text to split.
+ * @param separator ',' between columns, ';' inside a list column.
+ * @return std::vector<std::string> The parts, empty for empty text.
+ */
+std::vector<std::string> splitString(const std::string& text, char separator) {
+    // if the text is empty, return no parts
+    if (text.empty()) {
+        return {};
+    }
+
+    std::stringstream stream(text);
+    std::string part;
+    std::vector<std::string> parts;
+
+    // each part between separators
+    while (std::getline(stream, part, separator)) {
+        parts.push_back(part);
+    }
+
+    // if the text ends with the separator add the empty last part getline skips
+    if (text.back() == separator) {
+        parts.push_back("");
+    }
+
+    return parts;
+}
+
+/**
+ * @brief Reads a whole column as an integer.
+ *
+ * @param text Column text.
+ * @return std::optional<int64_t> The value, nothing if the text is empty or not all of it is a number.
+ */
+std::optional<int64_t> intValue(const std::string& text) {
+    // if the text is empty return nothing
+    if (text.empty()) {
+        return std::nullopt;
+    }
+
+    char* end = nullptr;
+    const long long value = std::strtoll(text.c_str(), &end, 10);
+
+    // if any character wasn't part of the number return nothing
+    if (end != text.c_str() + text.size()) {
+        return std::nullopt;
+    }
+
+    return static_cast<int64_t>(value);
+}
+
+/**
+ * @brief Reads a whole column as a double, exact for values written with exactString().
+ *
+ * @param text Column text.
+ * @return std::optional<double> The value, nothing if the text is empty or not all of it is a number.
+ */
+std::optional<double> doubleValue(const std::string& text) {
+    // if the text is empty return nothing
+    if (text.empty()) {
+        return std::nullopt;
+    }
+
+    char* end = nullptr;
+    const double value = std::strtod(text.c_str(), &end);
+
+    // if any character wasn't part of the number, return nothing
+    if (end != text.c_str() + text.size()) {
+        return std::nullopt;
+    }
+
+    return value;
+}
+
+/**
+ * @brief Reads a column written by boolString().
+ *
+ * @param text Column text.
+ * @return std::optional<bool> true for "1", false for "0", nothing otherwise.
+ */
+std::optional<bool> boolValue(const std::string& text) {
+    // "1" is true, "0" is false anything else returns nothing
+    if (text == "1") {
+        return true;
+    }
+    else if (text == "0") {
+        return false;
+    }
+    return std::nullopt;
+}
+
+/**
+ * @brief Reads a list column written by joinedString().
+ *
+ * @tparam T Element type, floats read with doubleValue() and integers with intValue().
+ * @param text Column text, values joined with ';'.
+ * @return std::optional<std::vector<T>> The values, empty for an empty column, nothing if one doesn't parse.
+ */
+template<class T>
+std::optional<std::vector<T>> listValue(const std::string& text) {
+    std::vector<T> values;
+
+    // each value in the column, joined with ';'
+    for (const std::string& part : splitString(text, ';')) {
+        // parse as a double for floating types, otherwise as an integer
+        if constexpr (std::is_floating_point_v<T>) {
+            const std::optional<double> v = doubleValue(part);
+
+            // if a value doesn't parse return nothing
+            if (!v) {
+                return std::nullopt;
+            }
+            values.push_back(static_cast<T>(*v));
+        }
+        else {
+            const std::optional<int64_t> v = intValue(part);
+
+            // if a value doesn't parse return nothing
+            if (!v) {
+                return std::nullopt;
+            }
+            values.push_back(static_cast<T>(*v));
+        }
+    }
+
+    return values;
+}
+
+/**
+ * @brief Reads a matrix written row by row, starting at one column.
+ *
+ * @tparam Matrix Fixed-size Eigen matrix.
+ * @param row Columns of one row.
+ * @param first Column of the (0, 0) entry.
+ * @return std::optional<Matrix> The matrix, nothing if an entry doesn't parse.
+ */
+template<class Matrix>
+std::optional<Matrix> matrixValue(const std::vector<std::string>& row, std::size_t first) {
+    Matrix out = Matrix::Zero();
+
+    // entries row by row starting at column first
+    for (Eigen::Index r = 0; r < out.rows(); ++r) {
+        for (Eigen::Index c = 0; c < out.cols(); ++c) {
+            const std::optional<double> v = doubleValue(row[first + static_cast<std::size_t>(r * out.cols() + c)]);
+
+            // if an entry doesn't parse return nothing
+            if (!v) {
+                return std::nullopt;
+            }
+            out(r, c) = *v;
+        }
+    }
+
+    return out;
+}
+
+/**
+ * @brief Reads one stream's file, checks its header, and splits every row into columns.
+ *
+ * @param dir Run folder.
+ * @param stream Stream to read.
+ * @param required If false, a missing file reads as no rows.
+ * @return std::optional<std::vector<std::vector<std::string>>> The rows, nothing if a required file is missing, the
+ * header isn't ekfLogHeader(stream), or a row has a different column count than the header.
+ */
+std::optional<std::vector<std::vector<std::string>>> readRows(const std::string& dir, EkfLogStream stream, bool required) {
+    using Rows = std::vector<std::vector<std::string>>;
+
+    const std::string path = dir + "/" + ekfLogFileName(stream);
+    std::ifstream file(path);
+
+    // if the file didn't open return nothing if it's required, otherwise no rows
+    if (!file.is_open()) {
+        if (required) {
+            return std::nullopt;
+        }
+        return Rows{};
+    }
+
+    // if the first line isn't this stream's header return nothing
+    std::string header;
+    if (!std::getline(file, header) || header != ekfLogHeader(stream)) {
+        return std::nullopt;
+    }
+
+    // column count from the header
+    const std::size_t columns = splitString(header, ',').size();
+
+    // each row split into columns skipping empty lines
+    Rows rows;
+    std::string line;
+    while (std::getline(file, line)) {
+        if (line.empty()) {
+            continue;
+        }
+
+        std::vector<std::string> row = splitString(line, ',');
+
+        // if a row has a different column count than the header return nothing
+        if (row.size() != columns) {
+            return std::nullopt;
+        }
+        rows.push_back(std::move(row));
+    }
+
+    return rows;
+}
+
+/**
+ * @brief Reads a sample.csv row.
+ *
+ * @param row Columns, in ekfLogHeader(EkfLogStream::SAMPLE) order.
+ * @return std::optional<SerialLink::Sample> The sample, nothing if a column doesn't parse.
+ */
+std::optional<SerialLink::Sample> sampleRecord(const std::vector<std::string>& row) {
+    // TODO(#192): tNanoUs, stateSeq, then imeRad, wheelRad, imeStepRad, wheelStepRad with listValue<double>
+    // TODO(#192): positionsKnown, omegaRadS listValue<float>, groupFlags and wheelFlags listValue<uint8_t>
+    // TODO(#192): status, lastRequestId, lastError, batteryMv, ctrlAxes (listValue<int8_t>, must have 4), ctrlButtons, rxErrors
+    (void)row;
+    return std::nullopt;
+}
+
+/**
+ * @brief Reads a heading.csv row.
+ *
+ * @param row Columns t0Us, t1Us, valid, dTheta.
+ * @return std::optional<HeadingRecord> The record, nothing if a column doesn't parse.
+ */
+std::optional<HeadingRecord> headingRecord(const std::vector<std::string>& row) {
+    // TODO(#192): t0Us, t1Us, valid, dTheta, and set record.dTheta only if valid is true
+    (void)row;
+    return std::nullopt;
+}
+
+/**
+ * @brief Reads an inputs.csv row.
+ *
+ * @param row Columns, in ekfLogHeader(EkfLogStream::INPUTS) order.
+ * @return std::optional<OdomInputs> The inputs, nothing if a column doesn't parse.
+ */
+std::optional<OdomInputs> inputsRecord(const std::vector<std::string>& row) {
+    // TODO(#192): tUs, dt, dsPar, dsPerp, dsLeft, dsRight, dTheta, then the four valid flags
+    (void)row;
+    return std::nullopt;
+}
+
+/**
+ * @brief Reads an odom.csv row.
+ *
+ * @param row Columns, in ekfLogHeader(EkfLogStream::ODOM) order.
+ * @return std::optional<OdomRecord> The record, nothing if a column doesn't parse.
+ */
+std::optional<OdomRecord> odomRecord(const std::vector<std::string>& row) {
+    // TODO(#192): tUs, state from columns 1-6, cov with matrixValue<OdomEkf::Cov>(row, 7)
+    // TODO(#192): health from column 43: four rejected, four offered, slip, predictOnly
+    (void)row;
+    return std::nullopt;
+}
+
+/**
+ * @brief Reads a main.csv or reset.csv row.
+ *
+ * @param row Columns tUs, x, y, theta, then the covariance row by row.
+ * @return std::optional<StampedPose> The pose, nothing if a column doesn't parse.
+ */
+std::optional<StampedPose> stampedPoseRecord(const std::vector<std::string>& row) {
+    // TODO(#192): tUs, x, y, theta, cov with matrixValue<Eigen::Matrix3d>(row, 4)
+    (void)row;
+    return std::nullopt;
+}
+
+/**
+ * @brief Reads an update.csv row.
+ *
+ * @param row Columns, in ekfLogHeader(EkfLogStream::UPDATE) order.
+ * @return std::optional<UpdateRecord> The record, nothing if a column doesn't parse or the source is out of range.
+ */
+std::optional<UpdateRecord> updateRecord(const std::vector<std::string>& row) {
+    // TODO(#192): cycleUs, measurement tUs, source (must be below MEASUREMENT_SOURCE_COUNT), x, y, theta
+    // TODO(#192): measurement cov with matrixValue<Eigen::Matrix3d>(row, 6), healthFlags, accepted, nis, tooOld
+    // TODO(#192): result.tUs and result.source copied from the measurement, the logger doesn't write them twice
+    (void)row;
+    return std::nullopt;
+}
+
+/**
+ * @brief Reads a truth.csv row.
+ *
+ * @param row Columns tUs, x, y, theta.
+ * @return std::optional<TruthRecord> The record, nothing if a column doesn't parse.
+ */
+std::optional<TruthRecord> truthRecord(const std::vector<std::string>& row) {
+    // TODO(#192): tUs, x, y, theta
+    (void)row;
+    return std::nullopt;
+}
+
+/**
+ * @brief Reads an event.csv row.
+ *
+ * @param row Columns tUs, event.
+ * @return std::optional<EventRecord> The record, nothing if the time doesn't parse or the name isn't resume, pause or cap.
+ */
+std::optional<EventRecord> eventRecord(const std::vector<std::string>& row) {
+    // TODO(#192): tUs, then "resume", "pause" or "cap" to the matching EkfLogEvent
+    (void)row;
+    return std::nullopt;
+}
+
+}
+
 std::optional<EkfLog> readEkfLog(const std::string& dir) {
-    // TODO(#192): for each stream, open dir/ekfLogFileName(stream), check the first line equals ekfLogHeader(stream)
-    // TODO(#192): parse each row back into its record (std::strtod / std::strtoll), in the same column order the logger writes
-    // TODO(#192): truth.csv is optional, every other missing file or bad row returns nullopt
+    // TODO(#192): for each stream, readRows(dir, stream, stream != EkfLogStream::TRUTH), if it fails return nothing
+    // TODO(#192): parse each row with that stream's *Record(), push_back into the matching EkfLog vector
+    // TODO(#192): if any row returns nothing, return nothing
     (void)dir;
     return std::nullopt;
 }
