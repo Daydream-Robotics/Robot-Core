@@ -3,6 +3,8 @@
 #include "shared/include/config/constants.h"
 #include "shared/include/protocol/serial.hpp"
 
+#include "jetson-nano/include/localization/ekf/odomInputs.hpp"
+
 #include <vector>
 #include <optional>
 #include <atomic>
@@ -178,7 +180,7 @@ public:
      * @brief gets the current velocity of the parallel tracking wheel or drive motors
      * @returns velocity in inches per second
      */
-    VelocityResult getParallelVel();
+    VelocityResult getParallelVel(const OdomInputs& inputs);
 
     /**
      * @brief Starts the background odom task, if it isn't already running
@@ -196,7 +198,7 @@ private:
     OdomConfig m_config;
 
     // stores the latest global position and heading on the robot
-    Pose m_currentPosition = {0, 0, 0};
+    Pose m_currentPose = {0, 0, 0};
 
     // ROTS mutex to keep data task safe
     // ! pros::Mutex m_mutex;
@@ -206,7 +208,7 @@ private:
      * @note This function is safe to be called continuously in a background task
      * @warning In the case of an IMU failure this function stops updating the latest position
      */
-    void updatePose(void);
+    void updatePose(const OdomInputs &inputs);
 
     /**
      * @brief Returns struct of distances travelled by Odometry Wheels
@@ -215,13 +217,13 @@ private:
      *          or TRACKING_WHEEL_ERROR with no travel when both are down. A wheel with no valid
      *          previous reading (just reconnected) counts as down for that frame
      */
-    WheelTravelResult getOdomWheelTravel(void);
+    WheelTravelResult getOdomWheelTravel(const OdomInputs& inputs);
 
     /**
      * @brief Returns struct of distances travelled by drive encoders since the saved previous readings
      * @note sets up the per-motor baselines when they aren't ready, so only updatePose() should call it
      */
-    DriveTravelResult getDriveEncoderTravel(void);
+    DriveTravelResult getDriveEncoderTravel(const OdomInputs& inputs);
 
     /**
      * @brief Yaw straight from the IMU
@@ -248,8 +250,6 @@ private:
 
     // previous state tracking
     double m_prevTheta = 0;
-    double m_prevParallel = 0;
-    double m_prevPerpendicular = 0;
     double m_prevLeft = 0;
     double m_prevRight = 0;
     std::vector<std::optional<double>> m_prevLeftMotorPositions;
