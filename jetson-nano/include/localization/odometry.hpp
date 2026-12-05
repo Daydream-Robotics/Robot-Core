@@ -1,10 +1,8 @@
 #pragma once
 
-// PROS Odometry class (newest version, from 2927a1a), kept for when it gets ported.
-// ! Brain-only: pulls in main.h. Include from odometry.cpp only, never from code the Nano builds.
+#include "shared/include/config/constants.h"
+#include "shared/include/protocol/serial.hpp"
 
-#include "main.h"
-#include "localization/odometry.hpp"
 #include <vector>
 #include <optional>
 #include <atomic>
@@ -117,7 +115,7 @@ public:
      * @brief Constructs Odometry tracking instance
      * @param config The physical odometry dimensions of the robot
      */
-    Odometry(OdomConfig config);
+    Odometry(OdomConfig config, const SerialLink& serialLink);
     
     /**
      * @brief Gets the robot's latest pose
@@ -201,7 +199,7 @@ private:
     Pose m_currentPosition = {0, 0, 0};
 
     // ROTS mutex to keep data task safe
-    pros::Mutex m_mutex;
+    // ! pros::Mutex m_mutex;
 
     /**
      * @brief Calculates and updates the robot's global pose
@@ -236,7 +234,6 @@ private:
      * @param group The motor group to average
      * @returns The average velocity in RPM of the motors with valid readings, or PROS_ERR_F if none are valid
      */
-    static double averageMotorGroupVelocities(const pros::MotorGroup& group);
 
     /**
      * @brief Background task entry point, started by startTask()
@@ -244,9 +241,11 @@ private:
     static void odomTask();
 
     // handle of the one background odom task, guarded by m_taskMutex
-    pros::task_t m_taskHandle = nullptr;
-    pros::Mutex m_taskMutex;
+    // ! pros::task_t m_taskHandle = nullptr;
+    // ! pros::Mutex m_taskMutex;
   
+    const SerialLink& m_serialLink; ///< reference to the SerialLink instance for communication with the brain
+
     // previous state tracking
     double m_prevTheta = 0;
     double m_prevParallel = 0;
