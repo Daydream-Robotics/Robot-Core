@@ -8,6 +8,13 @@
 #include <thread>
 #include <vector>
 
+static double mathToHeading(double angle) {
+    return utils::wrapAngle(std::numbers::pi / 2.0 - angle);
+}
+
+static double headingToMath(double heading) {
+    return utils::wrapAngle(std::numbers::pi / 2.0 - heading);
+}
 
 static std::optional<double>
 averageMotorDelta(const std::vector<std::optional<double>> &previous,
@@ -100,70 +107,22 @@ void Odometry::updatePose(const OdomInputs &inputs) {
                 m_config.driveTrackWidth;
         }
 
-        YawResult yawResult = getIMUYaw();
-
-        if (yawResult.error != OdomError::NONE) {
-
-            // IMU may have lost its original heading reference
-            if (yawResult.error != OdomError::IMU_COMMUNICATION_ERROR) {
-                m_imuNeedsRebase = true;
-            }
-
-            if (!encoderHeadingAvailable && m_initialized) {
-                m_lastOdomError = yawResult.error;
-                return;
-            }
-        }
-
-        double theta_rad;
-
-        if (yawResult.error == OdomError::NONE) {
-            theta_rad = utils::wrapAngle(yawResult.yaw);
-
-            if (m_usingEncoderHeading && m_initialized) {
-                // Estimate movement during this final encoder interval
-                double recoveryDelta =
-                    encoderHeadingAvailable ? encoderHeading : 0.0;
-
-                double estimatedTheta =
-                    utils::wrapAngle(m_prevTheta + recoveryDelta);
-
-                if (m_imuNeedsRebase) {
-                    // ! m_mutex.take();
-
-                    m_headingOffset = utils::wrapAngle(
-                        m_headingOffset +
-                        utils::wrapAngle(estimatedTheta - theta_rad));
-
-                    // ! m_mutex.give();
-                }
-
-                // Preserve the actual rotation during this update
-                m_prevTheta = utils::wrapAngle(theta_rad - recoveryDelta);
-
-                m_usingEncoderHeading = false;
-            }
-
-            m_imuNeedsRebase = false;
-        } else {
+        double headingChange = 0.0; // CCW positive, in radians
+        if (inputs.imuValid) {
+            headingChange = -inputs.dTheta; // IMU heading change is CW positive, so negate it
+            m_usingEncoderHeading = false;
+        } else if (encoderHeadingAvailable) {
+            headingChange = encoderHeading;
             m_usingEncoderHeading = true;
-            theta_rad = utils::wrapAngle(m_prevTheta + encoderHeading);
+        } else {
+            m_lastOdomError = OdomError::IMU_COMMUNICATION_ERROR;
+            return;
         }
+
+        double theta_rad = utils::wrapAngle(m_prevTheta + headingChange);
 
         if (!m_initialized) {
-            m_prevTheta = theta_rad;
-            m_lastRawTheta = theta_rad;
-
-            if (yawResult.error != OdomError::NONE && !encoderHeadingAvailable){
-                m_lastOdomError = yawResult.error;
-                return;
-            }
-
-            m_usingEncoderHeading = (yawResult.error != OdomError::NONE);
-            m_lastOdomError = m_usingEncoderHeading ? OdomError::IMU_FALLBACK
-                                                    : OdomError::NONE;
             m_initialized = true;
-            return;
         }
 
         // Calculate distance travelled by the drive encoders or tracking
@@ -251,23 +210,23 @@ void Odometry::updatePose(const OdomInputs &inputs) {
     }
 
     Position Odometry::getPosition() {
-        m_mutex.take();
+        // ! m_mutex.take();
         Position pos = {m_currentPose.x, m_currentPose.y};
-        m_mutex.give();
+        // ! m_mutex.give();
         return pos;
     }
 
     double Odometry::getPosX() {
-        m_mutex.take();
+        // ! m_mutex.take();
         double x = m_currentPose.x;
-        m_mutex.give();
+        // ! m_mutex.give();
         return x;
     }
 
     double Odometry::getPosY() {
-        m_mutex.take();
+        // ! m_mutex.take();
         double y = m_currentPose.y;
-        m_mutex.give();
+        // ! m_mutex.give();
         return y;
     }
 
@@ -286,9 +245,9 @@ void Odometry::updatePose(const OdomInputs &inputs) {
                 return imuResult;
             }
 
-            m_mutex.take();
+            // ! m_mutex.take();
             const double offset = m_headingOffset;
-            m_mutex.give();
+            // ! m_mutex.give();
 
             // raw yaw + offset is the math angle, convert it to a field heading
             // like Pose::theta
@@ -297,9 +256,9 @@ void Odometry::updatePose(const OdomInputs &inputs) {
 
         // updatePose() is on encoder heading (IMU down, or just back and not
         // rebased yet)
-        m_mutex.take();
+        // ! m_mutex.take();
         const double heading = mathToHeading(m_lastRawTheta + m_headingOffset);
-        m_mutex.give();
+        // ! m_mutex.give();
 
         return {heading, OdomError::NONE};
     }
@@ -353,7 +312,7 @@ void Odometry::updatePose(const OdomInputs &inputs) {
 
         // get perpendicular value if valid
         if (inputs.perpValid) {
-            result.travel.perpendicular = inputs.dsPerp;
+            result.travel.perpendicular = -inputs.dsPerp;
         } else {
             result.error = OdomError::PERPENDICULAR_WHEEL_ERROR;
             return result;
