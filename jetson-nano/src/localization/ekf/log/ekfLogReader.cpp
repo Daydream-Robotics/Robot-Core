@@ -15,7 +15,7 @@ namespace {
  * @return std::vector<std::string> The parts, empty for empty text.
  */
 std::vector<std::string> splitString(const std::string& text, char separator) {
-    // if the text is empty, return no parts
+    // if the text is empty return no parts
     if (text.empty()) {
         return {};
     }
@@ -75,7 +75,7 @@ std::optional<double> doubleValue(const std::string& text) {
     char* end = nullptr;
     const double value = std::strtod(text.c_str(), &end);
 
-    // if any character wasn't part of the number, return nothing
+    // if any character wasn't part of the number return nothing
     if (end != text.c_str() + text.size()) {
         return std::nullopt;
     }
@@ -268,9 +268,39 @@ std::optional<HeadingRecord> headingRecord(const std::vector<std::string>& row) 
  * @return std::optional<OdomInputs> The inputs, nothing if a column doesn't parse.
  */
 std::optional<OdomInputs> inputsRecord(const std::vector<std::string>& row) {
-    // TODO(#192): tUs, dt, dsPar, dsPerp, dsLeft, dsRight, dTheta, then the four valid flags
-    (void)row;
-    return std::nullopt;
+    // time, then the travel and heading change, then the valid flags
+    const std::optional<int64_t> tUs = intValue(row[0]);
+    const std::optional<double> dt = doubleValue(row[1]);
+    const std::optional<double> dsPar = doubleValue(row[2]);
+    const std::optional<double> dsPerp = doubleValue(row[3]);
+    const std::optional<double> dsLeft = doubleValue(row[4]);
+    const std::optional<double> dsRight = doubleValue(row[5]);
+    const std::optional<double> dTheta = doubleValue(row[6]);
+    const std::optional<bool> parValid = boolValue(row[7]);
+    const std::optional<bool> perpValid = boolValue(row[8]);
+    const std::optional<bool> imeValid = boolValue(row[9]);
+    const std::optional<bool> imuValid = boolValue(row[10]);
+
+    // if a column doesn't parse return nothing
+    if (!tUs || !dt || !dsPar || !dsPerp || !dsLeft || !dsRight || !dTheta ||
+        !parValid || !perpValid || !imeValid || !imuValid) {
+        return std::nullopt;
+    }
+
+    OdomInputs in;
+    in.tUs = *tUs;
+    in.dt = *dt;
+    in.dsPar = *dsPar;
+    in.dsPerp = *dsPerp;
+    in.dsLeft = *dsLeft;
+    in.dsRight = *dsRight;
+    in.dTheta = *dTheta;
+    in.parValid = *parValid;
+    in.perpValid = *perpValid;
+    in.imeValid = *imeValid;
+    in.imuValid = *imuValid;
+
+    return in;
 }
 
 /**
@@ -343,9 +373,31 @@ std::optional<TruthRecord> truthRecord(const std::vector<std::string>& row) {
  * @return std::optional<EventRecord> The record, nothing if the time doesn't parse or the name isn't resume, pause or cap.
  */
 std::optional<EventRecord> eventRecord(const std::vector<std::string>& row) {
-    // TODO(#192): tUs, then "resume", "pause" or "cap" to the matching EkfLogEvent
-    (void)row;
-    return std::nullopt;
+    const std::optional<int64_t> tUs = intValue(row[0]);
+
+    // if the time doesn't parse return nothing
+    if (!tUs) {
+        return std::nullopt;
+    }
+
+    EventRecord record;
+    record.tUs = *tUs;
+
+    // event name to its EkfLogEvent if the name isn't known return nothing
+    if (row[1] == "resume") {
+        record.event = EkfLogEvent::RESUME;
+    }
+    else if (row[1] == "pause") {
+        record.event = EkfLogEvent::PAUSE;
+    }
+    else if (row[1] == "cap") {
+        record.event = EkfLogEvent::CAP;
+    }
+    else {
+        return std::nullopt;
+    }
+
+    return record;
 }
 
 }
@@ -375,7 +427,7 @@ ReplayHeadingSource::ReplayHeadingSource(const std::vector<HeadingRecord>& recor
 std::optional<double> ReplayHeadingSource::headingIncrement(int64_t t0Us, int64_t t1Us) const {
     const auto found = m_byInterval.find({t0Us, t1Us});
 
-    // if this interval wasn't logged, count a miss and return nothing
+    // if this interval wasn't logged count a miss and return nothing
     if (found == m_byInterval.end()) {
         ++m_misses;
         return std::nullopt;
