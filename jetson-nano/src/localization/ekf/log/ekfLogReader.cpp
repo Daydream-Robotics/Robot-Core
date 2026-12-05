@@ -323,9 +323,26 @@ std::optional<OdomRecord> odomRecord(const std::vector<std::string>& row) {
  * @return std::optional<StampedPose> The pose, nothing if a column doesn't parse.
  */
 std::optional<StampedPose> stampedPoseRecord(const std::vector<std::string>& row) {
-    // TODO(#192): tUs, x, y, theta, cov with matrixValue<Eigen::Matrix3d>(row, 4)
-    (void)row;
-    return std::nullopt;
+    // tUs, x, y, theta
+    const std::optional<int64_t> tUs = intValue(row[0]);
+    const std::optional<double> x = doubleValue(row[1]);
+    const std::optional<double> y = doubleValue(row[2]);
+    const std::optional<double> theta = doubleValue(row[3]);
+
+    // covariance row by row from column 4
+    const std::optional<Eigen::Matrix3d> cov = matrixValue<Eigen::Matrix3d>(row, 4);
+
+    // if a column doesn't parse return nothing
+    if (!tUs || !x || !y || !theta || !cov) {
+        return std::nullopt;
+    }
+
+    StampedPose pose;
+    pose.tUs = *tUs;
+    pose.pose = Pose{*x, *y, *theta};
+    pose.cov = *cov;
+
+    return pose;
 }
 
 /**
