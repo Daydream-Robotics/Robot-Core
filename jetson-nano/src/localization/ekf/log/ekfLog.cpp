@@ -239,6 +239,13 @@ uint64_t EkfLogger::dropped() const {
     return m_dropped;
 }
 
+void EkfLogger::waitForWriter() {
+    std::unique_lock<std::mutex> lock(m_queueMutex);
+
+    // wait until the writer thread has taken the queue or the logger is closed
+    m_takenCv.wait(lock, [this]() { return m_queue.empty() || !m_open; });
+}
+
 void EkfLogger::setPaused(bool paused, int64_t tUs) {
     // if the state doesn't change, return
     if (paused == m_paused) {
@@ -511,6 +518,9 @@ void EkfLogger::writerLoop() {
         batch.swap(m_queue);
         const bool open = m_open;
         lock.unlock();
+
+        // wake anything waiting for the queue to be taken
+        m_takenCv.notify_all();
 
         // write each row and a newline to its stream's file
         for (const Row& row : batch) {

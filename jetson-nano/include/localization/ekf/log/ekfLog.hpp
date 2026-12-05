@@ -112,6 +112,12 @@ public:
     uint64_t dropped() const;
 
     /**
+     * @brief Blocks until the writer thread has taken every queued row, for writing a whole log at once without
+     * dropping rows. Returns right away if the logger is closed.
+     */
+    void waitForWriter();
+
+    /**
      * @brief Pauses or resumes logging, for skipping the time the brain is disabled.
      *
      * Writes a PAUSE or RESUME row to event.csv only when the state changes, so it can be called every cycle.
@@ -251,6 +257,7 @@ private:
     std::deque<Row> m_queue; ///< rows waiting to be written
     std::mutex m_queueMutex; ///< guards m_queue
     std::condition_variable m_queueCv; ///< wakes the writer thread when a row is queued or on close()
+    std::condition_variable m_takenCv; ///< signalled by the writer thread each time it takes the queue
     std::thread m_writer; ///< runs writerLoop()
     std::atomic<bool> m_open{false}; ///< true between open() and close()
     std::atomic<uint64_t> m_dropped{0}; ///< rows dropped since open()

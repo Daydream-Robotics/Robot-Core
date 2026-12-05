@@ -6,6 +6,8 @@
 #include <sstream>
 #include <type_traits>
 
+#include "config/constants.h"
+
 namespace {
 
 /**
@@ -603,10 +605,75 @@ std::optional<EkfLog> readEkfLog(const std::string& dir) {
 }
 
 bool writeEkfLog(const EkfLog& log, const std::string& dir) {
-    // TODO(#192): open an EkfLogger on dir, call the matching log*() for every record of every stream, close it
-    (void)log;
-    (void)dir;
-    return false;
+    EkfLogger logger;
+
+    // if the folder can't be opened return false
+    if (!logger.open(dir)) {
+        return false;
+    }
+
+    // unpause with the log's first RESUME so the output has the same events, otherwise resume at 0
+    std::size_t firstEvent = 0;
+    if (!log.events.empty() && log.events[0].event == EkfLogEvent::RESUME) {
+        logger.setPaused(false, log.events[0].tUs);
+        firstEvent = 1;
+    }
+    else {
+        logger.setPaused(false, 0);
+    }
+
+    std::size_t written = 0;
+    const auto pace = [&]() {
+        // every half queue of rows wait for the writer thread to take them
+        ++written;
+        if (written % (EKF_LOG_QUEUE_MAX / 2) == 0) {
+            logger.waitForWriter();
+        }
+    };
+
+    // the rest of the events in order
+    for (std::size_t i = firstEvent; i < log.events.size(); ++i) {
+        logger.logEvent(log.events[i].tUs, log.events[i].event);
+        pace();
+    }
+
+    // every other stream's records in order
+    for (const SerialLink::Sample& sample : log.samples) {
+        logger.logSample(sample);
+        pace();
+    }
+    for (const HeadingRecord& heading : log.heading) {
+        logger.logHeading(heading.t0Us, heading.t1Us, heading.dTheta);
+        pace();
+    }
+    for (const OdomInputs& input : log.inputs) {
+        logger.logInputs(input);
+        pace();
+    }
+    for (const OdomRecord& odom : log.odom) {
+        logger.logOdom(odom.tUs, odom.state, odom.cov, odom.health);
+        pace();
+    }
+    for (const StampedPose& pose : log.main) {
+        logger.logMain(pose);
+        pace();
+    }
+    for (const UpdateRecord& update : log.updates) {
+        logger.logUpdate(update);
+        pace();
+    }
+    for (const StampedPose& pose : log.resets) {
+        logger.logReset(pose);
+        pace();
+    }
+    for (const TruthRecord& truth : log.truth) {
+        logger.logTruth(truth.tUs, truth.pose);
+        pace();
+    }
+
+    // write what's left and return false if a row was dropped
+    logger.close();
+    return logger.dropped() == 0;
 }
 
 ReplayHeadingSource::ReplayHeadingSource(const std::vector<HeadingRecord>& records) {
