@@ -16,15 +16,21 @@ bool writeEkfLog(const EkfLog& log, const std::string& dir) {
 }
 
 ReplayHeadingSource::ReplayHeadingSource(const std::vector<HeadingRecord>& records) {
-    // TODO(#192): fill m_byInterval with {t0Us, t1Us} -> dTheta for every record
-    (void)records;
+    // store each logged interval's answer, keyed by its start and end
+    for (const HeadingRecord& record : records) {
+        m_byInterval[{record.t0Us, record.t1Us}] = record.dTheta;
+    }
 }
 
 std::optional<double> ReplayHeadingSource::headingIncrement(int64_t t0Us, int64_t t1Us) const {
-    // TODO(#192): if {t0Us, t1Us} is in m_byInterval return its answer, otherwise count a miss and return nothing
-    (void)t0Us;
-    (void)t1Us;
-    return std::nullopt;
+    const auto found = m_byInterval.find({t0Us, t1Us});
+
+    // if this interval wasn't logged, count a miss and return nothing
+    if (found == m_byInterval.end()) {
+        ++m_misses;
+        return std::nullopt;
+    }
+    return found->second;
 }
 
 std::size_t ReplayHeadingSource::misses() const {
