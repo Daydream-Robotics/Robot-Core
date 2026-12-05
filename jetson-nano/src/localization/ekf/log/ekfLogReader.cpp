@@ -310,10 +310,47 @@ std::optional<OdomInputs> inputsRecord(const std::vector<std::string>& row) {
  * @return std::optional<OdomRecord> The record, nothing if a column doesn't parse.
  */
 std::optional<OdomRecord> odomRecord(const std::vector<std::string>& row) {
-    // TODO(#192): tUs, state from columns 1-6, cov with matrixValue<OdomEkf::Cov>(row, 7)
-    // TODO(#192): health from column 43: four rejected, four offered, slip, predictOnly
-    (void)row;
-    return std::nullopt;
+    // time
+    const std::optional<int64_t> tUs = intValue(row[0]);
+    // state x, y, theta, v_x, v_y, omega from column 1
+    const std::optional<OdomEkf::State> state = matrixValue<OdomEkf::State>(row, 1);
+    // covariance row by row from column 7
+    const std::optional<OdomEkf::Cov> cov = matrixValue<OdomEkf::Cov>(row, 7);
+    // row gate counters from column 43, rejected then offered
+    const std::optional<int64_t> rejectedPar = intValue(row[43]);
+    const std::optional<int64_t> rejectedPerp = intValue(row[44]);
+    const std::optional<int64_t> rejectedIme = intValue(row[45]);
+    const std::optional<int64_t> rejectedImu = intValue(row[46]);
+    const std::optional<int64_t> offeredPar = intValue(row[47]);
+    const std::optional<int64_t> offeredPerp = intValue(row[48]);
+    const std::optional<int64_t> offeredIme = intValue(row[49]);
+    const std::optional<int64_t> offeredImu = intValue(row[50]);
+    // this cycle's slip and predict-only flags
+    const std::optional<bool> slipThisCycle = boolValue(row[51]);
+    const std::optional<bool> predictOnly = boolValue(row[52]);
+
+    // if a column doesn't parse return nothing
+    if (!tUs || !state || !cov || !rejectedPar || !rejectedPerp || !rejectedIme || !rejectedImu ||
+        !offeredPar || !offeredPerp || !offeredIme || !offeredImu || !slipThisCycle || !predictOnly) {
+        return std::nullopt;
+    }
+
+    OdomRecord record;
+    record.tUs = *tUs;
+    record.state = *state;
+    record.cov = *cov;
+    record.health.rejectedPar = static_cast<uint32_t>(*rejectedPar);
+    record.health.rejectedPerp = static_cast<uint32_t>(*rejectedPerp);
+    record.health.rejectedIme = static_cast<uint32_t>(*rejectedIme);
+    record.health.rejectedImu = static_cast<uint32_t>(*rejectedImu);
+    record.health.offeredPar = static_cast<uint32_t>(*offeredPar);
+    record.health.offeredPerp = static_cast<uint32_t>(*offeredPerp);
+    record.health.offeredIme = static_cast<uint32_t>(*offeredIme);
+    record.health.offeredImu = static_cast<uint32_t>(*offeredImu);
+    record.health.slipThisCycle = *slipThisCycle;
+    record.health.predictOnly = *predictOnly;
+
+    return record;
 }
 
 /**
