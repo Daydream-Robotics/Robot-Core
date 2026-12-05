@@ -542,14 +542,64 @@ std::optional<EventRecord> eventRecord(const std::vector<std::string>& row) {
     return record;
 }
 
+/**
+ * @brief Reads one stream's file and parses every row into a record.
+ *
+ * @tparam Record Record type the parser returns.
+ * @tparam Parse Function taking a row and returning std::optional<Record>.
+ * @param dir Run folder.
+ * @param stream Stream to read.
+ * @param required If false, a missing file reads as no records.
+ * @param parse Parser for this stream's rows.
+ * @param out Vector the records are added to.
+ * @return bool False if the file doesn't read or a row doesn't parse.
+ */
+template<class Record, class Parse>
+bool readRecords(const std::string& dir, EkfLogStream stream, bool required, Parse parse, std::vector<Record>& out) {
+    const auto rows = readRows(dir, stream, required);
+
+    // if the file doesn't read return false
+    if (!rows) {
+        return false;
+    }
+
+    // parse each row into a record
+    out.reserve(rows->size());
+    for (const std::vector<std::string>& row : *rows) {
+        const std::optional<Record> record = parse(row);
+
+        // if a row doesn't parse return false
+        if (!record) {
+            return false;
+        }
+        out.push_back(*record);
+    }
+
+    return true;
+}
+
 }
 
 std::optional<EkfLog> readEkfLog(const std::string& dir) {
-    // TODO(#192): for each stream, readRows(dir, stream, stream != EkfLogStream::TRUTH), if it fails return nothing
-    // TODO(#192): parse each row with that stream's *Record(), push_back into the matching EkfLog vector
-    // TODO(#192): if any row returns nothing, return nothing
-    (void)dir;
-    return std::nullopt;
+    EkfLog log;
+
+    // every stream's rows parsed into its records, truth.csv may be missing
+    const bool ok = readRecords(dir, EkfLogStream::SAMPLE, true, sampleRecord, log.samples)
+                    && readRecords(dir, EkfLogStream::HEADING, true, headingRecord, log.heading)
+                    && readRecords(dir, EkfLogStream::INPUTS, true, inputsRecord, log.inputs)
+                    && readRecords(dir, EkfLogStream::ODOM, true, odomRecord, log.odom)
+                    && readRecords(dir, EkfLogStream::MAIN, true, stampedPoseRecord, log.main)
+                    && readRecords(dir, EkfLogStream::UPDATE, true, updateRecord, log.updates)
+                    && readRecords(dir, EkfLogStream::RESET, true, stampedPoseRecord, log.resets)
+                    && readRecords(dir, EkfLogStream::TRUTH, false, truthRecord, log.truth)
+                    && readRecords(dir, EkfLogStream::EVENT, true, eventRecord, log.events);
+
+    // if a stream doesn't read or a row doesn't parse return nothing
+    if (!ok) {
+        return std::nullopt;
+    }
+
+    return log;
 }
 
 bool writeEkfLog(const EkfLog& log, const std::string& dir) {
