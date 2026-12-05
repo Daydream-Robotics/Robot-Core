@@ -389,11 +389,46 @@ std::optional<StampedPose> stampedPoseRecord(const std::vector<std::string>& row
  * @return std::optional<UpdateRecord> The record, nothing if a column doesn't parse or the source is out of range.
  */
 std::optional<UpdateRecord> updateRecord(const std::vector<std::string>& row) {
-    // TODO(#192): cycleUs, measurement tUs, source (must be below MEASUREMENT_SOURCE_COUNT), x, y, theta
-    // TODO(#192): measurement cov with matrixValue<Eigen::Matrix3d>(row, 6), healthFlags, accepted, nis, tooOld
-    // TODO(#192): result.tUs and result.source copied from the measurement, the logger doesn't write them twice
-    (void)row;
-    return std::nullopt;
+    // cycle, measurement time and source, pose, covariance from column 6, health, then the gate result
+    const std::optional<int64_t> cycleUs = intValue(row[0]);
+    const std::optional<int64_t> tUs = intValue(row[1]);
+    const std::optional<int64_t> source = intValue(row[2]);
+    const std::optional<double> x = doubleValue(row[3]);
+    const std::optional<double> y = doubleValue(row[4]);
+    const std::optional<double> theta = doubleValue(row[5]);
+    const std::optional<Eigen::Matrix3d> cov = matrixValue<Eigen::Matrix3d>(row, 6);
+    const std::optional<int64_t> healthFlags = intValue(row[15]);
+    const std::optional<bool> accepted = boolValue(row[16]);
+    const std::optional<double> nis = doubleValue(row[17]);
+    const std::optional<bool> tooOld = boolValue(row[18]);
+
+    // if a column doesn't parse return nothing
+    if (!cycleUs || !tUs || !source || !x || !y || !theta ||
+        !cov || !healthFlags || !accepted || !nis || !tooOld) {
+        return std::nullopt;
+    }
+
+    // if the source isn't a MeasurementSource return nothing
+    if (*source < 0 || *source >= static_cast<int64_t>(MEASUREMENT_SOURCE_COUNT)) {
+        return std::nullopt;
+    }
+
+    UpdateRecord record;
+    record.cycleUs = *cycleUs;
+    record.measurement.tUs = *tUs;
+    record.measurement.source = static_cast<MeasurementSource>(*source);
+    record.measurement.pose = Pose{*x, *y, *theta};
+    record.measurement.cov = *cov;
+    record.measurement.healthFlags = static_cast<uint32_t>(*healthFlags);
+    record.result.accepted = *accepted;
+    record.result.nis = *nis;
+    record.tooOld = *tooOld;
+
+    // result time and source from the measurement
+    record.result.tUs = record.measurement.tUs;
+    record.result.source = record.measurement.source;
+
+    return record;
 }
 
 /**
