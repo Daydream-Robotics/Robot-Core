@@ -238,9 +238,27 @@ std::optional<SerialLink::Sample> sampleRecord(const std::vector<std::string>& r
  * @return std::optional<HeadingRecord> The record, nothing if a column doesn't parse.
  */
 std::optional<HeadingRecord> headingRecord(const std::vector<std::string>& row) {
-    // TODO(#192): t0Us, t1Us, valid, dTheta, and set record.dTheta only if valid is true
-    (void)row;
-    return std::nullopt;
+    // t0Us, t1Us, valid, dTheta
+    const std::optional<int64_t> t0Us = intValue(row[0]);
+    const std::optional<int64_t> t1Us = intValue(row[1]);
+    const std::optional<bool> valid = boolValue(row[2]);
+    const std::optional<double> dTheta = doubleValue(row[3]);
+
+    // if a column doesn't parse return nothing
+    if (!t0Us || !t1Us || !valid || !dTheta) {
+        return std::nullopt;
+    }
+
+    HeadingRecord record;
+    record.t0Us = *t0Us;
+    record.t1Us = *t1Us;
+
+    // if the IMU answered keep its heading change
+    if (*valid) {
+        record.dTheta = *dTheta;
+    }
+
+    return record;
 }
 
 /**
@@ -301,9 +319,21 @@ std::optional<UpdateRecord> updateRecord(const std::vector<std::string>& row) {
  * @return std::optional<TruthRecord> The record, nothing if a column doesn't parse.
  */
 std::optional<TruthRecord> truthRecord(const std::vector<std::string>& row) {
-    // TODO(#192): tUs, x, y, theta
-    (void)row;
-    return std::nullopt;
+    // tUs, x, y, theta
+    const std::optional<int64_t> tUs = intValue(row[0]);
+    const std::optional<double> x = doubleValue(row[1]);
+    const std::optional<double> y = doubleValue(row[2]);
+    const std::optional<double> theta = doubleValue(row[3]);
+
+    // if a column doesn't parse return nothing
+    if (!tUs || !x || !y || !theta) {
+        return std::nullopt;
+    }
+
+    TruthRecord record;
+    record.tUs = *tUs;
+    record.pose = Pose{*x, *y, *theta};
+    return record;
 }
 
 /**
