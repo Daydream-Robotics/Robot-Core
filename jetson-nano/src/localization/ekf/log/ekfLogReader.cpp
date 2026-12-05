@@ -2,6 +2,7 @@
 
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <type_traits>
 
@@ -224,11 +225,63 @@ std::optional<std::vector<std::vector<std::string>>> readRows(const std::string&
  * @return std::optional<SerialLink::Sample> The sample, nothing if a column doesn't parse.
  */
 std::optional<SerialLink::Sample> sampleRecord(const std::vector<std::string>& row) {
-    // TODO(#192): tNanoUs, stateSeq, then imeRad, wheelRad, imeStepRad, wheelStepRad with listValue<double>
-    // TODO(#192): positionsKnown, omegaRadS listValue<float>, groupFlags and wheelFlags listValue<uint8_t>
-    // TODO(#192): status, lastRequestId, lastError, batteryMv, ctrlAxes (listValue<int8_t>, must have 4), ctrlButtons, rxErrors
-    (void)row;
-    return std::nullopt;
+    // every Sample field in declaration order, each list column joined with ';'
+    const std::optional<int64_t> tNanoUs = intValue(row[0]);
+    const std::optional<int64_t> stateSeq = intValue(row[1]);
+    const std::optional<std::vector<double>> imeRad = listValue<double>(row[2]);
+    const std::optional<std::vector<double>> wheelRad = listValue<double>(row[3]);
+    const std::optional<std::vector<double>> imeStepRad = listValue<double>(row[4]);
+    const std::optional<std::vector<double>> wheelStepRad = listValue<double>(row[5]);
+    const std::optional<bool> positionsKnown = boolValue(row[6]);
+    const std::optional<std::vector<float>> omegaRadS = listValue<float>(row[7]);
+    const std::optional<std::vector<uint8_t>> groupFlags = listValue<uint8_t>(row[8]);
+    const std::optional<std::vector<uint8_t>> wheelFlags = listValue<uint8_t>(row[9]);
+    const std::optional<int64_t> status = intValue(row[10]);
+    const std::optional<int64_t> lastRequestId = intValue(row[11]);
+    const std::optional<int64_t> lastError = intValue(row[12]);
+    const std::optional<int64_t> batteryMv = intValue(row[13]);
+    const std::optional<std::vector<int8_t>> ctrlAxes = listValue<int8_t>(row[14]);
+    const std::optional<int64_t> ctrlButtons = intValue(row[15]);
+    const std::optional<int64_t> rxErrors = intValue(row[16]);
+
+    // if a column doesn't parse return nothing
+    if (!tNanoUs || !stateSeq || !imeRad || !wheelRad || !imeStepRad || !wheelStepRad ||
+        !positionsKnown || !omegaRadS || !groupFlags || !wheelFlags || !status || !lastRequestId ||
+        !lastError || !batteryMv || !ctrlAxes || !ctrlButtons || !rxErrors) {
+        return std::nullopt;
+    }
+
+    SerialLink::Sample sample;
+
+    // if ctrlAxes doesn't have one value per axis return nothing
+    if (ctrlAxes->size() != std::size(sample.ctrlAxes)) {
+        return std::nullopt;
+    }
+
+    sample.tNanoUs = *tNanoUs;
+    sample.stateSeq = static_cast<uint16_t>(*stateSeq);
+    sample.imeRad = *imeRad;
+    sample.wheelRad = *wheelRad;
+    sample.imeStepRad = *imeStepRad;
+    sample.wheelStepRad = *wheelStepRad;
+    sample.positionsKnown = *positionsKnown;
+    sample.omegaRadS = *omegaRadS;
+    sample.groupFlags = *groupFlags;
+    sample.wheelFlags = *wheelFlags;
+    sample.status = static_cast<uint8_t>(*status);
+    sample.lastRequestId = static_cast<uint8_t>(*lastRequestId);
+    sample.lastError = static_cast<uint8_t>(*lastError);
+    sample.batteryMv = static_cast<uint16_t>(*batteryMv);
+
+    // copy each controller axis into the array
+    for (std::size_t i = 0; i < std::size(sample.ctrlAxes); ++i) {
+        sample.ctrlAxes[i] = (*ctrlAxes)[i];
+    }
+
+    sample.ctrlButtons = static_cast<uint16_t>(*ctrlButtons);
+    sample.rxErrors = static_cast<uint16_t>(*rxErrors);
+
+    return sample;
 }
 
 /**
