@@ -70,6 +70,15 @@ All MPC constants are in shared/include/config/constants.h: the `[MPC]` section 
 
 The brain and the Nano must be built from the same shared/ folder (packet layouts and the built-in link config). Changing only the `[MPC]` constants needs just the Nano rebuilt.
 
+## State input (#191)
+- Pose: `main_ekf_`'s newest pose from `EkfLoop::mainPose()`. The EKFs run at 100 Hz and the MPC at 50 Hz, so each MPC step uses the newest estimate, up to about 30 ms old (link latency, plus up to 10 ms waiting for the EKF tick, plus up to 10 ms since the last EKF step). The age is checked every step. When it's over `EKF_POSE_MAX_AGE_US` a warning is printed, at most once per `EKF_POSE_AGE_WARN_US`, with how many steps were over since the last one.
+- Unhealthy EKF (not started, link down, no sample or no `main_ekf_` update for `EKF_STALE_US`): no pose, so the MPC stops the drive.
+- Wheel speeds: the MPC uses the brain's `omegaRadS` (times each group's gear ratio), not `odom_ekf_`'s `twist()`.
+  - The state has one speed per drive group. `twist()` only gives `(v, ω)`, which can't give those on the H and X drives (no `vy`).
+  - The motor model is about wheel speed, which differs from ground speed when the wheels slip.
+  - `twist()` adds filter lag on top of the delay that `drive.age` already covers.
+  - `EkfLoop::odomTwist()` stays in for comparing against `omegaRadS` during #193.
+
 
 ## Tuning:
 ### MPC_DELTA_U_MAX and MPC_DELTA_U_MIN (Slew Rate Limits) (V/step):
