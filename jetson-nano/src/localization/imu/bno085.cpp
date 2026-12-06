@@ -157,6 +157,13 @@ bool BNO085::start() {
 
     // one slot per sample over historySec, allocated now so the read thread doesn't resize it
     m_history.assign(static_cast<size_t>(m_cfg.historySec * m_cfg.rateHz), ThetaSample{});
+
+    // report times from this Config's rate and poll period, the period is updated once the chip confirms it
+    m_clockSync = ImuClockSync(1'000'000.0 / m_cfg.rateHz, 500'000 / m_cfg.pollHz, NANO_IMU_SYNC_WINDOW, NANO_IMU_SYNC_MIN_SAMPLES);
+    m_confirmedPeriodUs = 1'000'000.0 / m_cfg.rateHz;
+    m_lastSkippedLogged = 0;
+    m_healthChecks = 0;
+    m_periodLogged = false;
     
     invalidate();
     m_calibrationSaved = false;
@@ -283,8 +290,16 @@ bool BNO085::configure() {
     }
 
     // heading source, and whether the robot is still (for logs and later zero-velocity updates)
-    return enableReport(GAME_ROTATION_VECTOR, 1'000'000 / m_cfg.rateHz) &&
-           enableReport(STABILITY_CLASSIFIER, 1'000'000 / STABILITY_RATE_HZ);
+    // the clock sync uses the period the chip actually runs at
+    uint32_t headingPeriodUs = 0;
+    if (!enableReport(GAME_ROTATION_VECTOR, 1'000'000 / m_cfg.rateHz, &headingPeriodUs)) {
+        return false;
+    }
+    if (headingPeriodUs > 0) {
+        m_confirmedPeriodUs = static_cast<double>(headingPeriodUs);
+        m_clockSync.setNominalPeriod(m_confirmedPeriodUs);
+    }
+    return enableReport(STABILITY_CLASSIFIER, 1'000'000 / STABILITY_RATE_HZ);
 }
 
 
@@ -362,6 +377,22 @@ void BNO085::run() {
             lastHealthCheck = now;
             m_reportsSinceCheck = 0;
 
+            // if heading reports went missing this second, say how many. a steady STABILITY_RATE_HZ a second would mean
+            // the chip's sequence number counts every sensor's reports, which the clock sync doesn't expect
+            const uint32_t skipped = m_clockSync.skippedReports();
+            if (skipped > m_lastSkippedLogged) {
+                std::fprintf(stderr, "[bno085] %u heading reports missing from the sequence in the last second\n",
+                             skipped - m_lastSkippedLogged);
+            }
+            m_lastSkippedLogged = skipped;
+
+            // once, after a few seconds of reports, log the fitted report period next to the confirmed one
+            if (!m_periodLogged && ++m_healthChecks >= 5) {
+                m_periodLogged = true;
+                std::fprintf(stderr, "[bno085] heading report period: fitted %.1f us, confirmed %.0f us\n",
+                             m_clockSync.periodUs(), m_confirmedPeriodUs);
+            }
+
             // the chip keeps calibration in its own flash, so the next boot starts calibrated
             if (valid && m_cfg.saveCalibration && !m_calibrationSaved) {
                 m_calibrationSaved = true;
@@ -406,6 +437,16 @@ void BNO085::handlePacket(const Packet& p) {
             }
             break;
         case CH_CONTROL:
+            // the chip sends a Get Feature Response on its own when a sensor's rate changes (SH-2 manual 6.5.5), so
+            // keep the clock sync on the heading report's new period
+            if (p.payload[0] == GET_FEATURE_RESPONSE && p.payload.size() >= 9 && p.payload[1] == GAME_ROTATION_VECTOR) {
+                const uint32_t periodUs = static_cast<uint32_t>(le32(&p.payload[5]));
+                if (periodUs > 0) {
+                    std::fprintf(stderr, "[bno085] heading report period is now %u us\n", periodUs);
+                    m_confirmedPeriodUs = static_cast<double>(periodUs);
+                    m_clockSync.setNominalPeriod(m_confirmedPeriodUs);
+                }
+            }
             // the only command run() sends is the calibration save, R0 (byte 5) is its status
             if (p.payload[0] == COMMAND_RESPONSE && p.payload.size() >= 6 && p.payload[2] == CMD_SAVE_DCD) {
                 if (p.payload[5] != 0) {
@@ -451,11 +492,10 @@ void BNO085::handleReports(const Packet& p) {
                 // status byte: bits 1:0 accuracy, bits 7:2 the top 6 bits of the 14-bit delay
                 const uint8_t accuracy = r[2] & 0x03;
                 const int64_t delayTicks = ((r[2] & 0xFC) << 6) | r[3];
-                int64_t tUs = hostIntUs + (referenceTicks + delayTicks) * 100;
-                // a sample can't be newer than the read that brought it
-                if (tUs > p.readUs) {
-                    tUs = p.readUs;
-                }
+                // the poll-period guess, up to half a poll period off, more when the read was late
+                const int64_t guessUs = hostIntUs + (referenceTicks + delayTicks) * 100;
+                // on the Nano's clock from the chip's report sequence, never newer than the read
+                const int64_t tUs = m_clockSync.stamp(r[1], guessUs, p.readUs);
 
                 // unit quaternion i, j, k, real in Q14
                 const double qi = le16(r + 4) * Q14;
@@ -507,11 +547,15 @@ void BNO085::addHeading(int64_t tUs, double yaw, uint8_t accuracy) {
     // the chip's own accuracy estimate decides validity, updated every report
     m_health.accuracy = accuracy;
     m_health.valid = accuracy >= NANO_IMU_ACCURACY_TRUSTED;
+    // gaps in the heading reports' sequence numbers, for checking the chip on the robot
+    m_health.reportsSkipped = m_clockSync.skippedReports();
 }
 
 void BNO085::invalidate() {
     // the next report starts a new unwrap, theta carries on from where it was
     m_haveYaw = false;
+    // and a new report clock fit, the chip's sequence restarts after a reset
+    m_clockSync.reset();
     std::lock_guard<std::mutex> lock(m_mutex);
     m_health.valid = false;
     m_health.accuracy = 0;
@@ -570,7 +614,7 @@ std::optional<double> BNO085::thetaAt(int64_t tUs) const {
     return std::nullopt;
 }
 
-bool BNO085::enableReport(uint8_t reportId, uint32_t intervalUs) {
+bool BNO085::enableReport(uint8_t reportId, uint32_t intervalUs, uint32_t* actualUsOut) {
     // Set Feature: ID, report, flags, change sensitivity (2), report interval (4), batch interval (4), sensor config (4)
     std::vector<uint8_t> cmd(17, 0);
     cmd[0] = SET_FEATURE;
@@ -593,6 +637,9 @@ bool BNO085::enableReport(uint8_t reportId, uint32_t intervalUs) {
         return false;
     }
     const uint32_t actualUs = static_cast<uint32_t>(le32(&p.payload[5]));
+    if (actualUsOut != nullptr) {
+        *actualUsOut = actualUs;
+    }
     if (actualUs != intervalUs) {
         std::fprintf(stderr, "[bno085] report 0x%02X runs every %u us, asked for %u us\n", reportId, actualUs, intervalUs);
     }

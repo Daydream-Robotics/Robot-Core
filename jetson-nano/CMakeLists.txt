@@ -110,6 +110,7 @@ if(ROBOTCORE_BUILD_NANO_EXE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         src/link/serial.cpp
         src/link/serialProtocol.cpp
         src/localization/imu/bno085.cpp
+        src/localization/imu/imuClockSync.cpp
         src/localization/ekf/odomInputs.cpp
         src/localization/ekf/ekfLoop.cpp
         ../shared/src/protocol/serialProtocol.cpp
