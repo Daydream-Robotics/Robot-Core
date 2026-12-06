@@ -90,24 +90,98 @@ std::size_t firstAtOrAfter(const std::vector<Row>& rows, int64_t tUs, TimeOf tim
  */
 std::size_t replaySegment(const EkfLog& in, int64_t startUs, int64_t endUs, const UpdatesByCycle& byCycle,
                           const FullEkfNoise& noise, EkfLog& out) {
-    // TODO(#192): sample range [firstAtOrAfter(samples, startUs), firstAtOrAfter(samples, endUs)), odom row
-    // firstAtOrAfter(odom, startUs), if there's no odom row in the segment return 0
-    // TODO(#192): fresh OdomInputAdapter, OdomEkf, FullEkf(noise), ReplayHeadingSource(in.heading), bool mainStarted
-    // TODO(#192): odom.restore(row.state, row.cov, row.tUs), then convert() the sample at row.tUs to seed the adapter
-    // TODO(#192): odom.onIncrement: submit() byCycle's measurements for inc.t1Us, predict(inc), if mainStarted
-    // push_back main.latest() into out.main
-    // TODO(#192): main.onUpdate: if mainStarted push_back the record into out.updates
-    // TODO(#192): main.onPoseReset: push_back the pose into out.resets
-    // TODO(#192): each later sample in the segment: setPose() every reset in the segment with tUs <= sample.tNanoUs
-    // and set mainStarted, then convert(), and if there are inputs push_back them, step(), push_back the odom row
-    // TODO(#192): return the heading source's misses()
-    (void)in;
-    (void)startUs;
-    (void)endUs;
-    (void)byCycle;
-    (void)noise;
-    (void)out;
-    return 0;
+    // time of a sample, an odom row and a reset
+    const auto sampleTime = [](const SerialLink::Sample& s) {
+        return s.tNanoUs;
+    };
+    const auto odomTime = [](const OdomRecord& o) {
+        return o.tUs;
+    };
+    const auto resetTime = [](const StampedPose& p) {
+        return p.tUs;
+    };
+
+    // one past the segment's last sample
+    const std::size_t lastSample = firstAtOrAfter(in.samples, endUs, sampleTime);
+
+    // if odom_ekf_ didn't step in this segment return no misses
+    const std::size_t odomRow = firstAtOrAfter(in.odom, startUs, odomTime);
+    if (odomRow == in.odom.size() || in.odom[odomRow].tUs >= endUs) {
+        return 0;
+    }
+
+    // if there's no sample at that odom row's time return no misses
+    const OdomRecord& row = in.odom[odomRow];
+    const std::size_t seedSample = firstAtOrAfter(in.samples, row.tUs, sampleTime);
+    if (seedSample >= lastSample || in.samples[seedSample].tNanoUs != row.tUs) {
+        return 0;
+    }
+
+    // fresh filters and the logged heading answers for this segment
+    OdomInputAdapter adapter;
+    OdomEkf odom;
+    FullEkf main(noise);
+    const ReplayHeadingSource heading(in.heading);
+    bool mainStarted = false;
+
+    // restore odom_ekf_ from its first logged step and start the adapter from that step's sample
+    odom.restore(row.state, row.cov, row.tUs);
+    adapter.convert(in.samples[seedSample], heading);
+
+    odom.onIncrement([&](const PoseIncrement& inc) {
+        // submit the measurements the robot's predict took in this cycle
+        const auto found = byCycle.find(inc.t1Us);
+        if (found != byCycle.end()) {
+            for (const PoseMeasurement& m : found->second) {
+                main.submit(m);
+            }
+        }
+
+        main.predict(inc);
+
+        // if main_ekf_ has had its first reset record its pose after this predict
+        if (mainStarted) {
+            out.main.push_back(main.latest());
+        }
+    });
+
+    // if main_ekf_ has had its first reset record each measurement it takes
+    main.onUpdate([&](const UpdateRecord& record) {
+        if (mainStarted) {
+            out.updates.push_back(record);
+        }
+    });
+
+    // record each reset and start recording main_ekf_ from the first one
+    main.onPoseReset([&](const StampedPose& pose) {
+        out.resets.push_back(pose);
+        mainStarted = true;
+    });
+
+    // first logged reset in this segment
+    std::size_t resetRow = firstAtOrAfter(in.resets, startUs, resetTime);
+
+    // each sample after the seed, in order
+    for (std::size_t i = seedSample + 1; i < lastSample; ++i) {
+        const SerialLink::Sample& sample = in.samples[i];
+
+        // reset main_ekf_ with every logged reset in this segment at or before this sample
+        while (resetRow < in.resets.size() && in.resets[resetRow].tUs < endUs &&
+               in.resets[resetRow].tUs <= sample.tNanoUs) {
+            main.setPose(in.resets[resetRow]);
+            ++resetRow;
+        }
+
+        // record the inputs, step odom_ekf_ and record its state, the same order as EkfLoop::cycle()
+        const std::optional<OdomInputs> inputs = adapter.convert(sample, heading);
+        if (inputs) {
+            out.inputs.push_back(*inputs);
+            odom.step(*inputs);
+            out.odom.push_back(OdomRecord{inputs->tUs, odom.state(), odom.covariance(), odom.health()});
+        }
+    }
+
+    return heading.misses();
 }
 
 /**
