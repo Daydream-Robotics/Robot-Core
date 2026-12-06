@@ -120,13 +120,21 @@ const char* sourceName(MeasurementSource source) {
 }
 
 std::pair<double, double> chiSquareMeanBounds(std::size_t n, int dof, double confidence) {
-    // TODO(#192): if n is 0 return {0, 0}
-    // TODO(#192): k = n * dof, lo and hi from chiSquareQuantile() at (1 - confidence) / 2 and (1 + confidence) / 2,
-    // each divided by n
-    (void)n;
-    (void)dof;
-    (void)confidence;
-    return {0.0, 0.0};
+    // if there are no values return no bounds
+    if (n == 0) {
+        return {0.0, 0.0};
+    }
+
+    // the sum of n values is χ²(n * dof)
+    const double nD = static_cast<double>(n);
+    const double k = nD * dof;
+
+    // cut (1 - confidence) / 2 off each end, divided by n for the mean
+    const double tail = (1.0 - confidence) / 2.0;
+    const double lo = chiSquareQuantile(tail, k) / nD;
+    const double hi = chiSquareQuantile(1.0 - tail, k) / nD;
+
+    return {lo, hi};
 }
 
 ConsistencyReport checkConsistency(const EkfLog& log) {
