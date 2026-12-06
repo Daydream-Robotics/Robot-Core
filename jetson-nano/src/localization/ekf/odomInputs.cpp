@@ -6,9 +6,10 @@
 #include "protocol/packets.hpp"
 
 std::optional<OdomInputs> OdomInputAdapter::convert(const SerialLink::Sample& sample, const BNO085& imu) {
-    // if the sample's positions are unknown, start over from it and return nothing
+    // if the sample's positions are unknown, forget the last sample and return nothing, so the next known sample starts
+    // fresh instead of measuring two cycles of travel over one dt
     if (!sample.positionsKnown) {
-        rememberSample(sample);
+        reset();
         return std::nullopt;
     }
 

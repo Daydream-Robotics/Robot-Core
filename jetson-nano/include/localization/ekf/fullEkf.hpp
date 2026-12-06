@@ -194,11 +194,20 @@ private:
     /**
      * @brief One cycle of filter history.
      */
+    /**
+     * @brief An accepted measurement, kept with the history entry it was applied at so a replay can apply it again.
+     */
+    struct AppliedMeasurement {
+        PoseMeasurement m; ///< the measurement as submitted, its tUs places it within the entry's cycle
+        bool raisedP = false; ///< true if P was raised to recoveryP just before it was applied
+    };
+
     struct HistoryEntry {
         int64_t tUs = 0; ///< time of this state, Nano steady_clock (us)
-        Pose x{0.0, 0.0, 0.0}; ///< field pose after this cycle
+        Pose x{0.0, 0.0, 0.0}; ///< field pose after this cycle, and after the measurements in applied
         Eigen::Matrix3d P = Eigen::Matrix3d::Identity(); ///< covariance of x
         PoseIncrement inc; ///< the increment that led to this entry
+        std::vector<AppliedMeasurement> applied; ///< accepted measurements applied during this entry's cycle, in time order
     };
 
     /**
@@ -224,7 +233,12 @@ private:
     std::optional<int> findEntry(int64_t tUs) const;
 
     /**
-     * @brief Applies a measurement from the past and replays the increments since. Caller holds m_stateMutex.
+     * @brief Applies a measurement from the past at its own time and replays the increments since. Caller holds
+     * m_stateMutex.
+     *
+     * Starts from the entry before the measurement's cycle, moves along that cycle's increment to the measurement's
+     * stamp, applies it there, then finishes the cycle. The replay applies each entry's accepted measurements again at
+     * their own times, so corrections already made aren't lost.
      *
      * @param m Measurement with tUs older than m_tUs.
      * @return UpdateResult Whether it was accepted, and its NIS.
@@ -232,15 +246,96 @@ private:
     UpdateResult applyLate(const PoseMeasurement& m);
 
     /**
-     * @brief Corrects the state with one absolute measurement, if it passes the gate.
+     * @brief Applies a measurement at or after the newest history entry and saves the result into that entry.
+     * Caller holds m_stateMutex.
      *
-     * @param m Measurement to apply.
+     * @param m Measurement with tUs newer than m_tUs.
      * @return UpdateResult Whether it was accepted, and its NIS.
      */
-    UpdateResult update(const PoseMeasurement& m);
+    UpdateResult applyLive(const PoseMeasurement& m);
 
     /**
-     * @brief Takes every queued measurement and applies it with update(), oldest first.
+     * @brief Corrects the state with one absolute measurement, if it passes the gate. Caller holds m_stateMutex.
+     *
+     * @param m Measurement to apply.
+     * @param raisedP Set to true if P was raised to recoveryP before the gate, false otherwise.
+     * @return UpdateResult Whether it was accepted, and its NIS.
+     */
+    UpdateResult update(const PoseMeasurement& m, bool& raisedP);
+
+    /**
+     * @brief How far through an increment a time is.
+     *
+     * @param inc The increment.
+     * @param tUs Time (us).
+     * @return double 0 at inc.t0Us to 1 at inc.t1Us, clamped. 1 for a zero-length increment.
+     */
+    static double fractionOf(const PoseIncrement& inc, int64_t tUs);
+
+    /**
+     * @brief Moves m_x and m_P along part of an increment, with that share of its noise. Caller holds m_stateMutex.
+     *
+     * The motion is scaled linearly between the fractions. From 0 to 1 is the same as propagate(inc).
+     *
+     * @param inc The cycle's increment.
+     * @param from Fraction of the cycle already done, 0 to 1.
+     * @param to Fraction of the cycle to move to, from to 1.
+     */
+    void propagateSpan(const PoseIncrement& inc, double from, double to);
+
+    /**
+     * @brief Runs one history entry's cycle again from the current state, applying its measurements at their own
+     * times, and saves the result into the entry. Caller holds m_stateMutex.
+     *
+     * @param f The entry. m_x and m_P must be the state of the entry before it.
+     * @param fresh A new measurement in this cycle to gate and apply, or nullptr.
+     * @param freshResult Set to fresh's result, unused if fresh is nullptr.
+     */
+    void replayEntry(HistoryEntry& f, const PoseMeasurement* fresh, UpdateResult* freshResult);
+
+    /**
+     * @brief Adds an accepted measurement to an entry, keeping the entry's list in time order.
+     *
+     * @param e The entry.
+     * @param applied The measurement and whether P was raised before it.
+     */
+    static void insertApplied(HistoryEntry& e, const AppliedMeasurement& applied);
+
+    /**
+     * @brief Applies an already accepted measurement again during a replay, with no gate and no counters.
+     * Caller holds m_stateMutex.
+     *
+     * @param applied The measurement and whether P was raised before it.
+     */
+    void reapply(const AppliedMeasurement& applied);
+
+    /**
+     * @brief Kalman correction with a measurement that's already been checked. Caller holds m_stateMutex.
+     *
+     * @param nu Innovation, measured minus predicted, heading wrapped.
+     * @param R Floored measurement covariance.
+     * @param sLdlt Factored innovation covariance P + R.
+     */
+    void correct(const Eigen::Vector3d& nu, const Eigen::Matrix3d& R, const Eigen::LDLT<Eigen::Matrix3d>& sLdlt);
+
+    /**
+     * @brief Innovation of a measurement against the current state, heading wrapped. Caller holds m_stateMutex.
+     *
+     * @param m Measurement.
+     * @return Eigen::Vector3d Measured minus predicted.
+     */
+    Eigen::Vector3d innovation(const PoseMeasurement& m) const;
+
+    /**
+     * @brief Measurement covariance with its diagonal floored at the source's minCov. Caller holds m_stateMutex.
+     *
+     * @param m Measurement.
+     * @return Eigen::Matrix3d Floored covariance.
+     */
+    Eigen::Matrix3d flooredCov(const PoseMeasurement& m) const;
+
+    /**
+     * @brief Takes every queued measurement and applies it with applyLate() or applyLive(), oldest first.
      */
     void drainQueue();
 

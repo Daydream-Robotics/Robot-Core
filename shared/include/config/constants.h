@@ -104,6 +104,7 @@ constexpr int NANO_LINK_BAUD = 921600; // RS-485 baud, ignored over USB
 constexpr int NANO_DE_GPIO = -1; // sysfs GPIO for the RS-485 DE and /RE pins, -1 = none
 constexpr const char* NANO_PATH_FILE = "path.jerryio.txt"; // JerryIO path file, relative to where the program runs
 constexpr int NANO_START_RETRY_MS = 1000; // wait between tries when the link or IMU won't start (ms)
+constexpr int NANO_IMU_START_TRIES = 5; // tries to start the IMU before running without it, odom_ekf_ then uses the wheels only
 constexpr int BRAIN_LINK_PORT = 0; // brain smart port of the RS-485 link, ignored over USB. not confirmed yet
 
 /* - - - - - - - - - - - - - - [MPC] - - - - - - - - - - - - - - */

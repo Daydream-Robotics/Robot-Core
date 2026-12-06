@@ -126,7 +126,10 @@ void EkfLoop::reset() {
     const Eigen::Matrix3d cov = Eigen::Vector3d(FULL_EKF_INIT_XY_SIGMA * FULL_EKF_INIT_XY_SIGMA,
                                                 FULL_EKF_INIT_XY_SIGMA * FULL_EKF_INIT_XY_SIGMA,
                                                 FULL_EKF_INIT_THETA_SIGMA * FULL_EKF_INIT_THETA_SIGMA).asDiagonal();
-    const StampedPose pose = {nowUs(), m_startPose, cov};
+    // stamped at the newest sample, so the first increment after the reset starts at the stamp and isn't dropped.
+    // before the first sample, now
+    const int64_t lastSampleUs = m_lastSampleUs;
+    const StampedPose pose = {lastSampleUs != 0 ? lastSampleUs : nowUs(), m_startPose, cov};
 
     // also clears main_ekf_'s history and queued measurements
     m_main.setPose(pose);
