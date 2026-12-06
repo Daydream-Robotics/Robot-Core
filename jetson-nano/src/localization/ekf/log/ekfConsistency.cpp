@@ -1,5 +1,6 @@
 #include "localization/ekf/log/ekfConsistency.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <optional>
@@ -44,11 +45,17 @@ double normalQuantile(double p) {
  * @return double The quantile, 0 if k is 0.
  */
 double chiSquareQuantile(double p, double k) {
-    // TODO(#192): if k <= 0 return 0
-    // TODO(#192): a = 2 / (9k), return k * (1 - a + normalQuantile(p) * sqrt(a))^3, at least 0
-    (void)p;
-    (void)k;
-    return 0.0;
+    // if there are no degrees of freedom return 0
+    if (k <= 0.0) {
+        return 0.0;
+    }
+
+    // Wilson-Hilferty: (X / k)^(1/3) is about normal with mean 1 - a and variance a
+    const double a = 2.0 / (9.0 * k);
+    const double cubeRoot = 1.0 - a + normalQuantile(p) * std::sqrt(a);
+
+    // cube it back to X, at least 0
+    return std::max(0.0, k * cubeRoot * cubeRoot * cubeRoot);
 }
 
 /**
