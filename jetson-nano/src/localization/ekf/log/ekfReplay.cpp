@@ -1,7 +1,116 @@
 #include "localization/ekf/log/ekfReplay.hpp"
 
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <vector>
+
 #include "localization/ekf/odomEkf.hpp"
 #include "localization/ekf/odomInputs.hpp"
+#include "utils/mathHelpers.hpp"
+
+namespace {
+
+using UpdatesByCycle = std::map<int64_t, std::vector<PoseMeasurement>>;
+
+/**
+ * @brief Start time of each replay segment, one per RESUME event.
+ *
+ * @param events event.csv rows.
+ * @return std::vector<int64_t> Each RESUME's time in order, or one start before every row if there are no RESUMEs.
+ */
+std::vector<int64_t> segmentStarts(const std::vector<EventRecord>& events) {
+    // TODO(#192): push_back the tUs of every RESUME
+    // TODO(#192): if there are none, push_back std::numeric_limits<int64_t>::min() so the whole log is one segment
+    (void)events;
+    return {};
+}
+
+/**
+ * @brief Logged measurements grouped by the cycle whose predict() took them.
+ *
+ * @param updates update.csv rows.
+ * @return UpdatesByCycle cycleUs to that cycle's measurements, in logged order.
+ */
+UpdatesByCycle updatesByCycle(const std::vector<UpdateRecord>& updates) {
+    // TODO(#192): byCycle[record.cycleUs].push_back(record.measurement) for every record, tooOld ones included
+    (void)updates;
+    return {};
+}
+
+/**
+ * @brief Index of the first row at or after a time, in rows sorted by time.
+ *
+ * @tparam Row Row type.
+ * @tparam TimeOf Function taking a row and returning its time (us).
+ * @param rows Rows sorted by time.
+ * @param tUs Time to search from (us).
+ * @param timeOf Gets a row's time.
+ * @return std::size_t Index of the first row with time >= tUs, rows.size() if there is none.
+ */
+template<class Row, class TimeOf>
+std::size_t firstAtOrAfter(const std::vector<Row>& rows, int64_t tUs, TimeOf timeOf) {
+    // TODO(#192): std::partition_point over rows with timeOf(row) < tUs, return its distance from begin()
+    (void)rows;
+    (void)tUs;
+    (void)timeOf;
+    return 0;
+}
+
+/**
+ * @brief Replays one segment through fresh filters and adds what they write to out.
+ *
+ * odom_ekf_ is restored from the segment's first odom.csv row and the adapter is seeded with the
+ * sample at that row's time. main.csv rows are only recorded once the segment's first reset is applied.
+ *
+ * @param in Logged run.
+ * @param startUs Segment start, its RESUME's time (us).
+ * @param endUs Next segment's start, or the largest int64_t for the last segment (us).
+ * @param byCycle Logged measurements by cycle, from updatesByCycle().
+ * @param noise main_ekf_ settings.
+ * @param out Replay output, rows are added to it.
+ * @return std::size_t Heading intervals the adapter asked for that weren't logged.
+ */
+std::size_t replaySegment(const EkfLog& in, int64_t startUs, int64_t endUs, const UpdatesByCycle& byCycle,
+                          const FullEkfNoise& noise, EkfLog& out) {
+    // TODO(#192): sample range [firstAtOrAfter(samples, startUs), firstAtOrAfter(samples, endUs)), odom row
+    // firstAtOrAfter(odom, startUs), if there's no odom row in the segment return 0
+    // TODO(#192): fresh OdomInputAdapter, OdomEkf, FullEkf(noise), ReplayHeadingSource(in.heading), bool mainStarted
+    // TODO(#192): odom.restore(row.state, row.cov, row.tUs), then convert() the sample at row.tUs to seed the adapter
+    // TODO(#192): odom.onIncrement: submit() byCycle's measurements for inc.t1Us, predict(inc), if mainStarted
+    // push_back main.latest() into out.main
+    // TODO(#192): main.onUpdate: if mainStarted push_back the record into out.updates
+    // TODO(#192): main.onPoseReset: push_back the pose into out.resets
+    // TODO(#192): each later sample in the segment: setPose() every reset in the segment with tUs <= sample.tNanoUs
+    // and set mainStarted, then convert(), and if there are inputs push_back them, step(), push_back the odom row
+    // TODO(#192): return the heading source's misses()
+    (void)in;
+    (void)startUs;
+    (void)endUs;
+    (void)byCycle;
+    (void)noise;
+    (void)out;
+    return 0;
+}
+
+/**
+ * @brief Matches replayed main.csv rows to logged ones by time and records the largest difference.
+ *
+ * @param logged main.csv rows from the robot.
+ * @param replayed main.csv rows from the replay.
+ * @param result mainCompared and maxPoseDiff are set.
+ */
+void compareMain(const std::vector<StampedPose>& logged, const std::vector<StampedPose>& replayed, ReplayResult& result) {
+    // TODO(#192): map logged tUs to its row, for each replayed row with a logged row at the same tUs count it and
+    // keep the largest of |dx|, |dy| and |utils::wrapAngle(dtheta)| in maxPoseDiff
+    (void)logged;
+    (void)replayed;
+    (void)result;
+}
+
+}
 
 EkfReplay::EkfReplay(const FullEkfNoise& noise)
     : m_noise(noise) {}
@@ -9,17 +118,10 @@ EkfReplay::EkfReplay(const FullEkfNoise& noise)
 ReplayResult EkfReplay::run(const EkfLog& in) {
     ReplayResult result;
 
-    // TODO(#192): split in.samples into segments at each RESUME in in.events (one segment if there are no events)
-    // TODO(#192): per segment: fresh OdomInputAdapter, OdomEkf, FullEkf(m_noise) and ReplayHeadingSource(in.heading),
-    // OdomEkf::restore() from the segment's first odom row, seed the adapter with the sample at that row's time,
-    // and start main_ekf_ at the segment's first reset
-    // TODO(#192): group in.updates by cycleUs so each predict() can find its measurements
-    // TODO(#192): odom.onIncrement: submit() every logged measurement for inc.t1Us, then predict(inc), then record main.latest() into result.out.main
-    // TODO(#192): full.onUpdate: record each UpdateRecord into result.out.updates
-    // TODO(#192): for each sample in order: apply every reset with tUs <= sample.tNanoUs (setPose, record it),
-    // convert() with the replay heading source, and if there are inputs record them, step odom_ekf_, record its state
-    // TODO(#192): copy in.truth into result.out.truth so the consistency check sees it
-    // TODO(#192): match result.out.main to in.main by tUs, fill mainCompared and maxPoseDiff, and headingMisses
+    // TODO(#192): copy samples, heading, events and truth from in into result.out, the replay doesn't change them
+    // TODO(#192): starts = segmentStarts(in.events), byCycle = updatesByCycle(in.updates)
+    // TODO(#192): replaySegment() for each start, ending at the next start or the largest int64_t, add up headingMisses
+    // TODO(#192): compareMain(in.main, result.out.main, result)
     (void)in;
     return result;
 }

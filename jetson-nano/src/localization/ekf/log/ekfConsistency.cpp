@@ -1,10 +1,106 @@
 #include "localization/ekf/log/ekfConsistency.hpp"
 
+#include <cmath>
+#include <cstdio>
+#include <optional>
+
 #include "config/constants.h"
+#include "utils/mathHelpers.hpp"
+
+namespace {
+
+/**
+ * @brief Value z with P(Z <= z) = p for a standard normal Z.
+ *
+ * @param p Probability, between 0 and 1.
+ * @return double The quantile.
+ */
+double normalQuantile(double p) {
+    // TODO(#192): bisect z in [-10, 10] until 0.5 * std::erfc(-z / std::sqrt(2.0)) is within 1e-12 of p
+    (void)p;
+    return 0.0;
+}
+
+/**
+ * @brief Value x with P(X <= x) = p for X ~ χ²(k), from the Wilson-Hilferty approximation.
+ *
+ * @param p Probability, between 0 and 1.
+ * @param k Degrees of freedom.
+ * @return double The quantile, 0 if k is 0.
+ */
+double chiSquareQuantile(double p, double k) {
+    // TODO(#192): if k <= 0 return 0
+    // TODO(#192): a = 2 / (9k), return k * (1 - a + normalQuantile(p) * sqrt(a))^3, at least 0
+    (void)p;
+    (void)k;
+    return 0.0;
+}
+
+/**
+ * @brief True pose at a time, interpolated between the two truth rows around it.
+ *
+ * @param truth truth.csv rows sorted by time.
+ * @param tUs Time to interpolate to (us).
+ * @return std::optional<Pose> The pose, theta interpolated the short way, nothing if tUs is outside the rows.
+ */
+std::optional<Pose> truthAt(const std::vector<TruthRecord>& truth, int64_t tUs) {
+    // TODO(#192): if truth is empty or tUs is before the first or after the last row return nothing
+    // TODO(#192): find the first row at or after tUs, if it's exactly tUs return its pose
+    // TODO(#192): alpha between the row before and that row, x and y linear, theta = a + alpha * wrapAngle(b - a)
+    (void)truth;
+    (void)tUs;
+    return std::nullopt;
+}
+
+/**
+ * @brief NEES of one main_ekf_ pose against the true pose.
+ *
+ * @param pose main_ekf_'s pose and covariance.
+ * @param truth True pose at the same time.
+ * @return std::optional<double> eᵀ P⁻¹ e with theta wrapped, nothing if P isn't invertible.
+ */
+std::optional<double> neesOf(const StampedPose& pose, const Pose& truth) {
+    // TODO(#192): e = (x - truth.x, y - truth.y, wrapAngle(theta - truth.theta))
+    // TODO(#192): pose.cov.ldlt(), if it isn't positive definite return nothing, otherwise return e.dot(solve(e))
+    (void)pose;
+    (void)truth;
+    return std::nullopt;
+}
+
+/**
+ * @brief Verdict for a mean against its consistency bounds.
+ *
+ * @param mean Mean NIS or NEES.
+ * @param lo Lower bound.
+ * @param hi Upper bound.
+ * @return const char* "overconfident" above hi, "underconfident" below lo, otherwise "consistent".
+ */
+const char* verdict(double mean, double lo, double hi) {
+    // TODO(#192): compare mean with hi then lo
+    (void)mean;
+    (void)lo;
+    (void)hi;
+    return "";
+}
+
+/**
+ * @brief Name of a measurement source for the report.
+ *
+ * @param source Source.
+ * @return const char* Lowercase name, such as "icp".
+ */
+const char* sourceName(MeasurementSource source) {
+    // TODO(#192): switch on source, ICP is "icp"
+    (void)source;
+    return "";
+}
+
+}
 
 std::pair<double, double> chiSquareMeanBounds(std::size_t n, int dof, double confidence) {
-    // TODO(#192): k = n * dof, quantiles of χ²(k) at (1 - confidence) / 2 and (1 + confidence) / 2
-    // (Wilson-Hilferty: k * (1 - 2/(9k) + z * sqrt(2/(9k)))^3 is close for k above ~30), divided by n
+    // TODO(#192): if n is 0 return {0, 0}
+    // TODO(#192): k = n * dof, lo and hi from chiSquareQuantile() at (1 - confidence) / 2 and (1 + confidence) / 2,
+    // each divided by n
     (void)n;
     (void)dof;
     (void)confidence;
@@ -13,17 +109,19 @@ std::pair<double, double> chiSquareMeanBounds(std::size_t n, int dof, double con
 
 ConsistencyReport checkConsistency(const EkfLog& log) {
     ConsistencyReport report;
-    // TODO(#192): NIS: for every update that isn't tooOld, add result.nis to its source's sum and count accepted
-    // TODO(#192): NIS: mean = sum / count, bounds from chiSquareMeanBounds(count, EKF_POSE_DOF, EKF_CONSISTENCY_CONFIDENCE)
-    // TODO(#192): NEES: if log.truth isn't empty, for each main row inside the truth's time span interpolate the
-    // true pose (theta the short way), e = main - truth with theta wrapped, add eᵀ P⁻¹ e
-    // TODO(#192): NEES: mean and bounds the same way as NIS
+    // TODO(#192): NIS: for every update that isn't tooOld, add result.nis to its source's sum, count it, and count accepted
+    // TODO(#192): NIS: mean = sum / count, lo and hi from chiSquareMeanBounds(count, EKF_POSE_DOF, EKF_CONSISTENCY_CONFIDENCE)
+    // TODO(#192): NEES: if log.truth isn't empty, for each main row with a truthAt() and a neesOf() add it to a sum and count it
+    // TODO(#192): NEES: mean and bounds the same way as NIS, set report.nees
     (void)log;
     return report;
 }
 
 bool writeConsistencyReport(const ConsistencyReport& report, const std::string& path) {
-    // TODO(#192): one line per source: name, count, accepted, mean, [lo, hi], verdict, and the same for NEES if present
+    // TODO(#192): open path with std::fopen, if it fails return false
+    // TODO(#192): one line per source: sourceName, count, accepted, mean, [lo, hi], verdict()
+    // TODO(#192): if report.nees has a value, one line the same way for NEES
+    // TODO(#192): return std::fclose() == 0
     (void)report;
     (void)path;
     return false;
