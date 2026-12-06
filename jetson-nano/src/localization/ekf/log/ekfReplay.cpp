@@ -118,11 +118,28 @@ std::size_t replaySegment(const EkfLog& in, int64_t startUs, int64_t endUs, cons
  * @param result mainCompared and maxPoseDiff are set.
  */
 void compareMain(const std::vector<StampedPose>& logged, const std::vector<StampedPose>& replayed, ReplayResult& result) {
-    // TODO(#192): map logged tUs to its row, for each replayed row with a logged row at the same tUs count it and
-    // keep the largest of |dx|, |dy| and |utils::wrapAngle(dtheta)| in maxPoseDiff
-    (void)logged;
-    (void)replayed;
-    (void)result;
+    // each logged main row's index by its time
+    std::map<int64_t, std::size_t> loggedAt;
+    for (std::size_t i = 0; i < logged.size(); ++i) {
+        loggedAt[logged[i].tUs] = i;
+    }
+
+    for (const StampedPose& row : replayed) {
+        const auto found = loggedAt.find(row.tUs);
+
+        // if the robot has no main row at this time skip it
+        if (found == loggedAt.end()) {
+            continue;
+        }
+
+        // count the match and keep the largest x, y or wrapped theta difference
+        const StampedPose& twin = logged[found->second];
+        ++result.mainCompared;
+        const double dx = std::abs(row.pose.x - twin.pose.x);
+        const double dy = std::abs(row.pose.y - twin.pose.y);
+        const double dTheta = std::abs(utils::wrapAngle(row.pose.theta - twin.pose.theta));
+        result.maxPoseDiff = std::max({result.maxPoseDiff, dx, dy, dTheta});
+    }
 }
 
 }
