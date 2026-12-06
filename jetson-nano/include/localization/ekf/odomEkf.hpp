@@ -97,8 +97,9 @@ public:
      * @param state State (x, y, theta, v_x, v_y, omega) from odom.csv.
      * @param cov 6x6 covariance from odom.csv.
      * @param tUs Time of that step (us), the next step()'s dt is measured from it.
+     * @param accelY |forward acceleration| over that step (in/s^2), for the next step's IME noise.
      */
-    void restore(const State& state, const Cov& cov, int64_t tUs);
+    void restore(const State& state, const Cov& cov, int64_t tUs, double accelY);
 
     using PoseCallback = std::function<void(const StampedPose&)>;
     using IncrementCallback = std::function<void(const PoseIncrement&)>;

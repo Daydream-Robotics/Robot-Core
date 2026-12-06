@@ -77,8 +77,9 @@ std::size_t firstAtOrAfter(const std::vector<Row>& rows, int64_t tUs, TimeOf tim
 /**
  * @brief Replays one segment through fresh filters and adds what they write to out.
  *
- * odom_ekf_ is restored from the segment's first odom.csv row and the adapter is seeded with the
- * sample at that row's time. main.csv rows are only recorded once the segment's first reset is applied.
+ * odom_ekf_ is restored from the segment's second odom.csv row, with the first used for the forward
+ * acceleration, and the adapter is seeded with the sample at that row's time. main.csv rows are only
+ * recorded once the segment's first reset is applied.
  *
  * @param in Logged run.
  * @param startUs Segment start, its RESUME's time (us).
@@ -90,12 +91,15 @@ std::size_t firstAtOrAfter(const std::vector<Row>& rows, int64_t tUs, TimeOf tim
  */
 std::size_t replaySegment(const EkfLog& in, int64_t startUs, int64_t endUs, const UpdatesByCycle& byCycle,
                           const FullEkfNoise& noise, EkfLog& out) {
-    // time of a sample, an odom row and a reset
+    // time of a sample, an odom row, an inputs row and a reset
     const auto sampleTime = [](const SerialLink::Sample& s) {
         return s.tNanoUs;
     };
     const auto odomTime = [](const OdomRecord& o) {
         return o.tUs;
+    };
+    const auto inputsTime = [](const OdomInputs& i) {
+        return i.tUs;
     };
     const auto resetTime = [](const StampedPose& p) {
         return p.tUs;
@@ -104,18 +108,31 @@ std::size_t replaySegment(const EkfLog& in, int64_t startUs, int64_t endUs, cons
     // one past the segment's last sample
     const std::size_t lastSample = firstAtOrAfter(in.samples, endUs, sampleTime);
 
-    // if odom_ekf_ didn't step in this segment return no misses
+    // if odom_ekf_ didn't step at least twice in this segment return no misses
     const std::size_t odomRow = firstAtOrAfter(in.odom, startUs, odomTime);
-    if (odomRow == in.odom.size() || in.odom[odomRow].tUs >= endUs) {
+    if (odomRow + 1 >= in.odom.size() || in.odom[odomRow + 1].tUs >= endUs) {
         return 0;
     }
 
-    // if there's no sample at that odom row's time return no misses
-    const OdomRecord& row = in.odom[odomRow];
+    // the segment's first two steps, the second is the one restored
+    const OdomRecord& prevRow = in.odom[odomRow];
+    const OdomRecord& row = in.odom[odomRow + 1];
+
+    // if there's no sample at the second step's time return no misses
     const std::size_t seedSample = firstAtOrAfter(in.samples, row.tUs, sampleTime);
     if (seedSample >= lastSample || in.samples[seedSample].tNanoUs != row.tUs) {
         return 0;
     }
+
+    // the second step's inputs, if the two steps aren't back to back return no misses
+    const std::size_t inputsRow = firstAtOrAfter(in.inputs, row.tUs, inputsTime);
+    if (inputsRow == in.inputs.size() || in.inputs[inputsRow].tUs != row.tUs ||
+        std::llround(in.inputs[inputsRow].dt * 1e6) != row.tUs - prevRow.tUs) {
+        return 0;
+    }
+
+    // forward acceleration over the second step, the same as step() works it out
+    const double accelY = std::abs(row.state[4] - prevRow.state[4]) / in.inputs[inputsRow].dt;
 
     // fresh filters and the logged heading answers for this segment
     OdomInputAdapter adapter;
@@ -124,8 +141,8 @@ std::size_t replaySegment(const EkfLog& in, int64_t startUs, int64_t endUs, cons
     const ReplayHeadingSource heading(in.heading);
     bool mainStarted = false;
 
-    // restore odom_ekf_ from its first logged step and start the adapter from that step's sample
-    odom.restore(row.state, row.cov, row.tUs);
+    // restore odom_ekf_ from its second logged step and start the adapter from that step's sample
+    odom.restore(row.state, row.cov, row.tUs, accelY);
     adapter.convert(in.samples[seedSample], heading);
 
     odom.onIncrement([&](const PoseIncrement& inc) {
