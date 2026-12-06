@@ -46,9 +46,14 @@ std::vector<int64_t> segmentStarts(const std::vector<EventRecord>& events) {
  * @return UpdatesByCycle cycleUs to that cycle's measurements, in logged order.
  */
 UpdatesByCycle updatesByCycle(const std::vector<UpdateRecord>& updates) {
-    // TODO(#192): byCycle[record.cycleUs].push_back(record.measurement) for every record, tooOld ones included
-    (void)updates;
-    return {};
+    UpdatesByCycle byCycle;
+
+    // each measurement under the cycle that took it, keeping their order
+    for (const UpdateRecord& record : updates) {
+        byCycle[record.cycleUs].push_back(record.measurement);
+    }
+
+    return byCycle;
 }
 
 /**
