@@ -22,10 +22,21 @@ using UpdatesByCycle = std::map<int64_t, std::vector<PoseMeasurement>>;
  * @return std::vector<int64_t> Each RESUME's time in order, or one start before every row if there are no RESUMEs.
  */
 std::vector<int64_t> segmentStarts(const std::vector<EventRecord>& events) {
-    // TODO(#192): push_back the tUs of every RESUME
-    // TODO(#192): if there are none, push_back std::numeric_limits<int64_t>::min() so the whole log is one segment
-    (void)events;
-    return {};
+    std::vector<int64_t> starts;
+
+    // each RESUME starts a segment
+    for (const EventRecord& record : events) {
+        if (record.event == EkfLogEvent::RESUME) {
+            starts.push_back(record.tUs);
+        }
+    }
+
+    // if there are no RESUMEs the whole log is one segment
+    if (starts.empty()) {
+        starts.push_back(std::numeric_limits<int64_t>::min());
+    }
+
+    return starts;
 }
 
 /**
