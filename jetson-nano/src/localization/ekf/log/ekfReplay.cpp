@@ -68,11 +68,10 @@ UpdatesByCycle updatesByCycle(const std::vector<UpdateRecord>& updates) {
  */
 template<class Row, class TimeOf>
 std::size_t firstAtOrAfter(const std::vector<Row>& rows, int64_t tUs, TimeOf timeOf) {
-    // TODO(#192): std::partition_point over rows with timeOf(row) < tUs, return its distance from begin()
-    (void)rows;
-    (void)tUs;
-    (void)timeOf;
-    return 0;
+    // first row whose time isn't before tUs
+    const auto it = std::partition_point(rows.begin(), rows.end(), [&](const Row& row) { return timeOf(row) < tUs; });
+
+    return static_cast<std::size_t>(it - rows.begin());
 }
 
 /**
