@@ -16,9 +16,24 @@ namespace {
  * @return double The quantile.
  */
 double normalQuantile(double p) {
-    // TODO(#192): bisect z in [-10, 10] until 0.5 * std::erfc(-z / std::sqrt(2.0)) is within 1e-12 of p
-    (void)p;
-    return 0.0;
+    // a range every probability's quantile falls in
+    double lo = -10.0;
+    double hi = 10.0;
+
+    // halve the range until lo and hi meet
+    for (int i = 0; i < 200; ++i) {
+        const double mid = 0.5 * (lo + hi);
+
+        // if the normal CDF at mid is below p the quantile is above mid
+        if (0.5 * std::erfc(-mid / std::sqrt(2.0)) < p) {
+            lo = mid;
+        }
+        else {
+            hi = mid;
+        }
+    }
+
+    return 0.5 * (lo + hi);
 }
 
 /**
