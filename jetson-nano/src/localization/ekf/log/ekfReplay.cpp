@@ -224,10 +224,24 @@ EkfReplay::EkfReplay(const FullEkfNoise& noise)
 ReplayResult EkfReplay::run(const EkfLog& in) {
     ReplayResult result;
 
-    // TODO(#192): copy samples, heading, events and truth from in into result.out, the replay doesn't change them
-    // TODO(#192): starts = segmentStarts(in.events), byCycle = updatesByCycle(in.updates)
-    // TODO(#192): replaySegment() for each start, ending at the next start or the largest int64_t, add up headingMisses
-    // TODO(#192): compareMain(in.main, result.out.main, result)
-    (void)in;
+    // copy the streams the replay reads but doesn't change
+    result.out.samples = in.samples;
+    result.out.heading = in.heading;
+    result.out.events = in.events;
+    result.out.truth = in.truth;
+
+    // segment starts and the logged measurements by cycle
+    const std::vector<int64_t> starts = segmentStarts(in.events);
+    const UpdatesByCycle byCycle = updatesByCycle(in.updates);
+
+    // replay each segment up to the next one's start and add up the heading misses
+    for (std::size_t i = 0; i < starts.size(); ++i) {
+        const int64_t endUs = (i + 1 < starts.size()) ? starts[i + 1] : std::numeric_limits<int64_t>::max();
+        result.headingMisses += replaySegment(in, starts[i], endUs, byCycle, m_noise, result.out);
+    }
+
+    // match the replayed main rows to the logged ones
+    compareMain(in.main, result.out.main, result);
+
     return result;
 }
