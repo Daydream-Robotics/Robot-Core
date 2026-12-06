@@ -690,16 +690,23 @@ std::optional<double> BNO085::thetaAt(int64_t tUs) const {
         return std::nullopt;
     }
 
-    // a little past the newest sample so extend the last two samples' rate
+    // a little past the newest sample so extend the rate over the newest sample and one at least
+    // NANO_IMU_MIN_EXTRAPOLATE_SPAN report periods before it
     if (tUs > m_history[newestIdx].tUs) {
-        if (m_historyCount < 2) {
-            return std::nullopt;
-        }
-        const size_t prevIdx = (newestIdx + size - 1) % size;
-        const ThetaSample& a = m_history[prevIdx];
         const ThetaSample& b = m_history[newestIdx];
-        const double rate = (b.theta - a.theta) / static_cast<double>(b.tUs - a.tUs);
-        return b.theta + rate * static_cast<double>(tUs - b.tUs);
+        const double minSpanUs = NANO_IMU_MIN_EXTRAPOLATE_SPAN * 1'000'000.0 / m_cfg.rateHz;
+
+        // walk back from the sample before the newest to the first one far enough before it
+        for (size_t k = 1; k < m_historyCount; ++k) {
+            const ThetaSample& a = m_history[(newestIdx + size - k) % size];
+            if (static_cast<double>(b.tUs - a.tUs) >= minSpanUs) {
+                const double rate = (b.theta - a.theta) / static_cast<double>(b.tUs - a.tUs);
+                return b.theta + rate * static_cast<double>(tUs - b.tUs);
+            }
+        }
+
+        // if no sample is far enough before the newest return nothing
+        return std::nullopt;
     }
 
     // walk back from the newest sample to the first one at or before tUs

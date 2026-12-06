@@ -113,7 +113,8 @@ public:
     /**
      * @brief Heading change between two times from the game rotation vector (CW+, rad).
      *
-     * t1Us may be up to NANO_IMU_MAX_EXTRAPOLATE_US past the newest sample, extrapolated at the last rate.
+     * t1Us may be up to NANO_IMU_MAX_EXTRAPOLATE_US past the newest sample, extrapolated at the rate between the
+     * newest sample and one at least NANO_IMU_MIN_EXTRAPOLATE_SPAN report periods before it.
      *
      * @param t0Us Start time on the Nano's steady_clock.
      * @param t1Us End time on the Nano's steady_clock.
