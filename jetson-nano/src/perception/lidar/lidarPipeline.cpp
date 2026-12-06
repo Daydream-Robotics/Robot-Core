@@ -7,6 +7,20 @@
 #include "localization/ekf/se2.hpp"
 #include "utils/mathHelpers.hpp"
 
+namespace {
+
+/**
+ * @brief Time since a steady_clock time point, in whole microseconds.
+ *
+ * @param start Time point to measure from.
+ * @return int64_t Microseconds since start.
+ */
+int64_t microsSince(std::chrono::steady_clock::time_point start) {
+    return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
+}
+
+}
+
 LidarPipeline::LidarPipeline(EkfInterface& ekf, const PoseBuffer& odom, const MapLayer* staticMap, DynamicLayer* localMap)
     : m_ekf(ekf),
       m_odom(odom),
@@ -39,7 +53,8 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
     if (!cloud) {
         return record(FrameOutcome::NO_CLOUD);
     }
-    m_frame.tRefUs = static_cast<int64_t>(cloud->tRefUs);
+    const int64_t tRef = static_cast<int64_t>(cloud->tRefUs);
+    m_frame.tRefUs = tRef;
     m_frame.cloudPoints = cloud->points.size();
     m_frame.droppedPoints = cloud->dropped;
     m_frame.singleSensor = cloud->singleSensor;
@@ -55,7 +70,6 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
     m_frame.icpPoints = points.size();
 
     // 3. the guess, the track moved forward by odom if tracking, otherwise main's pose at t_ref
-    const int64_t tRef = static_cast<int64_t>(cloud->tRefUs);
     const std::optional<Pose> odomRef = m_odom.poseAt(tRef);
 
     // if tracking but odom has no pose at t_ref, or the track has run LIDAR_RELOC_TRACK_FRAMES frames, end it and use
@@ -128,7 +142,7 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
         }
     }
     const Icp& icp = warmingUp ? m_relocIcp : m_icp;
-    m_frame.icpUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - icpStart).count();
+    m_frame.icpUs = microsSince(icpStart);
     m_frame.warmingUp = warmingUp;
     m_frame.result = result;
     m_frame.staticShare = staticShare(result);
@@ -152,10 +166,12 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
 
             // if odom has a pose at t_ref, search, since the track needs it and the buffer won't hold t_ref after the search
             if (odomRef) {
-                // time the search for the stats
+                // time the search for the stats and this frame's diagnostics
                 const auto searchStart = std::chrono::steady_clock::now();
                 const std::optional<IcpResult> found = relocalize(points, *tInit, sigma);
-                const int64_t searchUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - searchStart).count();
+                const int64_t searchUs = microsSince(searchStart);
+                m_frame.relocSearched = true;
+                m_frame.searchUs = searchUs;
                 // released before relocalized() or record() takes the same lock
                 {
                     std::lock_guard<std::mutex> lock(m_statsMutex);
@@ -186,7 +202,7 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
         const HeadingCheck heading = checkHeading(icp, points, *tInit, result, sigma);
         m_frame.headingChecked = true;
         m_frame.heading = heading;
-        m_frame.headingCheckUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - checkStart).count();
+        m_frame.headingCheckUs = microsSince(checkStart);
 
         // if another rotation clearly fits better, latch the heading as wrong until the next pose reset
         if (heading == HeadingCheck::WRONG) {
@@ -244,7 +260,7 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
     }
 
     // publish time is nowUs plus how long this frame has run so far (deskew, ICP, heading check)
-    const int64_t elapsedUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - stepStart).count();
+    const int64_t elapsedUs = microsSince(stepStart);
     const FrameOutcome outcome = publish(result, *cov, flags, tRef, nowUs + elapsedUs);
 
     // if this frame was tracked, end the track if main's guess now passes the correction gate against it, otherwise
@@ -517,7 +533,7 @@ void LidarPipeline::applyPendingReset() {
 FrameOutcome LidarPipeline::record(FrameOutcome outcome) {
     // finish this frame's diagnostics before taking the lock
     m_frame.outcome = outcome;
-    m_frame.totalUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - m_frameStart).count();
+    m_frame.totalUs = microsSince(m_frameStart);
 
     std::lock_guard<std::mutex> lock(m_statsMutex);
     m_lastFrame = m_frame;

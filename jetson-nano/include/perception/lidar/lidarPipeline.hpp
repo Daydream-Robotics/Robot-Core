@@ -97,7 +97,7 @@ struct FrameDiagnostics {
     // ICP
     double sigmaIn = 0.0; ///< adaptive threshold σ_t the frame used (in)
     double tauIn = 0.0; ///< adaptive threshold τ_t, the max correspondence distance (in)
-    bool warmingUp = false; ///< aligned wide then static-only, local map skipped
+    bool warmingUp = false; ///< the result came from the static-only ICP, during the warm-up or after a kept wide retry
     bool wideRetry = false; ///< the static share was low, so it was aligned again wide on the static layer
     bool wideRetryKept = false; ///< the wide retry's static fit replaced the frame's fit
     std::optional<IcpResult> result; ///< the ICP result the gates saw (or the re-localized one), nothing before ICP
@@ -105,12 +105,16 @@ struct FrameDiagnostics {
     double fitScore = 0.0; ///< fitScore() of result
     int64_t icpUs = 0; ///< time spent in ICP, the wide retry included (us)
 
+    // re-localization
+    bool relocSearched = false; ///< a seed search ran this frame, found or not
+    int64_t searchUs = 0; ///< time the seed search took (us)
+
     // heading check
     bool headingChecked = false; ///< the 90 deg heading check ran this frame
     HeadingCheck heading = HeadingCheck::UNIQUE; ///< its result, if it ran
     int64_t headingCheckUs = 0; ///< time it took (us)
 
-    int64_t totalUs = 0; ///< time step() took (us)
+    int64_t totalUs = 0; ///< step() start to its outcome, a published frame's track update isn't counted (us)
 };
 
 /**
