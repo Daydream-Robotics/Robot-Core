@@ -166,7 +166,9 @@ enum class DriveType {
 constexpr std::size_t LIDAR_NUM_SENSORS = 2; // sensors 0 and 1
 
 constexpr double LIDAR_TAU_0 = 6.0;       // starting ICP max match distance before any data (in)
-constexpr double LIDAR_DELTA_MIN = 0.5;   // ICP corrections smaller than this are ignored by the adaptive threshold (in)
+constexpr double LIDAR_THRESHOLD_DECAY = 0.1; // weight of each new correction in the adaptive threshold, ~1/frames it remembers
+constexpr double LIDAR_TAU_MIN = 3.0;     // floor on the ICP max match distance (in), the P_hat cell size beta * v
+constexpr double LIDAR_TAU_MAX = 12.0;    // ceiling on the ICP max match distance (in), LIDAR_RELOC_TAU_IN; past it is re-localization's job
 constexpr double LIDAR_R_MAX = 204.0;     // max range considered, ~ diagonal of a 12 ft field (in)
 
 constexpr int LIDAR_ICP_MIN_CORRESPONDENCES = 3; // fewer matches than this and the 3×3 system isn't solved
