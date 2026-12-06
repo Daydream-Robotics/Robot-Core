@@ -10,7 +10,8 @@ ImuClockSync::ImuClockSync(double nominalPeriodUs, int64_t halfPollUs, std::size
       m_window(std::max<std::size_t>(window, 2)),
       m_minSamples(std::max<std::size_t>(minSamples, 2)),
       m_points(m_window),
-      m_periodUs(nominalPeriodUs) {}
+      m_periodUs(nominalPeriodUs),
+      m_fittedUs(std::numeric_limits<double>::quiet_NaN()) {}
 
 void ImuClockSync::reset() {
     m_head = 0;
@@ -18,6 +19,7 @@ void ImuClockSync::reset() {
     m_have = false;
     m_n = 0;
     m_periodUs = m_nominalUs;
+    m_fittedUs = std::numeric_limits<double>::quiet_NaN();
 }
 
 void ImuClockSync::setNominalPeriod(double nominalPeriodUs) {
@@ -77,10 +79,12 @@ int64_t ImuClockSync::stamp(uint8_t seq, int64_t guessUs, int64_t readUs) {
     }
     if (kept >= m_minSamples && kept < m_count) {
         slope = fitSlope(skip);
+        m_fittedUs = rawSlope(skip);
     }
     else {
         // too few left to refit, use every report for the offset too
         std::fill(skip.begin(), skip.end(), false);
+        m_fittedUs = rawSlope({});
     }
     m_periodUs = slope;
 
@@ -99,11 +103,24 @@ int64_t ImuClockSync::stamp(uint8_t seq, int64_t guessUs, int64_t readUs) {
     const double offset = *mid;
     const int64_t tUs = m_refUs + static_cast<int64_t>(std::llround(offset + slope * static_cast<double>(m_n)));
 
-    // a report can't be newer than the read that brought it
-    return std::min(tUs, readUs);
+    // a report can't be newer than the read that brought it. counted, since many of these mean the fit is off
+    if (tUs > readUs) {
+        ++m_clamped;
+        return readUs;
+    }
+    return tUs;
 }
 
 double ImuClockSync::fitSlope(const std::vector<bool>& skip) const {
+    // if the fit can't be made or is more than 10% off the nominal period, use the nominal one
+    const double slope = rawSlope(skip);
+    if (!std::isfinite(slope) || std::abs(slope - m_nominalUs) > 0.1 * m_nominalUs) {
+        return m_nominalUs;
+    }
+    return slope;
+}
+
+double ImuClockSync::rawSlope(const std::vector<bool>& skip) const {
     // means of n and guess over the points used
     double sumN = 0.0;
     double sumG = 0.0;
@@ -117,7 +134,7 @@ double ImuClockSync::fitSlope(const std::vector<bool>& skip) const {
         ++used;
     }
     if (used < 2) {
-        return m_nominalUs;
+        return std::numeric_limits<double>::quiet_NaN();
     }
     const double meanN = sumN / static_cast<double>(used);
     const double meanG = sumG / static_cast<double>(used);
@@ -134,13 +151,9 @@ double ImuClockSync::fitSlope(const std::vector<bool>& skip) const {
         den += dn * dn;
     }
 
-    // if every report has the same n or the fit is more than 10% off the nominal period, use the nominal one
+    // every report has the same n
     if (den <= 0.0) {
-        return m_nominalUs;
+        return std::numeric_limits<double>::quiet_NaN();
     }
-    const double slope = num / den;
-    if (!std::isfinite(slope) || std::abs(slope - m_nominalUs) > 0.1 * m_nominalUs) {
-        return m_nominalUs;
-    }
-    return slope;
+    return num / den;
 }

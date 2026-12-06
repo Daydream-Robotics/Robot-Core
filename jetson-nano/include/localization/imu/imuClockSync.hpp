@@ -68,6 +68,18 @@ public:
      */
     uint32_t skippedReports() const { return m_skipped; }
 
+    /**
+     * @brief The fitted slope before the 10% guard (us), NaN until the fit has enough reports. Far from the nominal
+     *        period means the sequence numbers don't step once per report period.
+     */
+    double fittedPeriodUs() const { return m_fittedUs; }
+
+    /**
+     * @brief Stamps that came out newer than their read and were held to readUs, since construction. Should be rare,
+     *        many mean the fit's offset is wrong.
+     */
+    uint32_t clampedReports() const { return m_clamped; }
+
 private:
     /**
      * @brief One report in the fit window.
@@ -85,6 +97,14 @@ private:
      */
     double fitSlope(const std::vector<bool>& skip) const;
 
+    /**
+     * @brief Least-squares slope of guess against n over the window, with no guard.
+     *
+     * @param skip Per point, true to leave it out. Empty to use every point.
+     * @return double The slope (us per report), or NaN with fewer than 2 points or all at the same n.
+     */
+    double rawSlope(const std::vector<bool>& skip) const;
+
     double m_nominalUs; ///< nominal report period (us)
     int64_t m_halfPollUs; ///< most a guess can be early (us)
     std::size_t m_window; ///< reports kept
@@ -100,5 +120,7 @@ private:
     int64_t m_refUs = 0; ///< first report's guess (us), the fit works relative to it so doubles keep the precision
     int64_t m_lastReadUs = 0; ///< readUs of the previous report, to spot a gap long enough to wrap the sequence number
     double m_periodUs; ///< period the last stamp() used (us)
+    double m_fittedUs; ///< last fitted slope before the guard (us), NaN until fitted
     uint32_t m_skipped = 0; ///< reports missing from the sequence numbers, not cleared by reset()
+    uint32_t m_clamped = 0; ///< stamps held to readUs, not cleared by reset()
 };

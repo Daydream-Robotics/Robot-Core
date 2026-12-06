@@ -46,6 +46,28 @@ constexpr uint8_t GAME_ROTATION_VECTOR = 0x08; // gyro + accel quaternion, no ma
 constexpr uint8_t STABILITY_CLASSIFIER = 0x13;
 
 constexpr int STABILITY_RATE_HZ = 10;
+
+// clock sync fault checks, run once a second in the health check
+constexpr int SYNC_FAULT_HOLD_CHECKS = 3; // seconds a fault must be seen in a row before it's raised, and absent to clear
+constexpr int SYNC_FAULT_REPEAT_CHECKS = 10; // seconds between repeats of an active fault's error
+constexpr int SYNC_FAULT_WARMUP_CHECKS = 5; // seconds after start() before the period check, so the fit window fills
+constexpr double SYNC_SHARED_SEQUENCE_TOLERANCE = 0.3; // IMU-SYNC-01 when skipped a second is within 30% of STABILITY_RATE_HZ
+constexpr double SYNC_DROPPED_FRACTION = 0.05; // IMU-SYNC-02 when over 5% of a second's heading reports were skipped
+constexpr double SYNC_PERIOD_TOLERANCE = 0.01; // IMU-SYNC-03 when the fit is over 1% off, the crystal is good to 0.005%
+constexpr double SYNC_CLAMPED_FRACTION = 0.2; // IMU-SYNC-04 when over 20% of a second's stamps were held to the read time
+
+// error code and what to do for each SyncFault bit, in bit order
+constexpr const char* SYNC_FAULT_TEXT[BNO085::SYNC_FAULT_COUNT][2] = {
+    {"IMU-SYNC-01", "about one heading report skipped per stability report. the chip's sequence number likely counts every "
+                    "sensor's reports, not each sensor's, so the clock sync's report count is wrong. adjust ImuClockSync to "
+                    "unwrap per sensor, or turn off the stability classifier"},
+    {"IMU-SYNC-02", "many heading reports skipped. reads are falling behind or packets are lost, check NANO_IMU_POLL_HZ, "
+                    "read errors, and the I2C bus"},
+    {"IMU-SYNC-03", "fitted heading report period is far from the one the chip confirmed. the sequence numbers don't step "
+                    "once per report, or the host clock is off. stamps fall back to the confirmed period only past 10%"},
+    {"IMU-SYNC-04", "many stamps came out newer than their read and were held to it. the fit's offset is off, check "
+                    "halfPollUs against NANO_IMU_POLL_HZ and the base timestamp handling"},
+};
 constexpr double Q14 = 1.0 / (1 << 14); // quaternion fixed point scale
 constexpr size_t MAX_PACKET = 4096; // larger lengths mean a bad read (a floating bus reads 0x7FFF)
 
@@ -164,6 +186,13 @@ bool BNO085::start() {
     m_lastSkippedLogged = 0;
     m_healthChecks = 0;
     m_periodLogged = false;
+    m_lastClampedLogged = 0;
+    m_syncFaults = 0;
+    for (int i = 0; i < SYNC_FAULT_COUNT; ++i) {
+        m_faultSeen[i] = 0;
+        m_faultClear[i] = 0;
+        m_faultLogAge[i] = 0;
+    }
     
     invalidate();
     m_calibrationSaved = false;
@@ -218,6 +247,80 @@ std::optional<double> BNO085::headingIncrement(int64_t t0Us, int64_t t1Us) const
 BNO085::Health BNO085::health() const {
     std::lock_guard<std::mutex> lock(m_mutex);
     return m_health;
+}
+
+void BNO085::checkSyncFaults(double seconds, uint32_t skippedNow, uint32_t clampedNow) {
+    // heading reports expected this second, from the period the chip confirmed
+    const double expected = seconds * 1'000'000.0 / m_confirmedPeriodUs;
+    const double skippedPerSecond = skippedNow / seconds;
+
+    // fitted period against the confirmed one, after the fit window has filled
+    const double fitted = m_clockSync.fittedPeriodUs();
+    const bool fitReady = m_healthChecks >= SYNC_FAULT_WARMUP_CHECKS && std::isfinite(fitted);
+    const bool periodOff =
+        fitReady && std::abs(fitted - m_confirmedPeriodUs) > SYNC_PERIOD_TOLERANCE * m_confirmedPeriodUs;
+
+    // which faults show this second. lost reports and a shared sequence both skip reports, but only a shared sequence
+    // steps more than once per report, which makes the fitted period short. a shared sequence explains the period too,
+    // so IMU-SYNC-03 is left for a period off with no other cause
+    uint8_t seen = 0;
+    const bool skipsMatchStability =
+        std::abs(skippedPerSecond - STABILITY_RATE_HZ) <= SYNC_SHARED_SEQUENCE_TOLERANCE * STABILITY_RATE_HZ;
+    if (skipsMatchStability && periodOff && fitted < m_confirmedPeriodUs) {
+        seen |= SYNC_FAULT_SHARED_SEQUENCE;
+    }
+    else {
+        // skips that match the stability rate wait for the fit before they're called lost reports
+        if (skippedNow > SYNC_DROPPED_FRACTION * expected && (fitReady || !skipsMatchStability)) {
+            seen |= SYNC_FAULT_DROPPED;
+        }
+        if (periodOff) {
+            seen |= SYNC_FAULT_PERIOD;
+        }
+    }
+    if (clampedNow > SYNC_CLAMPED_FRACTION * expected) {
+        seen |= SYNC_FAULT_CLAMPED;
+    }
+
+    for (int i = 0; i < SYNC_FAULT_COUNT; ++i) {
+        const uint8_t bit = static_cast<uint8_t>(1u << i);
+        const char* code = SYNC_FAULT_TEXT[i][0];
+        const bool active = (m_syncFaults & bit) != 0;
+        if (seen & bit) {
+            ++m_faultSeen[i];
+            m_faultClear[i] = 0;
+        }
+        else {
+            m_faultSeen[i] = 0;
+            ++m_faultClear[i];
+        }
+
+        // raise once it has held, then repeat every few seconds so it stays visible in the log
+        if (!active && m_faultSeen[i] >= SYNC_FAULT_HOLD_CHECKS) {
+            m_syncFaults |= bit;
+            m_faultLogAge[i] = 0;
+            std::fprintf(stderr,
+                         "[bno085] ********** ERROR %s **********\n"
+                         "[bno085] %s: %s\n"
+                         "[bno085] %s: skipped %.1f/s, fitted period %.1f us, confirmed %.0f us, clamped %u of %.0f\n",
+                         code, code, SYNC_FAULT_TEXT[i][1], code, skippedPerSecond, fitted, m_confirmedPeriodUs,
+                         clampedNow, expected);
+        }
+        else if (active && m_faultClear[i] >= SYNC_FAULT_HOLD_CHECKS) {
+            m_syncFaults &= static_cast<uint8_t>(~bit);
+            std::fprintf(stderr, "[bno085] %s cleared\n", code);
+        }
+        else if (active && ++m_faultLogAge[i] >= SYNC_FAULT_REPEAT_CHECKS) {
+            m_faultLogAge[i] = 0;
+            std::fprintf(stderr,
+                         "[bno085] ERROR %s still active: skipped %.1f/s, fitted period %.1f us, confirmed %.0f us, "
+                         "clamped %u of %.0f\n",
+                         code, skippedPerSecond, fitted, m_confirmedPeriodUs, clampedNow, expected);
+        }
+    }
+
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_health.syncFaults = m_syncFaults;
 }
 
 bool BNO085::resetAndConfigure() {
@@ -380,18 +483,25 @@ void BNO085::run() {
             // if heading reports went missing this second, say how many. a steady STABILITY_RATE_HZ a second would mean
             // the chip's sequence number counts every sensor's reports, which the clock sync doesn't expect
             const uint32_t skipped = m_clockSync.skippedReports();
-            if (skipped > m_lastSkippedLogged) {
+            const uint32_t skippedNow = skipped - m_lastSkippedLogged;
+            if (skippedNow > 0) {
                 std::fprintf(stderr, "[bno085] %u heading reports missing from the sequence in the last second\n",
-                             skipped - m_lastSkippedLogged);
+                             skippedNow);
             }
             m_lastSkippedLogged = skipped;
+            const uint32_t clamped = m_clockSync.clampedReports();
+            const uint32_t clampedNow = clamped - m_lastClampedLogged;
+            m_lastClampedLogged = clamped;
+            ++m_healthChecks;
 
             // once, after a few seconds of reports, log the fitted report period next to the confirmed one
-            if (!m_periodLogged && ++m_healthChecks >= 5) {
+            if (!m_periodLogged && m_healthChecks >= SYNC_FAULT_WARMUP_CHECKS) {
                 m_periodLogged = true;
                 std::fprintf(stderr, "[bno085] heading report period: fitted %.1f us, confirmed %.0f us\n",
-                             m_clockSync.periodUs(), m_confirmedPeriodUs);
+                             m_clockSync.fittedPeriodUs(), m_confirmedPeriodUs);
             }
+
+            checkSyncFaults(seconds, skippedNow, clampedNow);
 
             // the chip keeps calibration in its own flash, so the next boot starts calibrated
             if (valid && m_cfg.saveCalibration && !m_calibrationSaved) {
