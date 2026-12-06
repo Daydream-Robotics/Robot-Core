@@ -27,6 +27,9 @@ void LidarPipeline::addScan(const RobotScan& scan) {
 FrameOutcome LidarPipeline::step(int64_t nowUs) {
     // when this frame started, so the latency can include the time step() itself takes
     const auto stepStart = std::chrono::steady_clock::now();
+    // start this frame's diagnostics, record() finishes them
+    m_frame = FrameDiagnostics{};
+    m_frameStart = stepStart;
 
     // apply a pose reset from the EKF thread before this frame
     applyPendingReset();
@@ -36,6 +39,10 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
     if (!cloud) {
         return record(FrameOutcome::NO_CLOUD);
     }
+    m_frame.tRefUs = static_cast<int64_t>(cloud->tRefUs);
+    m_frame.cloudPoints = cloud->points.size();
+    m_frame.droppedPoints = cloud->dropped;
+    m_frame.singleSensor = cloud->singleSensor;
 
     // 2. downsample, then copy P_hat into ICP's point type, robot frame at t_ref
     const DownsampledCloud down = m_downsampler.doubleDownsample(*cloud);
@@ -44,6 +51,8 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
     for (const DeskewedPoint& p : down.icp) {
         points.emplace_back(p.xIn, p.yIn);
     }
+    m_frame.mergePoints = down.merge.size();
+    m_frame.icpPoints = points.size();
 
     // 3. the guess, the track moved forward by odom if tracking, otherwise main's pose at t_ref
     const int64_t tRef = static_cast<int64_t>(cloud->tRefUs);
@@ -58,6 +67,8 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
     if (tracking) {
         ++m_trackFrames;
     }
+    m_frame.tracking = tracking;
+    m_frame.warmupFramesLeft = m_warmupFrames;
 
     // if tracking, the last tracked pose moved by odom's motion since then, otherwise main's pose at t_ref
     std::optional<Pose> tInit;
@@ -70,11 +81,15 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
     if (!tInit) {
         return record(FrameOutcome::NO_GUESS);
     }
+    m_frame.guess = tInit;
 
     // 4. ICP with this frame's sigma. if warming up, align wide first and use the static layer only, so a guess a few
     // inches off pulls in and the local map can't hold a wrong pose
     const double sigma = m_threshold.sigma();
     bool warmingUp = m_warmupFrames > 0;
+    m_frame.sigmaIn = sigma;
+    m_frame.tauIn = m_threshold.tau();
+    const auto icpStart = std::chrono::steady_clock::now();
     Pose start = *tInit;
     if (warmingUp) {
         start = m_relocIcp.align(points, *tInit, LIDAR_RELOC_TAU_IN, LIDAR_RELOC_SIGMA_IN).pose;
@@ -88,6 +103,7 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
         const Pose wide = m_relocIcp.align(points, *tInit, LIDAR_RELOC_TAU_IN, LIDAR_RELOC_SIGMA_IN).pose;
         const IcpResult retry = m_relocIcp.align(points, wide, m_threshold.tau(), sigma);
         const IcpResult anchored = m_relocIcp.align(points, result.pose, m_threshold.tau(), sigma);
+        m_frame.wideRetry = true;
 
         // released before record() takes the same lock
         {
@@ -108,9 +124,15 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
             result = staticFit;
             m_warmupFrames = LIDAR_WARMUP_FRAMES;
             warmingUp = true;
+            m_frame.wideRetryKept = true;
         }
     }
     const Icp& icp = warmingUp ? m_relocIcp : m_icp;
+    m_frame.icpUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - icpStart).count();
+    m_frame.warmingUp = warmingUp;
+    m_frame.result = result;
+    m_frame.staticShare = staticShare(result);
+    m_frame.fitScore = fitScore(result);
 
     // 5. if a gate rejects it, try re-localization if it's due, otherwise return that outcome
     const FrameOutcome gated = gate(result, *tInit);
@@ -142,6 +164,9 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
                 }
                 // if the search found the pose, start a track from it
                 if (found) {
+                    m_frame.result = *found;
+                    m_frame.staticShare = staticShare(*found);
+                    m_frame.fitScore = fitScore(*found);
                     return relocalized(*found, *odomRef);
                 }
             }
@@ -157,7 +182,11 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
     // if the heading check is due, compare the guess with its 90 deg rotations
     ++m_framesSinceCheck;
     if (m_checkPending || m_framesSinceCheck >= LIDAR_AMBIGUITY_EVERY_FRAMES) {
+        const auto checkStart = std::chrono::steady_clock::now();
         const HeadingCheck heading = checkHeading(icp, points, *tInit, result, sigma);
+        m_frame.headingChecked = true;
+        m_frame.heading = heading;
+        m_frame.headingCheckUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - checkStart).count();
 
         // if another rotation clearly fits better, latch the heading as wrong until the next pose reset
         if (heading == HeadingCheck::WRONG) {
@@ -246,6 +275,11 @@ bool LidarPipeline::publishing() const {
 PipelineStats LidarPipeline::stats() const {
     std::lock_guard<std::mutex> lock(m_statsMutex);
     return m_stats;
+}
+
+FrameDiagnostics LidarPipeline::lastFrame() const {
+    std::lock_guard<std::mutex> lock(m_statsMutex);
+    return m_lastFrame;
 }
 
 std::optional<Pose> LidarPipeline::initialGuess(int64_t tRefUs) const {
@@ -481,7 +515,12 @@ void LidarPipeline::applyPendingReset() {
 }
 
 FrameOutcome LidarPipeline::record(FrameOutcome outcome) {
+    // finish this frame's diagnostics before taking the lock
+    m_frame.outcome = outcome;
+    m_frame.totalUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - m_frameStart).count();
+
     std::lock_guard<std::mutex> lock(m_statsMutex);
+    m_lastFrame = m_frame;
 
     // count this outcome
     ++m_stats.outcomes[static_cast<std::size_t>(outcome)];
