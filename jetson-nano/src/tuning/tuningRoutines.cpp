@@ -61,12 +61,9 @@ bool driveFor(TuningContext& ctx, int leftMv, int rightMv, double seconds) {
 }
 
 bool tuneImuStill(TuningContext& ctx) {
-    // TODO(#193): 1. hold still for TUNING_IMU_STILL_SEC with driveFor(ctx, 0, 0, ...)
-    // TODO(#193): 2. auton has to stay on that long, use the competition switch or a long practice auton
+    // hold still for TUNING_IMU_STILL_SEC while the log records the IMU heading
     // fit: Allan variance of the heading -> ODOM_EKF_IMU_NOISE_DENSITY, ODOM_EKF_IMU_BIAS_SIGMA
-    (void)driveFor;
-    (void)ctx;
-    return true;
+    return driveFor(ctx, 0, 0, TUNING_IMU_STILL_SEC);
 }
 
 bool tuneTrackingRepeat(TuningContext& ctx) {
