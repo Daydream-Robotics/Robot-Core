@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <iterator>
 #include <optional>
+#include <tuple>
 
 #include "config/constants.h"
 #include "utils/mathHelpers.hpp"
@@ -123,11 +124,14 @@ std::optional<double> neesOf(const StampedPose& pose, const Pose& truth) {
  * @return const char* "overconfident" above hi, "underconfident" below lo, otherwise "consistent".
  */
 const char* verdict(double mean, double lo, double hi) {
-    // TODO(#192): compare mean with hi then lo
-    (void)mean;
-    (void)lo;
-    (void)hi;
-    return "";
+    // above the bounds is overconfident, below is underconfident
+    if (mean > hi) {
+        return "overconfident";
+    }
+    if (mean < lo) {
+        return "underconfident";
+    }
+    return "consistent";
 }
 
 /**
@@ -137,9 +141,12 @@ const char* verdict(double mean, double lo, double hi) {
  * @return const char* Lowercase name, such as "icp".
  */
 const char* sourceName(MeasurementSource source) {
-    // TODO(#192): switch on source, ICP is "icp"
-    (void)source;
-    return "";
+    // lowercase name of each source
+    switch (source) {
+        case MeasurementSource::ICP:
+            return "icp";
+    }
+    return "unknown";
 }
 
 }
@@ -164,11 +171,63 @@ std::pair<double, double> chiSquareMeanBounds(std::size_t n, int dof, double con
 
 ConsistencyReport checkConsistency(const EkfLog& log) {
     ConsistencyReport report;
-    // TODO(#192): NIS: for every update that isn't tooOld, add result.nis to its source's sum, count it, and count accepted
-    // TODO(#192): NIS: mean = sum / count, lo and hi from chiSquareMeanBounds(count, EKF_POSE_DOF, EKF_CONSISTENCY_CONFIDENCE)
-    // TODO(#192): NEES: if log.truth isn't empty, for each main row with a truthAt() and a neesOf() add it to a sum and count it
-    // TODO(#192): NEES: mean and bounds the same way as NIS, set report.nees
-    (void)log;
+
+    // add up each source's NIS, too-old measurements have none
+    std::array<double, MEASUREMENT_SOURCE_COUNT> nisSum{};
+    for (const UpdateRecord& record : log.updates) {
+        if (record.tooOld) {
+            continue;
+        }
+
+        const std::size_t s = static_cast<std::size_t>(record.measurement.source);
+        nisSum[s] += record.result.nis;
+        ++report.nis[s].count;
+        if (record.result.accepted) {
+            ++report.nis[s].accepted;
+        }
+    }
+
+    // mean and bounds for each source that had a measurement
+    for (std::size_t s = 0; s < MEASUREMENT_SOURCE_COUNT; ++s) {
+        NisStats& stats = report.nis[s];
+        if (stats.count == 0) {
+            continue;
+        }
+
+        stats.mean = nisSum[s] / static_cast<double>(stats.count);
+        std::tie(stats.lo, stats.hi) = chiSquareMeanBounds(stats.count, EKF_POSE_DOF, EKF_CONSISTENCY_CONFIDENCE);
+    }
+
+    // if there's no truth return without NEES
+    if (log.truth.empty()) {
+        return report;
+    }
+
+    // add up NEES over the main rows with a true pose and a usable P
+    double neesSum = 0.0;
+    NeesStats nees;
+    for (const StampedPose& row : log.main) {
+        const std::optional<Pose> truth = truthAt(log.truth, row.tUs);
+        if (!truth) {
+            continue;
+        }
+
+        const std::optional<double> e = neesOf(row, *truth);
+        if (!e) {
+            continue;
+        }
+
+        neesSum += *e;
+        ++nees.count;
+    }
+
+    // if any row had NEES set its mean and bounds
+    if (nees.count > 0) {
+        nees.mean = neesSum / static_cast<double>(nees.count);
+        std::tie(nees.lo, nees.hi) = chiSquareMeanBounds(nees.count, EKF_POSE_DOF, EKF_CONSISTENCY_CONFIDENCE);
+        report.nees = nees;
+    }
+
     return report;
 }
 
