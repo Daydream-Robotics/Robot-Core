@@ -16,6 +16,5 @@ set logscale y
 
 dof = 3
 
-# TODO(#192): ekf_replay writes nees.csv with one row per main row that had a true pose
 plot dir."/nees.csv" using ($1/1e6):2 with lines title "NEES", \
      dof with lines dt 3 title "DOF (consistent mean)"

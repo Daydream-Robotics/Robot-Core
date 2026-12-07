@@ -51,6 +51,12 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "couldn't write %s, it must not exist yet\n", outDir.c_str());
             return 1;
         }
+
+        // if the run has truth also write the replay's NEES per row for nees.gp
+        if (!replay.out.truth.empty() && !writeNeesCsv(replay.out, outDir + "/nees.csv")) {
+            std::fprintf(stderr, "couldn't write %s/nees.csv\n", outDir.c_str());
+            return 1;
+        }
     }
 
     // if a robot log's replay doesn't match exactly return 1

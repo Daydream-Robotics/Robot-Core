@@ -276,3 +276,32 @@ bool writeConsistencyReport(const ConsistencyReport& report, const std::string& 
     const bool printed = printConsistencyReport(report, f);
     return std::fclose(f) == 0 && printed;
 }
+
+bool writeNeesCsv(const EkfLog& log, const std::string& path) {
+    // if the file can't be opened return false
+    std::FILE* f = std::fopen(path.c_str(), "w");
+    if (f == nullptr) {
+        return false;
+    }
+
+    // header row, the plot takes its column titles from it
+    bool ok = std::fprintf(f, "tUs,nees\n") >= 0;
+
+    // one row per main row with a true pose and a usable P, the same rows checkConsistency() averages
+    for (const StampedPose& row : log.main) {
+        const std::optional<Pose> truth = truthAt(log.truth, row.tUs);
+        if (!truth) {
+            continue;
+        }
+
+        const std::optional<double> nees = neesOf(row, *truth);
+        if (!nees) {
+            continue;
+        }
+
+        ok = std::fprintf(f, "%lld,%.6g\n", static_cast<long long>(row.tUs), *nees) >= 0 && ok;
+    }
+
+    // false if a row or the close fails to write
+    return std::fclose(f) == 0 && ok;
+}

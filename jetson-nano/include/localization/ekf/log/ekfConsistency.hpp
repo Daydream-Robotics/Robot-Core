@@ -82,3 +82,13 @@ bool printConsistencyReport(const ConsistencyReport& report, std::FILE* out);
  * @return bool false if the file couldn't be written.
  */
 bool writeConsistencyReport(const ConsistencyReport& report, const std::string& path);
+
+/**
+ * @brief Writes nees.csv (tUs,nees), one row per main.csv row with a true pose and a usable P, for
+ * common-utils/gnuplot/ekf/nees.gp.
+ *
+ * @param log Run with truth.csv, the replay's output for the plots next to report.txt.
+ * @param path File to write.
+ * @return bool false if the file couldn't be written.
+ */
+bool writeNeesCsv(const EkfLog& log, const std::string& path);
