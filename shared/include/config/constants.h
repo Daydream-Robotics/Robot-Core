@@ -247,7 +247,7 @@ constexpr int64_t EKF_POSE_AGE_WARN_US = 1000000; // at most one pose-age warnin
 constexpr int64_t EKF_STALE_US = 100000; // no sample for this long means unhealthy, so the MPC stops (us)
 
 /* - - - - - - - - - - - - - - [EKF LOG] - - - - - - - - - - - - - - */
-// Phase E logging, replay and consistency checks (jetson-nano/src/localization/ekf/ekfLog.cpp, jetson-nano/tools/ekfReplay.cpp)
+// Phase E logging, replay and consistency checks (jetson-nano/src/localization/ekf/log/, common-utils/ekf/ekfReplay.cpp)
 
 constexpr const char* EKF_LOG_ROOT = "logs/ekf"; // each run gets its own folder under this, relative to the working directory
 constexpr std::size_t EKF_LOG_QUEUE_MAX = 8192; // lines waiting for the writer thread, more are dropped and counted

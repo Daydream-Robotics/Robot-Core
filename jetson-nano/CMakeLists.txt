@@ -100,7 +100,7 @@ target_link_libraries(robotcore_ekf PUBLIC Threads::Threads)
 # laptop tool for Phase E (#192): replays an EKF log and reports NIS and NEES, no serial port or IMU needed
 option(ROBOTCORE_BUILD_EKF_REPLAY "Build the ekf_replay tool" ON)
 if(ROBOTCORE_BUILD_EKF_REPLAY)
-    add_executable(ekf_replay tools/ekfReplay.cpp)
+    add_executable(ekf_replay ${CMAKE_CURRENT_SOURCE_DIR}/../common-utils/ekf/ekfReplay.cpp)
     # the log format uses SerialLink::Sample, the Nano side of the link
     target_compile_definitions(ekf_replay PRIVATE __jetson_nano__)
     target_link_libraries(ekf_replay PRIVATE robotcore_ekf)
