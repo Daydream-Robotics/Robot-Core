@@ -15,7 +15,7 @@ set xlabel "time (s)"
 set ylabel "d²"
 set logscale y
 
-# TODO(#192): read the gate from report.txt instead of FULL_EKF_GATE's starting value
+# the starting gate, FULL_EKF_GATE (χ² 3-DOF 99%). a gate changed with setSourceConfig() during the run isn't shown
 gate = 11.34
 dof = 3
 

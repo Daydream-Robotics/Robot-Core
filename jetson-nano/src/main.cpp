@@ -33,8 +33,11 @@ int main() {
 
     BNO085 imu(BNO085::Config{});
 
-    // TODO(#192): ekfLog.open(EkfLogger::runDir(EKF_LOG_ROOT)), and if it fails warn and carry on unlogged
+    // a folder for this run's EKF log, if it can't be opened warn and run without logging
     EkfLogger ekfLog;
+    if (!ekfLog.open(EkfLogger::runDir(EKF_LOG_ROOT))) {
+        std::cerr << "Could not open the EKF log under " << EKF_LOG_ROOT << ", running without logging\n";
+    }
     EkfLoop ekfLoop(link, imu, &ekfLog);
 
     // motion controllers (tuning in config/constants.h).
@@ -83,6 +86,9 @@ int main() {
     // stop the loop before the IMU it reads
     ekfLoop.stop();
     imu.stop();
+
+    // write what's still queued now that the loop has stopped
+    ekfLog.close();
 
     // give the link a few ticks to send the final stop
     std::this_thread::sleep_for(std::chrono::milliseconds(100));

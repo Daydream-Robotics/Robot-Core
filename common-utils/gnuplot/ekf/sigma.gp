@@ -12,13 +12,18 @@ set terminal pngcairo size 1200,700
 set output dir."/sigma.png"
 set multiplot layout 2,1 title "main\\_ekf\\_ uncertainty"
 
+# largest σ in each panel, so each reset's line reaches the top of its panel
+stats dir."/main.csv" using (sqrt(column("P00")) > sqrt(column("P11")) ? sqrt(column("P00")) : sqrt(column("P11"))) nooutput name "XY"
+stats dir."/main.csv" using (sqrt(column("P22")) * 180 / pi) nooutput name "TH"
+
 set xlabel "time (s)"
 set ylabel "σ (in)"
 plot dir."/main.csv" using ($1/1e6):(sqrt(column("P00"))) with lines title "σx", \
-     dir."/main.csv" using ($1/1e6):(sqrt(column("P11"))) with lines title "σy"
+     dir."/main.csv" using ($1/1e6):(sqrt(column("P11"))) with lines title "σy", \
+     dir."/reset.csv" using ($1/1e6):(0):(0):(XY_max) with vectors nohead dt 2 lc "gray" title "reset"
 
 set ylabel "σθ (deg)"
-plot dir."/main.csv" using ($1/1e6):(sqrt(column("P22")) * 180 / pi) with lines title "σθ"
+plot dir."/main.csv" using ($1/1e6):(sqrt(column("P22")) * 180 / pi) with lines title "σθ", \
+     dir."/reset.csv" using ($1/1e6):(0):(0):(TH_max) with vectors nohead dt 2 lc "gray" title "reset"
 
-# TODO(#192): vertical lines at each reset.csv time
 unset multiplot
