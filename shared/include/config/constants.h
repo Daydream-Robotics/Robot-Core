@@ -261,6 +261,21 @@ constexpr int EKF_LOG_FLUSH_MS = 200; // writer thread flushes the files at leas
 constexpr int EKF_POSE_DOF = 3; // degrees of freedom of a pose measurement and of main_ekf_'s state (x, y, theta)
 constexpr double EKF_CONSISTENCY_CONFIDENCE = 0.95; // two-sided confidence for the NIS and NEES mean bounds
 
+/* - - - - - - - - - - - - - - [TUNING] - - - - - - - - - - - - - - */
+// on-robot EKF tuning routines, picked with the controller while disabled and run in the next auton
+// (jetson-nano/src/tuning/, fits in common-utils/ekf/ekfCalib.cpp). PLACEHOLDERS until tried on the robot
+
+constexpr bool TUNING_MENU_ENABLED = true; // false turns the controller menu off, auton then always runs the paths
+constexpr double TUNING_IMU_STILL_SEC = 600.0; // how long the IMU still test holds the robot still (s)
+constexpr int TUNING_DRIVE_MV = 6000; // drive voltage for the straight and spin routines (mV)
+constexpr double TUNING_DRIVE_SEC = 1.5; // how long each straight leg drives (s)
+constexpr int TUNING_REPEATS = 5; // legs or spins per routine
+constexpr double TUNING_SETTLE_SEC = 1.0; // still time between legs, so each leg starts from rest (s)
+constexpr int TUNING_SLIP_MV[] = {3000, 6000, 9000, 12000}; // step voltages for the IME slip fit (mV)
+constexpr double TUNING_SLIP_STEP_SEC = 1.0; // how long each slip step drives (s)
+constexpr int TUNING_LATENCY_STEPS = 20; // voltage steps the latency probe sends
+constexpr int TUNING_LATENCY_MV = 4000; // latency probe step voltage (mV)
+
 
 /* - - - - - - - - - - - - - - [LIDAR] - - - - - - - - - - - - - - */
 // starting values from the LiDAR plan's parameter table; tune with the simulator and robot logs

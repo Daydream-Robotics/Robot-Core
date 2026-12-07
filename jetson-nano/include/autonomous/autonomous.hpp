@@ -8,6 +8,7 @@
 #include "motion/pathFollower.hpp"
 #include "motion/pathing/arclengthSplining.hpp"
 #include "protocol/serial.hpp"
+#include "tuning/tuningMenu.hpp"
 #include "utils/helpers.hpp"
 
 /**
@@ -25,8 +26,9 @@ class Autonomous {
          * @param paths paths to run in order, every autonomous period
          * @param flags direction of each path, same order as paths
          * @param onStart called when each autonomous period starts, before the first path
+         * @param tuning controller menu polled while waiting for auton, its armed routine runs instead of the paths. nullptr for none
          */
-        Autonomous(PathFollower& pathFollower, const SerialLink& link, const std::vector<ALS_Path>& paths, const std::vector<PathFlag>& flags, StartCallback onStart = {});
+        Autonomous(PathFollower& pathFollower, const SerialLink& link, const std::vector<ALS_Path>& paths, const std::vector<PathFlag>& flags, StartCallback onStart = {}, TuningMenu* tuning = nullptr);
 
         /**
          * @brief runs until shutdown is requested: waits for autonomous, runs every path, holds still until it ends
@@ -66,6 +68,7 @@ class Autonomous {
         PathFollower& m_pathFollower; /**< drives the paths */
         const SerialLink& m_link; /**< competition state */
         StartCallback m_onStart; /**< called when autonomous starts */
+        TuningMenu* m_tuning; /**< tuning routine picker, nullptr for none */
         const std::vector<ALS_Path>& m_paths; /**< paths, in run order */
         const std::vector<PathFlag>& m_flags; /**< direction of each path */
         Ticker m_ticker; /**< one tick per MPC_SAMPLE_PERIOD */

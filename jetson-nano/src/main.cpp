@@ -12,6 +12,7 @@
 #include "motion/pathFollower.hpp"
 #include "motion/pathing/paths.hpp"
 #include "protocol/serial.hpp"
+#include "tuning/tuningMenu.hpp"
 #include "utils/helpers.hpp"
 
 // The Nano runs everything: it reads the brain's STATE through SerialLink, runs the path
@@ -46,8 +47,11 @@ int main() {
     // main_ekf_'s pose in the field frame for the MPC
     PathFollower pathFollower(mpc, link, ekfLoop.poseSource());
 
-    // reseeds main_ekf_ at the start pose when each auton starts
-    Autonomous autonomous(pathFollower, link, paths, pathFlags, ekfLoop.resetCallback());
+    // controller menu for the tuning routines, picked while disabled
+    TuningMenu tuning(link, ekfLoop);
+
+    // reseeds main_ekf_ at the start pose when each auton starts, runs an armed tuning routine instead of the paths
+    Autonomous autonomous(pathFollower, link, paths, pathFlags, ekfLoop.resetCallback(), &tuning);
 
     installShutdownHandlers();
 

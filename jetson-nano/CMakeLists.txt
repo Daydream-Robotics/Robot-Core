@@ -105,6 +105,15 @@ if(ROBOTCORE_BUILD_EKF_REPLAY)
     # the log format uses SerialLink::Sample, the Nano side of the link
     target_compile_definitions(ekf_replay PRIVATE __jetson_nano__)
     target_link_libraries(ekf_replay PRIVATE robotcore_ekf)
+
+    # laptop tools for Phase E tuning (#193): fits for the tuning routines and the main_ekf_ noise sweep
+    add_executable(ekf_calib ${CMAKE_CURRENT_SOURCE_DIR}/../common-utils/ekf/ekfCalib.cpp)
+    target_compile_definitions(ekf_calib PRIVATE __jetson_nano__)
+    target_link_libraries(ekf_calib PRIVATE robotcore_ekf)
+
+    add_executable(ekf_sweep ${CMAKE_CURRENT_SOURCE_DIR}/../common-utils/ekf/ekfSweep.cpp)
+    target_compile_definitions(ekf_sweep PRIVATE __jetson_nano__)
+    target_link_libraries(ekf_sweep PRIVATE robotcore_ekf)
 endif()
 
 # - - - - - - - - - - - - - - [NANO EXECUTABLE] - - - - - - - - - - - - - -
@@ -130,6 +139,8 @@ if(ROBOTCORE_BUILD_NANO_EXE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         src/localization/imu/bno085.cpp
         src/localization/imu/imuClockSync.cpp
         src/localization/ekf/ekfLoop.cpp
+        src/tuning/tuningMenu.cpp
+        src/tuning/tuningRoutines.cpp
         ../shared/src/protocol/serialProtocol.cpp
     )
     target_compile_definitions(MPCController PRIVATE __jetson_nano__)

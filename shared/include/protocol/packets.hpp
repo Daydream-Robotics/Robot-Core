@@ -100,6 +100,22 @@ namespace packets {
         constexpr uint8_t BOOTED = 1 << 7; ///< brain program just started. set until its first valid command
     }
 
+    /// @brief bits of StateFixed::ctrlButtons
+    namespace button {
+        constexpr uint16_t L1 = 1 << 0; ///< L1 trigger
+        constexpr uint16_t L2 = 1 << 1; ///< L2 trigger
+        constexpr uint16_t R1 = 1 << 2; ///< R1 trigger
+        constexpr uint16_t R2 = 1 << 3; ///< R2 trigger
+        constexpr uint16_t UP = 1 << 4; ///< up arrow
+        constexpr uint16_t DOWN = 1 << 5; ///< down arrow
+        constexpr uint16_t LEFT = 1 << 6; ///< left arrow
+        constexpr uint16_t RIGHT = 1 << 7; ///< right arrow
+        constexpr uint16_t X = 1 << 8; ///< X button
+        constexpr uint16_t B = 1 << 9; ///< B button
+        constexpr uint16_t Y = 1 << 10; ///< Y button
+        constexpr uint16_t A = 1 << 11; ///< A button
+    }
+
     /// @brief bits of GroupState::flags and RotationState::flags
     /// for a group, a fault bit is set if any motor in it reports that fault
     namespace fault {   

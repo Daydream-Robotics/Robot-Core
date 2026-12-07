@@ -1,0 +1,87 @@
+#pragma once
+
+#include <cstddef>
+#include <functional>
+
+#include "localization/ekf/ekfLoop.hpp"
+#include "protocol/serial.hpp"
+
+/**
+ * @brief What a tuning routine drives and watches.
+ */
+struct TuningContext {
+    SerialLink& link; ///< drive commands and the brain's samples
+    EkfLoop& ekf; ///< both EKFs, logged to the run folder while the brain is enabled
+    std::function<bool()> over; ///< true once the autonomous period is over or shutdown was requested
+};
+
+/**
+ * @brief A tuning routine. Drives the robot and lets the EKF log record it.
+ *
+ * @param ctx What the routine drives and watches.
+ * @return bool false if the routine stopped early because ctx.over() was true.
+ */
+using TuningFn = bool (*)(TuningContext& ctx);
+
+/**
+ * @brief One entry in the tuning jump table.
+ */
+struct TuningRoutine {
+    const char* name; ///< printed when it's picked and written to the run folder
+    const char* tunes; ///< constants.h values the run's log is fit for
+    TuningFn run; ///< the routine
+};
+
+/**
+ * @brief Holds the robot still for TUNING_IMU_STILL_SEC so the IMU heading drift can be fit.
+ *
+ * @param ctx What the routine drives and watches.
+ * @return bool false if it stopped early.
+ */
+bool tuneImuStill(TuningContext& ctx);
+
+/**
+ * @brief Drives TUNING_REPEATS straight legs forward and back so the tracking wheels can be compared leg to leg.
+ *
+ * @param ctx What the routine drives and watches.
+ * @return bool false if it stopped early.
+ */
+bool tuneTrackingRepeat(TuningContext& ctx);
+
+/**
+ * @brief Spins in place TUNING_REPEATS times each way for the track width and the IMU against the wheels.
+ *
+ * @param ctx What the routine drives and watches.
+ * @return bool false if it stopped early.
+ */
+bool tuneSpin(TuningContext& ctx);
+
+/**
+ * @brief Steps the drive through TUNING_SLIP_MV, straight and turning, so the IMEs can be fit against the tracking wheels.
+ *
+ * @param ctx What the routine drives and watches.
+ * @return bool false if it stopped early.
+ */
+bool tuneImeSlip(TuningContext& ctx);
+
+/**
+ * @brief Sends TUNING_LATENCY_STEPS voltage steps and times when the wheels start moving.
+ *
+ * @param ctx What the routine drives and watches.
+ * @return bool false if it stopped early.
+ */
+bool tuneLatency(TuningContext& ctx);
+
+/**
+ * @brief Drives the #193 forward/reverse and stop/go runs for the NIS consistency sweeps.
+ *
+ * @param ctx What the routine drives and watches.
+ * @return bool false if it stopped early.
+ */
+bool tuneFwdRevStopGo(TuningContext& ctx);
+
+/// @brief every tuning routine, in menu order
+extern const TuningRoutine TUNING_ROUTINES[];
+
+/// @brief number of entries in TUNING_ROUTINES
+extern const std::size_t TUNING_ROUTINE_COUNT;
