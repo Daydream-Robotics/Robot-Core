@@ -232,11 +232,37 @@ ConsistencyReport checkConsistency(const EkfLog& log) {
 }
 
 bool writeConsistencyReport(const ConsistencyReport& report, const std::string& path) {
-    // TODO(#192): open path with std::fopen, if it fails return false
-    // TODO(#192): one line per source: sourceName, count, accepted, mean, [lo, hi], verdict()
-    // TODO(#192): if report.nees has a value, one line the same way for NEES
-    // TODO(#192): return std::fclose() == 0
-    (void)report;
-    (void)path;
-    return false;
+    // if the file can't be opened return false
+    std::FILE* f = std::fopen(path.c_str(), "w");
+    if (f == nullptr) {
+        return false;
+    }
+
+    // one line per source with its count, mean, bounds and verdict
+    for (std::size_t s = 0; s < MEASUREMENT_SOURCE_COUNT; ++s) {
+        const NisStats& stats = report.nis[s];
+        const char* name = sourceName(static_cast<MeasurementSource>(s));
+
+        // if a source had no measurements write only its count
+        if (stats.count == 0) {
+            std::fprintf(f, "%s: n=0\n", name);
+            continue;
+        }
+
+        std::fprintf(f, "%s: n=%zu accepted=%zu mean=%.3f bounds=[%.3f, %.3f] %s\n", name, stats.count, stats.accepted,
+                     stats.mean, stats.lo, stats.hi, verdict(stats.mean, stats.lo, stats.hi));
+    }
+
+    // NEES the same way, or say there was no truth
+    if (report.nees) {
+        const NeesStats& nees = *report.nees;
+        std::fprintf(f, "nees: n=%zu mean=%.3f bounds=[%.3f, %.3f] %s\n", nees.count, nees.mean, nees.lo, nees.hi,
+                     verdict(nees.mean, nees.lo, nees.hi));
+    }
+    else {
+        std::fprintf(f, "nees: no truth\n");
+    }
+
+    // false if the close fails to write the rest
+    return std::fclose(f) == 0;
 }
