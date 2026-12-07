@@ -231,12 +231,9 @@ ConsistencyReport checkConsistency(const EkfLog& log) {
     return report;
 }
 
-bool writeConsistencyReport(const ConsistencyReport& report, const std::string& path) {
-    // if the file can't be opened return false
-    std::FILE* f = std::fopen(path.c_str(), "w");
-    if (f == nullptr) {
-        return false;
-    }
+bool printConsistencyReport(const ConsistencyReport& report, std::FILE* out) {
+    // false once any line fails to write
+    bool ok = true;
 
     // one line per source with its count, mean, bounds and verdict
     for (std::size_t s = 0; s < MEASUREMENT_SOURCE_COUNT; ++s) {
@@ -245,24 +242,37 @@ bool writeConsistencyReport(const ConsistencyReport& report, const std::string& 
 
         // if a source had no measurements write only its count
         if (stats.count == 0) {
-            std::fprintf(f, "%s: n=0\n", name);
+            ok = std::fprintf(out, "%s: n=0\n", name) >= 0 && ok;
             continue;
         }
 
-        std::fprintf(f, "%s: n=%zu accepted=%zu mean=%.3f bounds=[%.3f, %.3f] %s\n", name, stats.count, stats.accepted,
-                     stats.mean, stats.lo, stats.hi, verdict(stats.mean, stats.lo, stats.hi));
+        ok = std::fprintf(out, "%s: n=%zu accepted=%zu mean=%.3f bounds=[%.3f, %.3f] %s\n", name, stats.count,
+                          stats.accepted, stats.mean, stats.lo, stats.hi, verdict(stats.mean, stats.lo, stats.hi)) >= 0 &&
+             ok;
     }
 
     // NEES the same way, or say there was no truth
     if (report.nees) {
         const NeesStats& nees = *report.nees;
-        std::fprintf(f, "nees: n=%zu mean=%.3f bounds=[%.3f, %.3f] %s\n", nees.count, nees.mean, nees.lo, nees.hi,
-                     verdict(nees.mean, nees.lo, nees.hi));
+        ok = std::fprintf(out, "nees: n=%zu mean=%.3f bounds=[%.3f, %.3f] %s\n", nees.count, nees.mean, nees.lo,
+                          nees.hi, verdict(nees.mean, nees.lo, nees.hi)) >= 0 &&
+             ok;
     }
     else {
-        std::fprintf(f, "nees: no truth\n");
+        ok = std::fprintf(out, "nees: no truth\n") >= 0 && ok;
     }
 
-    // false if the close fails to write the rest
-    return std::fclose(f) == 0;
+    return ok;
+}
+
+bool writeConsistencyReport(const ConsistencyReport& report, const std::string& path) {
+    // if the file can't be opened return false
+    std::FILE* f = std::fopen(path.c_str(), "w");
+    if (f == nullptr) {
+        return false;
+    }
+
+    // print into the file, then false if a line or the close fails to write
+    const bool printed = printConsistencyReport(report, f);
+    return std::fclose(f) == 0 && printed;
 }

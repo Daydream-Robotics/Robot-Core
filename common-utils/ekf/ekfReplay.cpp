@@ -8,6 +8,7 @@
 // plots in common-utils/gnuplot/ekf/.
 
 #include <cstdio>
+#include <optional>
 #include <string>
 
 #include "localization/ekf/log/ekfConsistency.hpp"
@@ -24,12 +25,39 @@ int main(int argc, char** argv) {
     const std::string logDir = argv[1];
     const std::string outDir = (argc > 2) ? argv[2] : "";
 
-    // TODO(#192): readEkfLog(logDir), and if it fails print which folder and return 1
-    // TODO(#192): EkfReplay{}.run(log), print mainCompared, maxPoseDiff and headingMisses
-    // TODO(#192): checkConsistency() on the logged run and on the replay, print both
-    // TODO(#192): if outDir is set, writeEkfLog(replay.out, outDir) and writeConsistencyReport(.., outDir + "/report.txt")
-    // TODO(#192): return 1 if maxPoseDiff isn't 0 on a robot log, so a script can catch a replay that diverged
-    (void)logDir;
-    (void)outDir;
+    // if the folder isn't an EKF log say which and return 1
+    const std::optional<EkfLog> log = readEkfLog(logDir);
+    if (!log) {
+        std::fprintf(stderr, "couldn't read an EKF log from %s\n", logDir.c_str());
+        return 1;
+    }
+
+    // replay it and print how close it came to the logged main_ekf_
+    const ReplayResult replay = EkfReplay{}.run(*log);
+    std::printf("replay: %zu main rows compared, max pose diff %.3g, %zu heading misses\n", replay.mainCompared,
+                replay.maxPoseDiff, replay.headingMisses);
+
+    // NIS and NEES for the logged run and the replay, printed to the terminal
+    const ConsistencyReport logged = checkConsistency(*log);
+    const ConsistencyReport replayed = checkConsistency(replay.out);
+    std::printf("logged run:\n");
+    printConsistencyReport(logged, stdout);
+    std::printf("replayed run:\n");
+    printConsistencyReport(replayed, stdout);
+
+    // if an output folder was given write the replayed streams and the replay's report there
+    if (!outDir.empty()) {
+        if (!writeEkfLog(replay.out, outDir) || !writeConsistencyReport(replayed, outDir + "/report.txt")) {
+            std::fprintf(stderr, "couldn't write %s, it must not exist yet\n", outDir.c_str());
+            return 1;
+        }
+    }
+
+    // if a robot log's replay doesn't match exactly return 1
+    if (log->truth.empty() && replay.maxPoseDiff != 0.0) {
+        std::fprintf(stderr, "replay diverged from the robot's filter\n");
+        return 1;
+    }
+
     return 0;
 }

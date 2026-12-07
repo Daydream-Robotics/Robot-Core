@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdio>
 #include <optional>
 #include <string>
 #include <utility>
@@ -64,8 +65,17 @@ std::pair<double, double> chiSquareMeanBounds(std::size_t n, int dof, double con
 ConsistencyReport checkConsistency(const EkfLog& log);
 
 /**
- * @brief Writes a report as plain text, one line per source and one for NEES, each flagged
+ * @brief Prints a report as plain text, one line per source and one for NEES, each flagged
  * "consistent", "overconfident" (above hi) or "underconfident" (below lo).
+ *
+ * @param report Report to print.
+ * @param out Open stream to print to, such as stdout. Not closed.
+ * @return bool false if a line couldn't be written.
+ */
+bool printConsistencyReport(const ConsistencyReport& report, std::FILE* out);
+
+/**
+ * @brief Writes a report to a file, in the same format as printConsistencyReport().
  *
  * @param report Report to write.
  * @param path File to write.
