@@ -41,8 +41,8 @@ const char* ekfLogHeader(EkfLogStream stream) {
     // sample.csv has every Sample field in declaration order, each vector or array is one column with its values joined with ';'
     switch (stream) {
         case EkfLogStream::SAMPLE:
-            return "tNanoUs,stateSeq,imeRad,wheelRad,imeStepRad,wheelStepRad,positionsKnown,omegaRadS,groupFlags,wheelFlags,"
-                   "status,lastRequestId,lastError,batteryMv,ctrlAxes,ctrlButtons,rxErrors";
+            return "tNanoUs,stateSeq,imeRad,wheelRad,imeStepRad,wheelStepRad,positionsKnown,positionEpoch,omegaRadS,"
+                   "groupFlags,wheelFlags,status,lastRequestId,lastError,batteryMv,ctrlAxes,ctrlButtons,rxErrors";
         case EkfLogStream::HEADING:
             return "t0Us,t1Us,valid,dTheta";
         case EkfLogStream::INPUTS:
@@ -297,8 +297,8 @@ std::string EkfLogger::runDir(const std::string& root) {
     }
 }
 
-// 17 fields, ctrlAxes[4] counts as 4
-static_assert(utils::fieldCount<SerialLink::Sample>() == 20,
+// 18 fields, ctrlAxes[4] counts as 4
+static_assert(utils::fieldCount<SerialLink::Sample>() == 21,
               "SerialLink::Sample changed: update logSample(), the sample.csv header in ekfLogHeader() and readEkfLog()");
 
 void EkfLogger::logSample(const SerialLink::Sample& sample) {
@@ -312,6 +312,7 @@ void EkfLogger::logSample(const SerialLink::Sample& sample) {
     row += "," + joinedString(sample.imeStepRad);
     row += "," + joinedString(sample.wheelStepRad);
     row += "," + boolString(sample.positionsKnown);
+    row += "," + std::to_string(sample.positionEpoch);
 
     // group speeds and fault bits
     row += "," + joinedString(sample.omegaRadS);

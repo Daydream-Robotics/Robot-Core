@@ -48,6 +48,7 @@ add_library(robotcore_mpc STATIC
     src/motion/pathing/arclengthSplining.cpp
     src/motion/pathing/paths.cpp
     src/motion/control/mpcReference.cpp
+    src/motion/control/velocityProfile.cpp
 )
 target_include_directories(robotcore_mpc PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -127,6 +128,7 @@ if(ROBOTCORE_BUILD_NANO_EXE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         src/link/serial.cpp
         src/link/serialProtocol.cpp
         src/localization/imu/bno085.cpp
+        src/localization/imu/imuClockSync.cpp
         src/localization/ekf/ekfLoop.cpp
         ../shared/src/protocol/serialProtocol.cpp
     )

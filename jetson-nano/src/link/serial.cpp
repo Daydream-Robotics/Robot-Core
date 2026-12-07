@@ -353,6 +353,7 @@ void SerialLink::handleState(const SerialProtocol::Frame& frame, Clock::time_poi
     Sample sample;
     sample.tNanoUs = tNano;
     sample.stateSeq = fixed.stateSeq;
+    sample.positionEpoch = m_positionEpoch;
     sample.status = fixed.status;
     sample.lastRequestId = fixed.lastRequestId;
     sample.lastError = fixed.lastError;
@@ -526,4 +527,6 @@ void SerialLink::resetPositions() {
     m_posHistory.fill(PosEntry{});
     m_lastPos.clear();
     m_ackStateSeq = 0;
+    // positions restart from 0, so readers must not difference across this
+    ++m_positionEpoch;
 }

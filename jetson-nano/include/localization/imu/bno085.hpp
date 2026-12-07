@@ -12,6 +12,7 @@
 
 #include "config/constants.h"
 #include "localization/imu/headingSource.hpp"
+#include "localization/imu/imuClockSync.hpp"
 
 // catch bad NANO_IMU constants at compile time instead of at runtime
 static_assert(NANO_IMU_RATE_HZ > 0 && NANO_IMU_RATE_HZ <= 400, "NANO_IMU_RATE_HZ must be 1-400 (game rotation vector max)");
@@ -63,8 +64,24 @@ public:
         uint8_t resetCause = 0; // last boot: 1 power on, 2 internal, 3 watchdog, 4 external, 5 other
         bool valid = false; // false until configured and accuracy reaches NANO_IMU_ACCURACY_TRUSTED
         double lastRateHz = 0.0; // heading reports per second
+        uint32_t reportsSkipped = 0; // heading reports missing from their sequence numbers since start(). should stay near 0,
+                                     // about STABILITY_RATE_HZ a second would mean the sequence counts every sensor's reports
+        uint8_t syncFaults = 0; // SyncFault bits active now, 0 when the clock sync looks right
 
     };
+
+    /**
+     * @brief Clock sync faults, as bits in Health::syncFaults. Each one logs an IMU-SYNC-0N error once it has held for
+     *        a few seconds, again every few seconds while it holds, and once when it clears.
+     */
+    enum SyncFault : uint8_t {
+        SYNC_FAULT_SHARED_SEQUENCE = 1 << 0, // IMU-SYNC-01: about STABILITY_RATE_HZ heading reports skipped a second, the
+                                             // sequence number likely counts every sensor's reports
+        SYNC_FAULT_DROPPED = 1 << 1, // IMU-SYNC-02: many heading reports skipped a second, reads are losing reports
+        SYNC_FAULT_PERIOD = 1 << 2, // IMU-SYNC-03: fitted report period far from the one the chip confirmed
+        SYNC_FAULT_CLAMPED = 1 << 3, // IMU-SYNC-04: many stamps came out newer than their read, the fit's offset is off
+    };
+    static constexpr int SYNC_FAULT_COUNT = 4;
 
     /**
      * @brief Constructs the driver. Nothing touches the bus until start().
@@ -97,7 +114,8 @@ public:
     /**
      * @brief Heading change between two times from the game rotation vector (CW+, rad).
      *
-     * t1Us may be up to NANO_IMU_MAX_EXTRAPOLATE_US past the newest sample, extrapolated at the last rate.
+     * t1Us may be up to NANO_IMU_MAX_EXTRAPOLATE_US past the newest sample, extrapolated at the rate between the
+     * newest sample and one at least NANO_IMU_MIN_EXTRAPOLATE_SPAN report periods before it.
      *
      * @param t0Us Start time on the Nano's steady_clock.
      * @param t1Us End time on the Nano's steady_clock.
@@ -133,6 +151,16 @@ private:
      * @return bool true if every step succeeded.
      */
     bool resetAndConfigure();
+
+    /**
+     * @brief Once-a-second check of the clock sync. Raises, repeats, and clears the IMU-SYNC-0N errors and copies the
+     *        active ones into Health::syncFaults.
+     *
+     * @param seconds Time since the last check (s).
+     * @param skippedNow Heading reports skipped since the last check.
+     * @param clampedNow Stamps held to their read time since the last check.
+     */
+    void checkSyncFaults(double seconds, uint32_t skippedNow, uint32_t clampedNow);
 
     /**
      * @brief Turns on the chip's gyro and planar accelerometer calibration and enables the
@@ -185,9 +213,10 @@ private:
      *
      * @param reportId Sensor report ID.
      * @param intervalUs Time between reports (us).
+     * @param actualUsOut If not nullptr, set to the interval the chip confirmed (us).
      * @return bool true if the chip confirmed the feature.
      */
-    bool enableReport(uint8_t reportId, uint32_t intervalUs);
+    bool enableReport(uint8_t reportId, uint32_t intervalUs, uint32_t* actualUsOut = nullptr);
 
     /**
      * @brief Sends a command request on the control channel.
@@ -249,6 +278,17 @@ private:
     double m_lastYaw{0.0}; // previous wrapped yaw, for unwrapping
     bool m_haveYaw{false}; // false until the first report after a reset
     int64_t m_lastSampleUs{0}; // last stored sample time, keeps the history increasing
+    // heading report times on the Nano's clock from the chip's report sequence, set up again in start() from m_cfg
+    ImuClockSync m_clockSync{1'000'000.0 / NANO_IMU_RATE_HZ, 500'000 / NANO_IMU_POLL_HZ, NANO_IMU_SYNC_WINDOW, NANO_IMU_SYNC_MIN_SAMPLES};
+    double m_confirmedPeriodUs{0.0}; // heading report period the chip last confirmed (us), for the log
+    uint32_t m_lastSkippedLogged{0}; // m_clockSync.skippedReports() at the last health check
+    int m_healthChecks{0}; // once-a-second health checks since start()
+    bool m_periodLogged{false}; // true once the fitted period was logged this run
+    uint32_t m_lastClampedLogged{0}; // m_clockSync.clampedReports() at the last health check
+    uint8_t m_syncFaults{0}; // SyncFault bits active now
+    int m_faultSeen[SYNC_FAULT_COUNT]{}; // health checks in a row each fault was seen
+    int m_faultClear[SYNC_FAULT_COUNT]{}; // health checks in a row each active fault was not seen
+    int m_faultLogAge[SYNC_FAULT_COUNT]{}; // health checks since each active fault was last logged
     int64_t m_lastReportUs{0}; // when the last heading report was read, for the timeout
     int m_reportsSinceCheck{0};
     int m_errorStreak{0};

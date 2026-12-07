@@ -6,9 +6,10 @@
 #include "protocol/packets.hpp"
 
 std::optional<OdomInputs> OdomInputAdapter::convert(const SerialLink::Sample& sample, const HeadingSource& imu) {
-    // if the sample's positions are unknown, start over from it and return nothing
+    // if the sample's positions are unknown forget the last sample and return nothing, the next known sample starts
+    // fresh
     if (!sample.positionsKnown) {
-        rememberSample(sample);
+        reset();
         return std::nullopt;
     }
 
@@ -18,8 +19,10 @@ std::optional<OdomInputs> OdomInputAdapter::convert(const SerialLink::Sample& sa
         return std::nullopt;
     }
 
-    // if the channel count changed, start over from this sample and return nothing
-    if (sample.imeRad.size() != m_lastImeRad.size() || sample.wheelRad.size() != m_lastWheelRad.size()) {
+    // if the positions restarted from 0 (brain reboot or config change) or the channel count changed,
+    // start over from this sample and return nothing, the sanity check can't catch a small or slow jump
+    if (sample.positionEpoch != m_lastEpoch ||
+        sample.imeRad.size() != m_lastImeRad.size() || sample.wheelRad.size() != m_lastWheelRad.size()) {
         rememberSample(sample);
         return std::nullopt;
     }
@@ -102,6 +105,7 @@ void OdomInputAdapter::rememberSample(const SerialLink::Sample& sample) {
     m_lastTUs = sample.tNanoUs;
     m_lastImeRad = sample.imeRad;
     m_lastWheelRad = sample.wheelRad;
+    m_lastEpoch = sample.positionEpoch;
 }
 
 void OdomInputAdapter::reset() {

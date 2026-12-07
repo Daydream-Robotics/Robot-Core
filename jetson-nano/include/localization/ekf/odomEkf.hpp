@@ -47,7 +47,7 @@ struct OdomHealth {
  * State is (x, y, theta, v_x, v_y, omega). Pose is in the odometry frame, and v_x, v_y are
  * sideways and forward speed in the robot frame (along +X and +Y at heading 0).
  *
- * Thread safety: step() and reset() run on one thread (the link thread). The getters and
+ * Thread safety: step() and reset() run on one thread (EkfLoop's EKF thread). The getters and
  * increment() may be called from any thread. Register callbacks before the first step().
  */
 class OdomEkf {

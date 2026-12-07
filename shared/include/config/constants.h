@@ -87,7 +87,10 @@ constexpr int NANO_IMU_MAX_READ_ERRORS = 10; // consecutive read errors before r
 constexpr int NANO_IMU_RESET_ATTEMPTS = 3; // chip resets tried in a row by recover() before giving up until the next error streak
 constexpr int NANO_IMU_POLL_HZ = 400; // how often the read thread checks for a packet, sample times are good to about half of 1 / this
 constexpr int NANO_IMU_REPORT_TIMEOUT_MS = 200; // no heading report for this long means the chip is stuck, so recover()
-constexpr int NANO_IMU_MAX_EXTRAPOLATE_US = 10000; // how far past the newest sample thetaAt() extrapolates (us), one report period
+constexpr std::size_t NANO_IMU_SYNC_WINDOW = 100; // heading reports the clock sync fits over, 1 s at 100 Hz
+constexpr std::size_t NANO_IMU_SYNC_MIN_SAMPLES = 10; // reports before the clock sync is used, until then each report keeps its poll-period guess
+constexpr int NANO_IMU_MAX_EXTRAPOLATE_US = 15000; // how far past the newest sample thetaAt() extrapolates (us). with clock-synced times the newest report can be a report period plus a poll period (12.5 ms) before the EKF's query, plus margin
+constexpr double NANO_IMU_MIN_EXTRAPOLATE_SPAN = 0.5; // shortest span thetaAt() takes the extrapolation rate over, in report periods. closer samples would multiply a tiny step many times
 constexpr unsigned NANO_IMU_ACCURACY_TRUSTED = 2; // report accuracy needed for valid data (0 unreliable, 1 low, 2 medium, 3 high)
 constexpr double NANO_IMU_YAW_SIGN = 1.0; // 1 with the chip's Z up, -1 if the board is mounted upside down
 constexpr bool NANO_IMU_SAVE_CALIBRATION = true; // save the chip's calibration to its own flash once it's trusted
@@ -104,6 +107,7 @@ constexpr int NANO_LINK_BAUD = 921600; // RS-485 baud, ignored over USB
 constexpr int NANO_DE_GPIO = -1; // sysfs GPIO for the RS-485 DE and /RE pins, -1 = none
 constexpr const char* NANO_PATH_FILE = "path.jerryio.txt"; // JerryIO path file, relative to where the program runs
 constexpr int NANO_START_RETRY_MS = 1000; // wait between tries when the link or IMU won't start (ms)
+constexpr int NANO_IMU_START_TRIES = 5; // tries to start the IMU before running without it, odom_ekf_ then uses the wheels only
 constexpr int BRAIN_LINK_PORT = 0; // brain smart port of the RS-485 link, ignored over USB. not confirmed yet
 
 /* - - - - - - - - - - - - - - [MPC] - - - - - - - - - - - - - - */
@@ -123,7 +127,8 @@ constexpr double MPC_MOTOR_B = 41.0; // motor gain constant (rad/s^2 per V)
 
 // reference generation
 constexpr double MPC_A_MAX = 85.0; // max accel/decel of the reference (in/s^2)
-constexpr double MPC_V_REF_MIN = 3.0; // reference speed floor (in/s)
+constexpr double MPC_REF_MAX_LAG_IN = 1.0; // robot more than this far behind the reference: move the trajectory clock back so the plan is only this far ahead (in)
+constexpr double MPC_REF_REPLAN_DV = 15.0; // planned speed this far above the measured speed: replan from the robot's speed (in/s)
 constexpr double MPC_A_LAT_MAX = 80.0; // max sideways accel in corners (in/s^2), every drive and heading mode: caps corner speed at sqrt(a_lat / curvature)
 
 // cost weights
@@ -244,7 +249,7 @@ constexpr double FULL_EKF_INIT_THETA_SIGMA = 0.035; // start heading std dev (ra
 constexpr int EKF_LOOP_RATE_HZ = 100; // EKF cycle rate (Hz), the MPC runs at 1 / MPC_SAMPLE_PERIOD
 constexpr int64_t EKF_POSE_MAX_AGE_US = 30000; // normal pose age: link latency + up to two 10 ms periods, the EKF tick wait and the time since the last step (us)
 constexpr int64_t EKF_POSE_AGE_WARN_US = 1000000; // at most one pose-age warning per this long (us)
-constexpr int64_t EKF_STALE_US = 100000; // no sample for this long means unhealthy, so the MPC stops (us)
+constexpr int64_t EKF_STALE_US = 100000; // no sample, or no main_ekf_ update, for this long means unhealthy, so the MPC stops (us)
 
 /* - - - - - - - - - - - - - - [EKF LOG] - - - - - - - - - - - - - - */
 // Phase E logging, replay and consistency checks (jetson-nano/src/localization/ekf/log/, common-utils/ekf/ekfReplay.cpp)

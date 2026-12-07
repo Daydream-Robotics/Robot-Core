@@ -124,9 +124,42 @@ UpdateResult FullEkf::lastUpdate() const {
     return m_lastUpdate;
 }
 
-UpdateResult FullEkf::update(const PoseMeasurement& m) {
+Eigen::Vector3d FullEkf::innovation(const PoseMeasurement& m) const {
+    // measured minus predicted, heading wrapped
+    return Eigen::Vector3d(m.pose.x - m_x.x, m.pose.y - m_x.y, utils::wrapAngle(m.pose.theta - m_x.theta));
+}
+
+Eigen::Matrix3d FullEkf::flooredCov(const PoseMeasurement& m) const {
+    // floor the measurement covariance, diagonal only
+    const SourceConfig& cfg = m_sourceConfig[sourceIndex(m.source)];
+    Eigen::Matrix3d R = m.cov;
+    for (int i = 0; i < 3; ++i) {
+        R(i, i) = std::max(R(i, i), cfg.minCov(i, i));
+    }
+    return R;
+}
+
+void FullEkf::correct(const Eigen::Vector3d& nu, const Eigen::Matrix3d& R, const Eigen::LDLT<Eigen::Matrix3d>& sLdlt) {
+    // Kalman gain, P S⁻¹
+    const Eigen::Matrix3d K = sLdlt.solve(m_P).transpose();
+
+    // move the pose by gain times innovation, heading wrapped
+    const Eigen::Vector3d dx = K * nu;
+    m_x.x += dx(0);
+    m_x.y += dx(1);
+    m_x.theta = utils::wrapAngle(m_x.theta + dx(2));
+
+    // Joseph form covariance update
+    const Eigen::Matrix3d ikh = Eigen::Matrix3d::Identity() - K;
+    m_P = ikh * m_P * ikh.transpose() + K * R * K.transpose();
+    // remove rounding asymmetry
+    m_P = ((m_P + m_P.transpose()) / 2.0).eval();
+}
+
+UpdateResult FullEkf::update(const PoseMeasurement& m, bool& raisedP) {
     // not accepted until it passes the gate
     UpdateResult result = {m.tUs, m.source};
+    raisedP = false;
 
     // this source's settings and counters
     const SourceConfig& cfg = m_sourceConfig[sourceIndex(m.source)];
@@ -139,22 +172,15 @@ UpdateResult FullEkf::update(const PoseMeasurement& m) {
         return result;
     }
 
-    // innovation, measured minus predicted, heading wrapped
-    Eigen::Vector3d nu;
-    nu(0) = m.pose.x - m_x.x;
-    nu(1) = m.pose.y - m_x.y;
-    nu(2) = utils::wrapAngle(m.pose.theta - m_x.theta);
-
-    // floor the measurement covariance, diagonal only
-    Eigen::Matrix3d R = m.cov;
-    for (int i = 0; i < 3; ++i) {
-        R(i, i) = std::max(R(i, i), cfg.minCov(i, i));
-    }
+    // innovation and floored measurement covariance
+    const Eigen::Vector3d nu = innovation(m);
+    const Eigen::Matrix3d R = flooredCov(m);
 
     // after too many rejections in a row, raise P so the gate reopens
     if (stats.rejectStreak >= m_noise.recoveryRejects) {
         m_P = m_P.cwiseMax(m_noise.recoveryP);
         stats.rejectStreak = 0;
+        raisedP = true;
     }
 
     // innovation covariance, filter uncertainty plus measurement noise
@@ -188,20 +214,8 @@ UpdateResult FullEkf::update(const PoseMeasurement& m) {
     }
     stats.rejectStreak = 0;
 
-    // Kalman gain, P S⁻¹
-    const Eigen::Matrix3d K = sLdlt.solve(m_P).transpose();
-
-    // move the pose by gain times innovation, heading wrapped
-    const Eigen::Vector3d dx = K * nu;
-    m_x.x += dx(0);
-    m_x.y += dx(1);
-    m_x.theta = utils::wrapAngle(m_x.theta + dx(2));
-
-    // Joseph form covariance update
-    const Eigen::Matrix3d ikh = Eigen::Matrix3d::Identity() - K;
-    m_P = ikh * m_P * ikh.transpose() + K * R * K.transpose();
-    // remove rounding asymmetry
-    m_P = ((m_P + m_P.transpose()) / 2.0).eval();
+    // correct the state
+    correct(nu, R, sLdlt);
 
     // applied
     ++stats.accepted;
@@ -237,8 +251,8 @@ void FullEkf::drainQueue(int64_t cycleUs) {
             // this source's too-old count before applying it
             const uint32_t tooOldBefore = m_sourceStats[sourceIndex(m.source)].tooOld;
 
-            // a measurement from the past is applied at its own time
-            m_lastUpdate = (m.tUs <= m_tUs) ? applyLate(m) : update(m);
+            // a measurement from the past is applied at its own time, a newer one to the live state
+            m_lastUpdate = (m.tUs <= m_tUs) ? applyLate(m) : applyLive(m);
 
             // record what the filter did with it, tooOld if applyLate() raised the count
             const bool tooOld = m_sourceStats[sourceIndex(m.source)].tooOld != tooOldBefore;
@@ -259,6 +273,44 @@ void FullEkf::drainQueue(int64_t cycleUs) {
             cb(record);
         }
     }
+}
+
+UpdateResult FullEkf::applyLive(const PoseMeasurement& m) {
+    // correct the live state
+    bool raisedP = false;
+    const UpdateResult result = update(m, raisedP);
+
+    // save the correction into the newest entry, so poseAt() and a later replay see it
+    if (m_histCount > 0) {
+        HistoryEntry& newest = m_history[(m_histHead - 1 + FULL_EKF_HISTORY_SIZE) % FULL_EKF_HISTORY_SIZE];
+        newest.x = m_x;
+        newest.P = m_P;
+        // if it was accepted, keep it with the entry so a replay applies it again
+        if (result.accepted) {
+            insertApplied(newest, AppliedMeasurement{m, raisedP});
+        }
+    }
+    return result;
+}
+
+void FullEkf::reapply(const AppliedMeasurement& applied) {
+    // raise P the same way the first time did
+    if (applied.raisedP) {
+        m_P = m_P.cwiseMax(m_noise.recoveryP);
+    }
+
+    // innovation against the replayed state, floored covariance
+    const Eigen::Vector3d nu = innovation(applied.m);
+    const Eigen::Matrix3d R = flooredCov(applied.m);
+
+    // if S can't be factored, skip it, the replayed state stays uncorrected by this one
+    const Eigen::LDLT<Eigen::Matrix3d> sLdlt = (m_P + R).ldlt();
+    if (sLdlt.info() != Eigen::Success || !sLdlt.isPositive()) {
+        return;
+    }
+
+    // accepted the first time, so no gate
+    correct(nu, R, sLdlt);
 }
 
 std::optional<StampedPose> FullEkf::poseAt(int64_t tUs) const {
@@ -343,7 +395,7 @@ void FullEkf::propagate(const PoseIncrement& inc) {
 
 void FullEkf::pushHistory(const PoseIncrement& inc) {
     // store the state after this cycle and the increment that led to it
-    m_history[m_histHead] = HistoryEntry{m_tUs, m_x, m_P, inc};
+    m_history[m_histHead] = HistoryEntry{m_tUs, m_x, m_P, inc, {}};
     // move the head forward
     m_histHead = (m_histHead + 1) % FULL_EKF_HISTORY_SIZE;
     // count up until the buffer is full
@@ -376,7 +428,7 @@ std::optional<int> FullEkf::findEntry(int64_t tUs) const {
 
 UpdateResult FullEkf::applyLate(const PoseMeasurement& m) {
     // first entry at or after m.tUs
-    std::optional<int> found = findEntry(m.tUs);
+    const std::optional<int> found = findEntry(m.tUs);
     if (found == std::nullopt) {
         // older than the history, drop and count it for this source
         ++m_sourceStats[sourceIndex(m.source)].tooOld;
@@ -385,31 +437,126 @@ UpdateResult FullEkf::applyLate(const PoseMeasurement& m) {
 
     // oldest slot in the ring
     const int oldest = (m_histHead - m_histCount + FULL_EKF_HISTORY_SIZE) % FULL_EKF_HISTORY_SIZE;
-    // apply at the nearer cycle boundary
-    if (*found > 0) {
+    HistoryEntry& e = m_history[(oldest + *found) % FULL_EKF_HISTORY_SIZE];
+    UpdateResult result{m.tUs, m.source};
+
+    if (*found == 0) {
+        // stamped at the oldest entry's own time, there's no earlier state to start its cycle from, so correct the
+        // entry's state directly
+        m_x = e.x;
+        m_P = e.P;
+        m_tUs = e.tUs;
+        bool raisedP = false;
+        result = update(m, raisedP);
+        e.x = m_x;
+        e.P = m_P;
+        if (result.accepted) {
+            insertApplied(e, AppliedMeasurement{m, raisedP});
+        }
+    }
+    else {
+        // start from the entry before, and run the measurement's cycle with the measurement applied at its own time
         const HistoryEntry& prev = m_history[(oldest + *found - 1) % FULL_EKF_HISTORY_SIZE];
-        const HistoryEntry& curr = m_history[(oldest + *found) % FULL_EKF_HISTORY_SIZE];
-        if (m.tUs - prev.tUs < curr.tUs - m.tUs) {
-            --*found;
+        m_x = prev.x;
+        m_P = prev.P;
+        m_tUs = prev.tUs;
+        replayEntry(e, &m, &result);
+    }
+
+    // replay the later cycles up to now, with the measurements already applied in each one
+    for (int i = *found + 1; i < m_histCount; ++i) {
+        replayEntry(m_history[(oldest + i) % FULL_EKF_HISTORY_SIZE], nullptr, nullptr);
+    }
+    return result;
+}
+
+double FullEkf::fractionOf(const PoseIncrement& inc, int64_t tUs) {
+    // a zero-length increment (the reset entry) is all at its end
+    if (inc.t1Us <= inc.t0Us) {
+        return 1.0;
+    }
+    const double frac = static_cast<double>(tUs - inc.t0Us) / static_cast<double>(inc.t1Us - inc.t0Us);
+    return std::clamp(frac, 0.0, 1.0);
+}
+
+void FullEkf::propagateSpan(const PoseIncrement& inc, double from, double to) {
+    // the part of the increment from one fraction to the other. the motion is scaled linearly, which is close for one
+    // cycle (a short, nearly straight arc). from 0 to 1 is exactly inc.delta
+    const Pose start{inc.delta.x * from, inc.delta.y * from, inc.delta.theta * from};
+    const Pose end{inc.delta.x * to, inc.delta.y * to, inc.delta.theta * to};
+    const Pose piece = (from == 0.0) ? end : se2::between(start, end);
+
+    // Jacobians at the current pose
+    const Eigen::Matrix3d F = se2::composeJacA(m_x, piece);
+    const Eigen::Matrix3d G = se2::composeJacB(m_x);
+
+    // move the pose by the piece
+    m_x = se2::compose(m_x, piece);
+
+    // the piece gets its share of the increment's noise and of the process inflation, so the parts add up to one cycle
+    const double share = to - from;
+    m_P = F * m_P * F.transpose() + share * (G * inc.cov * G.transpose()) + share * m_noise.qExtra;
+    // remove rounding asymmetry
+    m_P = ((m_P + m_P.transpose()) / 2.0).eval();
+
+    // time at the end of the piece, exactly t1 at the end of the cycle
+    m_tUs = (to >= 1.0) ? inc.t1Us
+                        : inc.t0Us + static_cast<int64_t>(std::llround(to * static_cast<double>(inc.t1Us - inc.t0Us)));
+}
+
+void FullEkf::replayEntry(HistoryEntry& f, const PoseMeasurement* fresh, UpdateResult* freshResult) {
+    // how far through the cycle the state is
+    double done = 0.0;
+    // measurements kept with the entry after this pass, in time order
+    std::vector<AppliedMeasurement> kept;
+    kept.reserve(f.applied.size() + (fresh ? 1 : 0));
+
+    // walk the stored measurements and the fresh one in time order, moving along the increment to each one's time
+    size_t k = 0;
+    bool freshPending = fresh != nullptr;
+    while (k < f.applied.size() || freshPending) {
+        // the fresh one goes before a stored one with a later stamp
+        const bool takeFresh = freshPending && (k >= f.applied.size() || fresh->tUs < f.applied[k].m.tUs);
+        const int64_t tUs = takeFresh ? fresh->tUs : f.applied[k].m.tUs;
+
+        // move along the increment to its time
+        const double at = std::max(done, fractionOf(f.inc, tUs));
+        if (at > done) {
+            propagateSpan(f.inc, done, at);
+            done = at;
+        }
+
+        if (takeFresh) {
+            // a new measurement goes through the gate, and is kept if accepted
+            bool raisedP = false;
+            *freshResult = update(*fresh, raisedP);
+            if (freshResult->accepted) {
+                kept.push_back(AppliedMeasurement{*fresh, raisedP});
+            }
+            freshPending = false;
+        }
+        else {
+            // a stored one was accepted before, so it's applied again without the gate
+            reapply(f.applied[k]);
+            kept.push_back(f.applied[k]);
+            ++k;
         }
     }
 
-    // restore the state at that cycle
-    HistoryEntry& e = m_history[(oldest + *found) % FULL_EKF_HISTORY_SIZE];
-    m_x = e.x;
-    m_P = e.P;
-    m_tUs = e.tUs;
-    // correct it and save it back
-    const UpdateResult result = update(m);
-    e.x = m_x;
-    e.P = m_P;
-
-    // replay the later cycles up to now
-    for (int i = *found + 1; i < m_histCount; ++i) {
-        HistoryEntry& f = m_history[(oldest + i) % FULL_EKF_HISTORY_SIZE];
-        propagate(f.inc);
-        f.x = m_x;
-        f.P = m_P;
+    // the rest of the cycle
+    if (done < 1.0) {
+        propagateSpan(f.inc, done, 1.0);
     }
-    return result;
+
+    // save the replayed entry
+    f.applied = std::move(kept);
+    f.x = m_x;
+    f.P = m_P;
+}
+
+void FullEkf::insertApplied(HistoryEntry& e, const AppliedMeasurement& applied) {
+    // keep the entry's measurements in time order, after any with the same stamp
+    const auto pos = std::upper_bound(e.applied.begin(), e.applied.end(), applied.m.tUs,
+                                      [](int64_t tUs, const AppliedMeasurement& a) { return tUs < a.m.tUs; });
+    e.applied.insert(pos, applied);
 }

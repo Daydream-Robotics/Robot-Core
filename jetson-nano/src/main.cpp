@@ -57,13 +57,22 @@ int main() {
         std::this_thread::sleep_for(std::chrono::milliseconds(NANO_START_RETRY_MS));
     }
 
-    // heading for odom_ekf_, retried the same way
-    while (!imu.start()) {
+    // heading for odom_ekf_, tried NANO_IMU_START_TRIES times. if it never starts, run without it, odom_ekf_ marks
+    // the IMU invalid every cycle and uses the wheels, so a loose IMU cable doesn't stop the auton
+    bool imuStarted = false;
+    for (int attempt = 1; attempt <= NANO_IMU_START_TRIES && !imuStarted; ++attempt) {
         if (shutdownRequested()) {
             return 0;
         }
-        std::cerr << "Could not start the BNO085, retrying\n";
-        std::this_thread::sleep_for(std::chrono::milliseconds(NANO_START_RETRY_MS));
+        imuStarted = imu.start();
+        if (!imuStarted && attempt < NANO_IMU_START_TRIES) {
+            std::cerr << "Could not start the BNO085 (try " << attempt << " of " << NANO_IMU_START_TRIES << "), retrying\n";
+            std::this_thread::sleep_for(std::chrono::milliseconds(NANO_START_RETRY_MS));
+        }
+    }
+    if (!imuStarted) {
+        std::cerr << "WARNING: the BNO085 didn't start after " << NANO_IMU_START_TRIES
+                  << " tries, running without the IMU (odometry heading from the wheels only)\n";
     }
 
     // start main_ekf_ at the auton's first pose

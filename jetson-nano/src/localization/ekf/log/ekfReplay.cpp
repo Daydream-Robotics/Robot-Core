@@ -182,9 +182,9 @@ std::size_t replaySegment(const EkfLog& in, int64_t startUs, int64_t endUs, cons
     for (std::size_t i = seedSample + 1; i < lastSample; ++i) {
         const SerialLink::Sample& sample = in.samples[i];
 
-        // reset main_ekf_ with every logged reset in this segment at or before this sample
+        // reset main_ekf_ with every logged reset in this segment stamped before this sample
         while (resetRow < in.resets.size() && in.resets[resetRow].tUs < endUs &&
-               in.resets[resetRow].tUs <= sample.tNanoUs) {
+               in.resets[resetRow].tUs < sample.tNanoUs) {
             main.setPose(in.resets[resetRow]);
             ++resetRow;
         }

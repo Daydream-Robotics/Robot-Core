@@ -235,21 +235,22 @@ std::optional<SerialLink::Sample> sampleRecord(const std::vector<std::string>& r
     const std::optional<std::vector<double>> imeStepRad = listValue<double>(row[4]);
     const std::optional<std::vector<double>> wheelStepRad = listValue<double>(row[5]);
     const std::optional<bool> positionsKnown = boolValue(row[6]);
-    const std::optional<std::vector<float>> omegaRadS = listValue<float>(row[7]);
-    const std::optional<std::vector<uint8_t>> groupFlags = listValue<uint8_t>(row[8]);
-    const std::optional<std::vector<uint8_t>> wheelFlags = listValue<uint8_t>(row[9]);
-    const std::optional<int64_t> status = intValue(row[10]);
-    const std::optional<int64_t> lastRequestId = intValue(row[11]);
-    const std::optional<int64_t> lastError = intValue(row[12]);
-    const std::optional<int64_t> batteryMv = intValue(row[13]);
-    const std::optional<std::vector<int8_t>> ctrlAxes = listValue<int8_t>(row[14]);
-    const std::optional<int64_t> ctrlButtons = intValue(row[15]);
-    const std::optional<int64_t> rxErrors = intValue(row[16]);
+    const std::optional<int64_t> positionEpoch = intValue(row[7]);
+    const std::optional<std::vector<float>> omegaRadS = listValue<float>(row[8]);
+    const std::optional<std::vector<uint8_t>> groupFlags = listValue<uint8_t>(row[9]);
+    const std::optional<std::vector<uint8_t>> wheelFlags = listValue<uint8_t>(row[10]);
+    const std::optional<int64_t> status = intValue(row[11]);
+    const std::optional<int64_t> lastRequestId = intValue(row[12]);
+    const std::optional<int64_t> lastError = intValue(row[13]);
+    const std::optional<int64_t> batteryMv = intValue(row[14]);
+    const std::optional<std::vector<int8_t>> ctrlAxes = listValue<int8_t>(row[15]);
+    const std::optional<int64_t> ctrlButtons = intValue(row[16]);
+    const std::optional<int64_t> rxErrors = intValue(row[17]);
 
     // if a column doesn't parse return nothing
     if (!tNanoUs || !stateSeq || !imeRad || !wheelRad || !imeStepRad || !wheelStepRad ||
-        !positionsKnown || !omegaRadS || !groupFlags || !wheelFlags || !status || !lastRequestId ||
-        !lastError || !batteryMv || !ctrlAxes || !ctrlButtons || !rxErrors) {
+        !positionsKnown || !positionEpoch || !omegaRadS || !groupFlags || !wheelFlags || !status ||
+        !lastRequestId || !lastError || !batteryMv || !ctrlAxes || !ctrlButtons || !rxErrors) {
         return std::nullopt;
     }
 
@@ -267,6 +268,7 @@ std::optional<SerialLink::Sample> sampleRecord(const std::vector<std::string>& r
     sample.imeStepRad = *imeStepRad;
     sample.wheelStepRad = *wheelStepRad;
     sample.positionsKnown = *positionsKnown;
+    sample.positionEpoch = static_cast<uint32_t>(*positionEpoch);
     sample.omegaRadS = *omegaRadS;
     sample.groupFlags = *groupFlags;
     sample.wheelFlags = *wheelFlags;

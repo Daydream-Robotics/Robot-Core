@@ -58,4 +58,5 @@ private:
     std::optional<int64_t> m_lastTUs; ///< tNanoUs of the previous sample, empty until the first one
     std::vector<double> m_lastImeRad; ///< imeRad of the sample m_lastTUs came from
     std::vector<double> m_lastWheelRad; ///< wheelRad of the sample m_lastTUs came from
+    uint32_t m_lastEpoch = 0; ///< positionEpoch of the sample m_lastTUs came from
 };

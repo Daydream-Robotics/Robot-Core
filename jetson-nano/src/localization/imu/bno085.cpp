@@ -46,6 +46,28 @@ constexpr uint8_t GAME_ROTATION_VECTOR = 0x08; // gyro + accel quaternion, no ma
 constexpr uint8_t STABILITY_CLASSIFIER = 0x13;
 
 constexpr int STABILITY_RATE_HZ = 10;
+
+// clock sync fault checks, run once a second in the health check
+constexpr int SYNC_FAULT_HOLD_CHECKS = 3; // seconds a fault must be seen in a row before it's raised, and absent to clear
+constexpr int SYNC_FAULT_REPEAT_CHECKS = 10; // seconds between repeats of an active fault's error
+constexpr int SYNC_FAULT_WARMUP_CHECKS = 5; // seconds after start() before the period check, so the fit window fills
+constexpr double SYNC_SHARED_SEQUENCE_TOLERANCE = 0.3; // IMU-SYNC-01 when skipped a second is within 30% of STABILITY_RATE_HZ
+constexpr double SYNC_DROPPED_FRACTION = 0.05; // IMU-SYNC-02 when over 5% of a second's heading reports were skipped
+constexpr double SYNC_PERIOD_TOLERANCE = 0.01; // IMU-SYNC-03 when the fit is over 1% off, the crystal is good to 0.005%
+constexpr double SYNC_CLAMPED_FRACTION = 0.2; // IMU-SYNC-04 when over 20% of a second's stamps were held to the read time
+
+// error code and what to do for each SyncFault bit, in bit order
+constexpr const char* SYNC_FAULT_TEXT[BNO085::SYNC_FAULT_COUNT][2] = {
+    {"IMU-SYNC-01", "about one heading report skipped per stability report. the chip's sequence number likely counts every "
+                    "sensor's reports, not each sensor's, so the clock sync's report count is wrong. adjust ImuClockSync to "
+                    "unwrap per sensor, or turn off the stability classifier"},
+    {"IMU-SYNC-02", "many heading reports skipped. reads are falling behind or packets are lost, check NANO_IMU_POLL_HZ, "
+                    "read errors, and the I2C bus"},
+    {"IMU-SYNC-03", "fitted heading report period is far from the one the chip confirmed. the sequence numbers don't step "
+                    "once per report, or the host clock is off. stamps fall back to the confirmed period only past 10%"},
+    {"IMU-SYNC-04", "many stamps came out newer than their read and were held to it. the fit's offset is off, check "
+                    "halfPollUs against NANO_IMU_POLL_HZ and the base timestamp handling"},
+};
 constexpr double Q14 = 1.0 / (1 << 14); // quaternion fixed point scale
 constexpr size_t MAX_PACKET = 4096; // larger lengths mean a bad read (a floating bus reads 0x7FFF)
 
@@ -157,6 +179,20 @@ bool BNO085::start() {
 
     // one slot per sample over historySec, allocated now so the read thread doesn't resize it
     m_history.assign(static_cast<size_t>(m_cfg.historySec * m_cfg.rateHz), ThetaSample{});
+
+    // report times from this Config's rate and poll period, the period is updated once the chip confirms it
+    m_clockSync = ImuClockSync(1'000'000.0 / m_cfg.rateHz, 500'000 / m_cfg.pollHz, NANO_IMU_SYNC_WINDOW, NANO_IMU_SYNC_MIN_SAMPLES);
+    m_confirmedPeriodUs = 1'000'000.0 / m_cfg.rateHz;
+    m_lastSkippedLogged = 0;
+    m_healthChecks = 0;
+    m_periodLogged = false;
+    m_lastClampedLogged = 0;
+    m_syncFaults = 0;
+    for (int i = 0; i < SYNC_FAULT_COUNT; ++i) {
+        m_faultSeen[i] = 0;
+        m_faultClear[i] = 0;
+        m_faultLogAge[i] = 0;
+    }
     
     invalidate();
     m_calibrationSaved = false;
@@ -211,6 +247,80 @@ std::optional<double> BNO085::headingIncrement(int64_t t0Us, int64_t t1Us) const
 BNO085::Health BNO085::health() const {
     std::lock_guard<std::mutex> lock(m_mutex);
     return m_health;
+}
+
+void BNO085::checkSyncFaults(double seconds, uint32_t skippedNow, uint32_t clampedNow) {
+    // heading reports expected this second, from the period the chip confirmed
+    const double expected = seconds * 1'000'000.0 / m_confirmedPeriodUs;
+    const double skippedPerSecond = skippedNow / seconds;
+
+    // fitted period against the confirmed one, after the fit window has filled
+    const double fitted = m_clockSync.fittedPeriodUs();
+    const bool fitReady = m_healthChecks >= SYNC_FAULT_WARMUP_CHECKS && std::isfinite(fitted);
+    const bool periodOff =
+        fitReady && std::abs(fitted - m_confirmedPeriodUs) > SYNC_PERIOD_TOLERANCE * m_confirmedPeriodUs;
+
+    // which faults show this second. lost reports and a shared sequence both skip reports, but only a shared sequence
+    // steps more than once per report, which makes the fitted period short. a shared sequence explains the period too,
+    // so IMU-SYNC-03 is left for a period off with no other cause
+    uint8_t seen = 0;
+    const bool skipsMatchStability =
+        std::abs(skippedPerSecond - STABILITY_RATE_HZ) <= SYNC_SHARED_SEQUENCE_TOLERANCE * STABILITY_RATE_HZ;
+    if (skipsMatchStability && periodOff && fitted < m_confirmedPeriodUs) {
+        seen |= SYNC_FAULT_SHARED_SEQUENCE;
+    }
+    else {
+        // skips that match the stability rate wait for the fit before they're called lost reports
+        if (skippedNow > SYNC_DROPPED_FRACTION * expected && (fitReady || !skipsMatchStability)) {
+            seen |= SYNC_FAULT_DROPPED;
+        }
+        if (periodOff) {
+            seen |= SYNC_FAULT_PERIOD;
+        }
+    }
+    if (clampedNow > SYNC_CLAMPED_FRACTION * expected) {
+        seen |= SYNC_FAULT_CLAMPED;
+    }
+
+    for (int i = 0; i < SYNC_FAULT_COUNT; ++i) {
+        const uint8_t bit = static_cast<uint8_t>(1u << i);
+        const char* code = SYNC_FAULT_TEXT[i][0];
+        const bool active = (m_syncFaults & bit) != 0;
+        if (seen & bit) {
+            ++m_faultSeen[i];
+            m_faultClear[i] = 0;
+        }
+        else {
+            m_faultSeen[i] = 0;
+            ++m_faultClear[i];
+        }
+
+        // raise once it has held, then repeat every few seconds so it stays visible in the log
+        if (!active && m_faultSeen[i] >= SYNC_FAULT_HOLD_CHECKS) {
+            m_syncFaults |= bit;
+            m_faultLogAge[i] = 0;
+            std::fprintf(stderr,
+                         "[bno085] ********** ERROR %s **********\n"
+                         "[bno085] %s: %s\n"
+                         "[bno085] %s: skipped %.1f/s, fitted period %.1f us, confirmed %.0f us, clamped %u of %.0f\n",
+                         code, code, SYNC_FAULT_TEXT[i][1], code, skippedPerSecond, fitted, m_confirmedPeriodUs,
+                         clampedNow, expected);
+        }
+        else if (active && m_faultClear[i] >= SYNC_FAULT_HOLD_CHECKS) {
+            m_syncFaults &= static_cast<uint8_t>(~bit);
+            std::fprintf(stderr, "[bno085] %s cleared\n", code);
+        }
+        else if (active && ++m_faultLogAge[i] >= SYNC_FAULT_REPEAT_CHECKS) {
+            m_faultLogAge[i] = 0;
+            std::fprintf(stderr,
+                         "[bno085] ERROR %s still active: skipped %.1f/s, fitted period %.1f us, confirmed %.0f us, "
+                         "clamped %u of %.0f\n",
+                         code, skippedPerSecond, fitted, m_confirmedPeriodUs, clampedNow, expected);
+        }
+    }
+
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_health.syncFaults = m_syncFaults;
 }
 
 bool BNO085::resetAndConfigure() {
@@ -283,8 +393,16 @@ bool BNO085::configure() {
     }
 
     // heading source, and whether the robot is still (for logs and later zero-velocity updates)
-    return enableReport(GAME_ROTATION_VECTOR, 1'000'000 / m_cfg.rateHz) &&
-           enableReport(STABILITY_CLASSIFIER, 1'000'000 / STABILITY_RATE_HZ);
+    // the clock sync uses the period the chip actually runs at
+    uint32_t headingPeriodUs = 0;
+    if (!enableReport(GAME_ROTATION_VECTOR, 1'000'000 / m_cfg.rateHz, &headingPeriodUs)) {
+        return false;
+    }
+    if (headingPeriodUs > 0) {
+        m_confirmedPeriodUs = static_cast<double>(headingPeriodUs);
+        m_clockSync.setNominalPeriod(m_confirmedPeriodUs);
+    }
+    return enableReport(STABILITY_CLASSIFIER, 1'000'000 / STABILITY_RATE_HZ);
 }
 
 
@@ -362,6 +480,29 @@ void BNO085::run() {
             lastHealthCheck = now;
             m_reportsSinceCheck = 0;
 
+            // if heading reports went missing this second, say how many. a steady STABILITY_RATE_HZ a second would mean
+            // the chip's sequence number counts every sensor's reports, which the clock sync doesn't expect
+            const uint32_t skipped = m_clockSync.skippedReports();
+            const uint32_t skippedNow = skipped - m_lastSkippedLogged;
+            if (skippedNow > 0) {
+                std::fprintf(stderr, "[bno085] %u heading reports missing from the sequence in the last second\n",
+                             skippedNow);
+            }
+            m_lastSkippedLogged = skipped;
+            const uint32_t clamped = m_clockSync.clampedReports();
+            const uint32_t clampedNow = clamped - m_lastClampedLogged;
+            m_lastClampedLogged = clamped;
+            ++m_healthChecks;
+
+            // once, after a few seconds of reports, log the fitted report period next to the confirmed one
+            if (!m_periodLogged && m_healthChecks >= SYNC_FAULT_WARMUP_CHECKS) {
+                m_periodLogged = true;
+                std::fprintf(stderr, "[bno085] heading report period: fitted %.1f us, confirmed %.0f us\n",
+                             m_clockSync.fittedPeriodUs(), m_confirmedPeriodUs);
+            }
+
+            checkSyncFaults(seconds, skippedNow, clampedNow);
+
             // the chip keeps calibration in its own flash, so the next boot starts calibrated
             if (valid && m_cfg.saveCalibration && !m_calibrationSaved) {
                 m_calibrationSaved = true;
@@ -406,6 +547,16 @@ void BNO085::handlePacket(const Packet& p) {
             }
             break;
         case CH_CONTROL:
+            // the chip sends a Get Feature Response on its own when a sensor's rate changes (SH-2 manual 6.5.5), so
+            // keep the clock sync on the heading report's new period
+            if (p.payload[0] == GET_FEATURE_RESPONSE && p.payload.size() >= 9 && p.payload[1] == GAME_ROTATION_VECTOR) {
+                const uint32_t periodUs = static_cast<uint32_t>(le32(&p.payload[5]));
+                if (periodUs > 0) {
+                    std::fprintf(stderr, "[bno085] heading report period is now %u us\n", periodUs);
+                    m_confirmedPeriodUs = static_cast<double>(periodUs);
+                    m_clockSync.setNominalPeriod(m_confirmedPeriodUs);
+                }
+            }
             // the only command run() sends is the calibration save, R0 (byte 5) is its status
             if (p.payload[0] == COMMAND_RESPONSE && p.payload.size() >= 6 && p.payload[2] == CMD_SAVE_DCD) {
                 if (p.payload[5] != 0) {
@@ -451,11 +602,10 @@ void BNO085::handleReports(const Packet& p) {
                 // status byte: bits 1:0 accuracy, bits 7:2 the top 6 bits of the 14-bit delay
                 const uint8_t accuracy = r[2] & 0x03;
                 const int64_t delayTicks = ((r[2] & 0xFC) << 6) | r[3];
-                int64_t tUs = hostIntUs + (referenceTicks + delayTicks) * 100;
-                // a sample can't be newer than the read that brought it
-                if (tUs > p.readUs) {
-                    tUs = p.readUs;
-                }
+                // the poll-period guess, up to half a poll period off, more when the read was late
+                const int64_t guessUs = hostIntUs + (referenceTicks + delayTicks) * 100;
+                // on the Nano's clock from the chip's report sequence, never newer than the read
+                const int64_t tUs = m_clockSync.stamp(r[1], guessUs, p.readUs);
 
                 // unit quaternion i, j, k, real in Q14
                 const double qi = le16(r + 4) * Q14;
@@ -507,11 +657,15 @@ void BNO085::addHeading(int64_t tUs, double yaw, uint8_t accuracy) {
     // the chip's own accuracy estimate decides validity, updated every report
     m_health.accuracy = accuracy;
     m_health.valid = accuracy >= NANO_IMU_ACCURACY_TRUSTED;
+    // gaps in the heading reports' sequence numbers, for checking the chip on the robot
+    m_health.reportsSkipped = m_clockSync.skippedReports();
 }
 
 void BNO085::invalidate() {
     // the next report starts a new unwrap, theta carries on from where it was
     m_haveYaw = false;
+    // and a new report clock fit, the chip's sequence restarts after a reset
+    m_clockSync.reset();
     std::lock_guard<std::mutex> lock(m_mutex);
     m_health.valid = false;
     m_health.accuracy = 0;
@@ -536,16 +690,23 @@ std::optional<double> BNO085::thetaAt(int64_t tUs) const {
         return std::nullopt;
     }
 
-    // a little past the newest sample so extend the last two samples' rate
+    // a little past the newest sample so extend the rate over the newest sample and one at least
+    // NANO_IMU_MIN_EXTRAPOLATE_SPAN report periods before it
     if (tUs > m_history[newestIdx].tUs) {
-        if (m_historyCount < 2) {
-            return std::nullopt;
-        }
-        const size_t prevIdx = (newestIdx + size - 1) % size;
-        const ThetaSample& a = m_history[prevIdx];
         const ThetaSample& b = m_history[newestIdx];
-        const double rate = (b.theta - a.theta) / static_cast<double>(b.tUs - a.tUs);
-        return b.theta + rate * static_cast<double>(tUs - b.tUs);
+        const double minSpanUs = NANO_IMU_MIN_EXTRAPOLATE_SPAN * 1'000'000.0 / m_cfg.rateHz;
+
+        // walk back from the sample before the newest to the first one far enough before it
+        for (size_t k = 1; k < m_historyCount; ++k) {
+            const ThetaSample& a = m_history[(newestIdx + size - k) % size];
+            if (static_cast<double>(b.tUs - a.tUs) >= minSpanUs) {
+                const double rate = (b.theta - a.theta) / static_cast<double>(b.tUs - a.tUs);
+                return b.theta + rate * static_cast<double>(tUs - b.tUs);
+            }
+        }
+
+        // if no sample is far enough before the newest return nothing
+        return std::nullopt;
     }
 
     // walk back from the newest sample to the first one at or before tUs
@@ -570,7 +731,7 @@ std::optional<double> BNO085::thetaAt(int64_t tUs) const {
     return std::nullopt;
 }
 
-bool BNO085::enableReport(uint8_t reportId, uint32_t intervalUs) {
+bool BNO085::enableReport(uint8_t reportId, uint32_t intervalUs, uint32_t* actualUsOut) {
     // Set Feature: ID, report, flags, change sensitivity (2), report interval (4), batch interval (4), sensor config (4)
     std::vector<uint8_t> cmd(17, 0);
     cmd[0] = SET_FEATURE;
@@ -593,6 +754,9 @@ bool BNO085::enableReport(uint8_t reportId, uint32_t intervalUs) {
         return false;
     }
     const uint32_t actualUs = static_cast<uint32_t>(le32(&p.payload[5]));
+    if (actualUsOut != nullptr) {
+        *actualUsOut = actualUs;
+    }
     if (actualUs != intervalUs) {
         std::fprintf(stderr, "[bno085] report 0x%02X runs every %u us, asked for %u us\n", reportId, actualUs, intervalUs);
     }
