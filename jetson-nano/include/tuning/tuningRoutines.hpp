@@ -5,6 +5,7 @@
 
 #include "localization/ekf/ekfLoop.hpp"
 #include "protocol/serial.hpp"
+#include "tuning/tuningIds.hpp"
 
 /**
  * @brief What a tuning routine drives and watches.
@@ -27,7 +28,7 @@ using TuningFn = bool (*)(TuningContext& ctx);
  * @brief One entry in the tuning jump table.
  */
 struct TuningRoutine {
-    const char* name; ///< printed when it's picked and written to the run folder
+    TuningId id; ///< id the brain's screen arms it with, its name is tuningName(id)
     const char* tunes; ///< constants.h values the run's log is fit for
     TuningFn run; ///< the routine
 };

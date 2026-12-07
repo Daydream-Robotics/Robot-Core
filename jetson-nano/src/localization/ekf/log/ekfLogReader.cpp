@@ -246,11 +246,12 @@ std::optional<SerialLink::Sample> sampleRecord(const std::vector<std::string>& r
     const std::optional<std::vector<int8_t>> ctrlAxes = listValue<int8_t>(row[15]);
     const std::optional<int64_t> ctrlButtons = intValue(row[16]);
     const std::optional<int64_t> rxErrors = intValue(row[17]);
+    const std::optional<int64_t> tuningId = intValue(row[18]);
 
     // if a column doesn't parse return nothing
     if (!tNanoUs || !stateSeq || !imeRad || !wheelRad || !imeStepRad || !wheelStepRad ||
         !positionsKnown || !positionEpoch || !omegaRadS || !groupFlags || !wheelFlags || !status ||
-        !lastRequestId || !lastError || !batteryMv || !ctrlAxes || !ctrlButtons || !rxErrors) {
+        !lastRequestId || !lastError || !batteryMv || !ctrlAxes || !ctrlButtons || !rxErrors || !tuningId) {
         return std::nullopt;
     }
 
@@ -284,6 +285,7 @@ std::optional<SerialLink::Sample> sampleRecord(const std::vector<std::string>& r
 
     sample.ctrlButtons = static_cast<uint16_t>(*ctrlButtons);
     sample.rxErrors = static_cast<uint16_t>(*rxErrors);
+    sample.tuningId = static_cast<uint8_t>(*tuningId);
 
     return sample;
 }

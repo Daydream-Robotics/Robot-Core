@@ -182,6 +182,7 @@ public:
         int8_t ctrlAxes[4] = {}; ///< master controller LX, LY, RX, RY
         uint16_t ctrlButtons = 0; ///< master controller buttons, see StateFixed::ctrlButtons
         uint16_t rxErrors = 0; ///< frames the brain dropped. wraps
+        uint8_t tuningId = 0; ///< StateFixed::tuningId, the TuningId armed on the brain's screen
     };
 
     std::atomic<uint32_t> skippedReplies{0}; ///< ticks where the reply couldn't start within REPLY_START_MAX_US
@@ -256,6 +257,15 @@ public:
      * @param enabled true = the Nano is in control
      */
     void setNanoControl(bool enabled);
+
+    /**
+     * @brief sets the tuning routine sent to the Nano in every state, run by the Nano in the next autonomous
+     *
+     * safe to call from any task
+     *
+     * @param id TuningId value. 0 = none, the Nano runs the paths
+     */
+    void setTuningId(uint8_t id);
     #endif
 
     #ifdef __jetson_nano__
@@ -476,6 +486,7 @@ private:
     uint32_t m_cmdRxMs = 0; ///< when the last valid command arrived, or the config was applied if none since, pros::millis()
 
     std::atomic<bool> m_nanoControl{true}; ///< the Nano drives the motors and pneumatics. see setNanoControl()
+    std::atomic<uint8_t> m_tuningId{0}; ///< StateFixed::tuningId. see setTuningId()
 
     pros::Mutex m_logMutex; ///< guards the log queue
     std::array<LogEntry, LOG_QUEUE_SIZE> m_logQueue; ///< ring buffer of queued lines

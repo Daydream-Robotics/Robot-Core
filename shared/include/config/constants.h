@@ -262,10 +262,11 @@ constexpr int EKF_POSE_DOF = 3; // degrees of freedom of a pose measurement and 
 constexpr double EKF_CONSISTENCY_CONFIDENCE = 0.95; // two-sided confidence for the NIS and NEES mean bounds
 
 /* - - - - - - - - - - - - - - [TUNING] - - - - - - - - - - - - - - */
-// on-robot EKF tuning routines, picked with the controller while disabled and run in the next auton
-// (jetson-nano/src/tuning/, fits in common-utils/ekf/ekfCalib.cpp). PLACEHOLDERS until tried on the robot
+// on-robot EKF tuning routines, armed on the brain's screen (v5-brain/src/tuning/) and run by the Nano in the
+// next auton (jetson-nano/src/tuning/, fits in common-utils/ekf/ekfCalib.cpp). PLACEHOLDERS until tried on the robot
 
-constexpr bool TUNING_MENU_ENABLED = true; // false turns the controller menu off, auton then always runs the paths
+constexpr bool TUNING_MENU_ENABLED = true; // false hides the brain's tuning menu, auton then always runs the paths
+constexpr int TUNING_LCD_LINE = 5; // brain screen line the menu is drawn on, the button hints go on the next one
 constexpr double TUNING_IMU_STILL_SEC = 600.0; // how long the IMU still test holds the robot still (s)
 constexpr int TUNING_DRIVE_MV = 6000; // drive voltage for the straight and spin routines (mV)
 constexpr double TUNING_DRIVE_SEC = 1.5; // how long each straight leg drives (s)

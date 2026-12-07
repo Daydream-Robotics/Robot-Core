@@ -5,7 +5,7 @@
 #include <iostream>
 #include <utility>
 
-Autonomous::Autonomous(PathFollower& pathFollower, const SerialLink& link, const std::vector<ALS_Path>& paths, const std::vector<PathFlag>& flags, StartCallback onStart, TuningMenu* tuning)
+Autonomous::Autonomous(PathFollower& pathFollower, const SerialLink& link, const std::vector<ALS_Path>& paths, const std::vector<PathFlag>& flags, StartCallback onStart, TuningRunner* tuning)
     : m_pathFollower(pathFollower), m_link(link), m_onStart(std::move(onStart)), m_tuning(tuning), m_paths(paths), m_flags(flags), m_ticker(MPC_SAMPLE_PERIOD) {}
 
 bool Autonomous::enabled() const {
@@ -38,11 +38,6 @@ bool Autonomous::autonOver() {
 void Autonomous::waitForAuton() {
     while (!shutdownRequested() && !enabled()) {
         m_pathFollower.stop();
-
-        // if there's a tuning menu read the controller for a routine pick
-        if (m_tuning) {
-            m_tuning->poll();
-        }
         m_ticker.wait();
     }
 }
@@ -86,9 +81,10 @@ void Autonomous::run() {
         }
         m_linkLost = false;
 
-        // if a tuning routine is armed run it once instead of the paths
-        if (m_tuning && m_tuning->armed()) {
-            m_tuning->runArmed([this] { return autonOver(); });
+        // if the brain has a tuning routine armed run it instead of the paths
+        const std::optional<TuningId> tuningId = m_tuning ? m_tuning->armed() : std::nullopt;
+        if (tuningId) {
+            m_tuning->run(*tuningId, [this] { return autonOver(); });
         }
         else {
             for (std::size_t i = 0; i < m_paths.size(); i++) {

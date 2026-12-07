@@ -100,22 +100,6 @@ namespace packets {
         constexpr uint8_t BOOTED = 1 << 7; ///< brain program just started. set until its first valid command
     }
 
-    /// @brief bits of StateFixed::ctrlButtons
-    namespace button {
-        constexpr uint16_t L1 = 1 << 0; ///< L1 trigger
-        constexpr uint16_t L2 = 1 << 1; ///< L2 trigger
-        constexpr uint16_t R1 = 1 << 2; ///< R1 trigger
-        constexpr uint16_t R2 = 1 << 3; ///< R2 trigger
-        constexpr uint16_t UP = 1 << 4; ///< up arrow
-        constexpr uint16_t DOWN = 1 << 5; ///< down arrow
-        constexpr uint16_t LEFT = 1 << 6; ///< left arrow
-        constexpr uint16_t RIGHT = 1 << 7; ///< right arrow
-        constexpr uint16_t X = 1 << 8; ///< X button
-        constexpr uint16_t B = 1 << 9; ///< B button
-        constexpr uint16_t Y = 1 << 10; ///< Y button
-        constexpr uint16_t A = 1 << 11; ///< A button
-    }
-
     /// @brief bits of GroupState::flags and RotationState::flags
     /// for a group, a fault bit is set if any motor in it reports that fault
     namespace fault {   
@@ -156,7 +140,7 @@ namespace packets {
         uint8_t flags; ///< bit0 = reversed
     };
 
-    /// @brief state fixed part (30 bytes). followed by GroupState[nGroups] and RotationState[nRotations]
+    /// @brief state fixed part (31 bytes). followed by GroupState[nGroups] and RotationState[nRotations]
     struct StateFixed {
         uint32_t tUs; ///< brain µs clock, taken after device reads, just before sending. wraps every ~71.6 min
         uint32_t cmdAgeUs; ///< µs from the end of the last valid command to tUs. NO_COMMAND = none since config
@@ -171,6 +155,7 @@ namespace packets {
         int8_t ctrlAxes[4]; ///< master controller LX, LY, RX, RY, −127..127
         uint16_t ctrlButtons; ///< bits 0–11: L1 L2 R1 R2 up down left right X B Y A
         uint16_t rxErrors; ///< running count of frames the brain dropped. wraps
+        uint8_t tuningId; ///< TuningId armed on the brain's screen. 0 = none
         uint8_t nGroups;
         uint8_t nRotations;
     };
@@ -212,7 +197,7 @@ namespace packets {
 
     // layout checks: fail the build if packing or a field type changes a wire size
     static_assert(sizeof(ConfigFixed) == 13 && sizeof(GroupCfg) == 11 && sizeof(RotationCfg) == 2);
-    static_assert(sizeof(StateFixed) == 30 && sizeof(GroupState) == 9 && sizeof(RotationState) == 5);
+    static_assert(sizeof(StateFixed) == 31 && sizeof(GroupState) == 9 && sizeof(RotationState) == 5);
     static_assert(sizeof(CommandFixed) == 17 && sizeof(GroupCmd) == 7);
     static_assert(sizeof(float) == 4, "float fields must be IEEE-754 binary32");
 

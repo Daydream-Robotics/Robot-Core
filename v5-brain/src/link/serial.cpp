@@ -145,6 +145,10 @@ void SerialLink::setNanoControl(bool enabled) {
     m_nanoControl = enabled;
 }
 
+void SerialLink::setTuningId(uint8_t id) {
+    m_tuningId = id;
+}
+
 bool SerialLink::linkQuiet() const {
     // checks if state/commands are not being sent
     return !m_nanoControl && !pros::competition::is_disabled();
@@ -266,6 +270,7 @@ void SerialLink::writerLoop() {
             fixed.batteryMv = battery == PROS_ERR ? 0 : static_cast<uint16_t>(battery);
             readController(fixed);
             fixed.rxErrors = m_serial.m_crcErrors + m_serial.m_badFrames;
+            fixed.tuningId = m_tuningId;
             fixed.nGroups = static_cast<uint8_t>(m_groups.size());
             fixed.nRotations = static_cast<uint8_t>(m_wheels.size());
 

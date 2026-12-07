@@ -109,12 +109,16 @@ bool tuneFwdRevStopGo(TuningContext& ctx) {
 }
 
 const TuningRoutine TUNING_ROUTINES[] = {
-    {"imu_still", "ODOM_EKF_IMU_NOISE_DENSITY, ODOM_EKF_IMU_BIAS_SIGMA", &tuneImuStill},
-    {"tracking_repeat", "ODOM_EKF_TRACKING_SIGMA_*", &tuneTrackingRepeat},
-    {"spin", "TRACK_WIDTH, *_TRACKING_WHEEL_OFFSET", &tuneSpin},
-    {"ime_slip", "ODOM_EKF_IME_SIGMA_*", &tuneImeSlip},
-    {"latency", "EKF_POSE_MAX_AGE_US, EKF_STALE_US", &tuneLatency},
-    {"fwd_rev_stop_go", "ODOM_EKF_ACCEL_SIGMA, ODOM_EKF_ANG_ACCEL_SIGMA, FULL_EKF_Q_EXTRA_*", &tuneFwdRevStopGo},
+    {TuningId::IMU_STILL, "ODOM_EKF_IMU_NOISE_DENSITY, ODOM_EKF_IMU_BIAS_SIGMA", &tuneImuStill},
+    {TuningId::TRACKING_REPEAT, "ODOM_EKF_TRACKING_SIGMA_*", &tuneTrackingRepeat},
+    {TuningId::SPIN, "TRACK_WIDTH, *_TRACKING_WHEEL_OFFSET", &tuneSpin},
+    {TuningId::IME_SLIP, "ODOM_EKF_IME_SIGMA_*", &tuneImeSlip},
+    {TuningId::LATENCY, "EKF_POSE_MAX_AGE_US, EKF_STALE_US", &tuneLatency},
+    {TuningId::FWD_REV_STOP_GO, "ODOM_EKF_ACCEL_SIGMA, ODOM_EKF_ANG_ACCEL_SIGMA, FULL_EKF_Q_EXTRA_*", &tuneFwdRevStopGo},
 };
 
 const std::size_t TUNING_ROUTINE_COUNT = std::size(TUNING_ROUTINES);
+
+// one routine per TuningId except NONE
+static_assert(std::size(TUNING_ROUTINES) + 1 == static_cast<std::size_t>(TuningId::COUNT),
+              "TUNING_ROUTINES needs one entry per TuningId");

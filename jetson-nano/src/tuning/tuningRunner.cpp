@@ -1,51 +1,29 @@
-#include "tuning/tuningMenu.hpp"
+#include "tuning/tuningRunner.hpp"
 
 #include <iostream>
 #include <utility>
 
-#include "config/constants.h"
+#include "tuning/tuningRoutines.hpp"
 
-namespace {
-
-/// @brief rumble pattern indices in the brain's RUMBLE_PATTERNS table
-constexpr uint8_t RUMBLE_STEP = 0; ///< "." when the shown routine changes
-constexpr uint8_t RUMBLE_ARM = 1; ///< "-" when a routine is armed
-constexpr uint8_t RUMBLE_DISARM = 2; ///< ".." when the menu is disarmed
-
-}
-
-TuningMenu::TuningMenu(SerialLink& link, EkfLoop& ekf)
+TuningRunner::TuningRunner(SerialLink& link, EkfLoop& ekf)
     : m_link(link), m_ekf(ekf) {}
 
-void TuningMenu::poll() {
-    // TODO(#193): 1. return if TUNING_MENU_ENABLED is false or there's no latestSample()
-    // TODO(#193): 2. return if the sample isn't DISABLED, the buttons drive the robot in opcontrol
-    // TODO(#193): 3. pressed = buttons set now but not in m_prevButtons, then save the buttons to m_prevButtons
-    // TODO(#193): 4. if L1 is held and RIGHT or LEFT was pressed move m_shown one up or down, wrapping at TUNING_ROUTINE_COUNT, announce(RUMBLE_STEP)
-    // TODO(#193): 5. if L1 is held and A was pressed set m_armed to m_shown and announce(RUMBLE_ARM)
-    // TODO(#193): 6. if L1 is held and B was pressed clear m_armed and announce(RUMBLE_DISARM)
-    (void)RUMBLE_STEP;
-    (void)RUMBLE_ARM;
-    (void)RUMBLE_DISARM;
+std::optional<TuningId> TuningRunner::armed() const {
+    // TODO(#193): 1. if there's no latestSample() return nothing
+    // TODO(#193): 2. if its status has packets::status::FIELD return nothing, tuning doesn't run on field control
+    // TODO(#193): 3. if its tuningId is 0 (NONE) or not below TuningId::COUNT return nothing
+    // TODO(#193): 4. return it cast to TuningId
+    return std::nullopt;
 }
 
-bool TuningMenu::armed() const {
-    return m_armed.has_value();
-}
-
-bool TuningMenu::runArmed(std::function<bool()> over) {
-    // TODO(#193): 1. return false if nothing is armed, else take the index and clear m_armed
-    // TODO(#193): 2. print the routine's name and what it tunes
+bool TuningRunner::run(TuningId id, std::function<bool()> over) {
+    // TODO(#193): 1. find the TUNING_ROUTINES entry whose id matches, if there's none print it and return false
+    // TODO(#193): 2. print "Tuning: <name> started, tunes <tunes>" with tuningName()
     // TODO(#193): 3. build a TuningContext{m_link, m_ekf, std::move(over)} and call the routine through its run pointer
     // TODO(#193): 4. stop every drive group, a routine that stopped early can leave a voltage set
     // TODO(#193): 5. print whether it finished and return that
+    (void)id;
     (void)over;
     (void)m_ekf;
     return false;
-}
-
-void TuningMenu::announce(uint8_t pattern) {
-    // TODO(#193): 1. m_link.request(packets::Request::CONTROLLER_RUMBLE, 0, pattern)
-    // TODO(#193): 2. print "Tuning: <index> <name>" and "(armed)" if m_armed is the shown one
-    (void)pattern;
 }

@@ -139,7 +139,7 @@ if(ROBOTCORE_BUILD_NANO_EXE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         src/localization/imu/bno085.cpp
         src/localization/imu/imuClockSync.cpp
         src/localization/ekf/ekfLoop.cpp
-        src/tuning/tuningMenu.cpp
+        src/tuning/tuningRunner.cpp
         src/tuning/tuningRoutines.cpp
         ../shared/src/protocol/serialProtocol.cpp
     )

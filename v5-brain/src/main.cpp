@@ -3,6 +3,7 @@
 #include "config/subsystems.hpp"
 #include "subsystems/drivetrain.hpp"
 #include "subsystems/pneumatics.hpp"
+#include "tuning/tuningMenu.hpp"
 
 void initialize() {
     pros::lcd::initialize();
@@ -30,10 +31,16 @@ void initialize() {
     if (!nanoLink.start()) {
         pros::lcd::print(3, "Nano link failed to open");
     }
+
+    // screen menu that arms a tuning routine for the Nano's next auton
+    tuningMenu::initialize(nanoLink);
 }
 
 void disabled() {
     drivetrain.stop();
+
+    // an auton that just ended ran the armed routine, so the next one runs the paths
+    tuningMenu::disarm();
 }
 
 void competition_initialize() {}
@@ -47,6 +54,9 @@ void autonomous() {
 void opcontrol() {
     // the brain drives in driver control, so the link stops applying the Nano's commands
     nanoLink.setNanoControl(false);
+
+    // an auton that just ended ran the armed routine, so the next one runs the paths
+    tuningMenu::disarm();
     pros::Task drivetrainTask(
         [] { drivetrain.control(); },
         TASK_PRIORITY_DEFAULT + 4,

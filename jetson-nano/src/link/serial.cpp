@@ -361,6 +361,7 @@ void SerialLink::handleState(const SerialProtocol::Frame& frame, Clock::time_poi
     std::memcpy(sample.ctrlAxes, fixed.ctrlAxes, sizeof(sample.ctrlAxes));
     sample.ctrlButtons = fixed.ctrlButtons;
     sample.rxErrors = fixed.rxErrors;
+    sample.tuningId = fixed.tuningId;
 
     // one delta per channel, groups first, then rotations
     size_t channels = fixed.nGroups + fixed.nRotations;
