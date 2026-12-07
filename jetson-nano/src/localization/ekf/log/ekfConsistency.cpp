@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
 #include <optional>
 
 #include "config/constants.h"
@@ -66,12 +67,30 @@ double chiSquareQuantile(double p, double k) {
  * @return std::optional<Pose> The pose, theta interpolated the short way, nothing if tUs is outside the rows.
  */
 std::optional<Pose> truthAt(const std::vector<TruthRecord>& truth, int64_t tUs) {
-    // TODO(#192): if truth is empty or tUs is before the first or after the last row return nothing
-    // TODO(#192): find the first row at or after tUs, if it's exactly tUs return its pose
-    // TODO(#192): alpha between the row before and that row, x and y linear, theta = a + alpha * wrapAngle(b - a)
-    (void)truth;
-    (void)tUs;
-    return std::nullopt;
+    // if there's no truth at this time return nothing
+    if (truth.empty() || tUs < truth.front().tUs || tUs > truth.back().tUs) {
+        return std::nullopt;
+    }
+
+    // first row at or after tUs
+    const auto after = std::partition_point(truth.begin(), truth.end(), [&](const TruthRecord& r) {
+        return r.tUs < tUs;
+    });
+
+    // if a row is exactly at tUs return its pose
+    if (after->tUs == tUs) {
+        return after->pose;
+    }
+
+    // fraction of the way from the row before to the row after
+    const auto before = std::prev(after);
+    const double alpha = static_cast<double>(tUs - before->tUs) / static_cast<double>(after->tUs - before->tUs);
+
+    // x and y in a straight line, theta the short way around
+    const Pose& a = before->pose;
+    const Pose& b = after->pose;
+    return Pose{a.x + alpha * (b.x - a.x), a.y + alpha * (b.y - a.y),
+                utils::wrapAngle(a.theta + alpha * utils::wrapAngle(b.theta - a.theta))};
 }
 
 /**
@@ -82,11 +101,17 @@ std::optional<Pose> truthAt(const std::vector<TruthRecord>& truth, int64_t tUs) 
  * @return std::optional<double> eᵀ P⁻¹ e with theta wrapped, nothing if P isn't invertible.
  */
 std::optional<double> neesOf(const StampedPose& pose, const Pose& truth) {
-    // TODO(#192): e = (x - truth.x, y - truth.y, wrapAngle(theta - truth.theta))
-    // TODO(#192): pose.cov.ldlt(), if it isn't positive definite return nothing, otherwise return e.dot(solve(e))
-    (void)pose;
-    (void)truth;
-    return std::nullopt;
+    // error against the true pose, heading wrapped
+    const Eigen::Vector3d e(pose.pose.x - truth.x, pose.pose.y - truth.y, utils::wrapAngle(pose.pose.theta - truth.theta));
+
+    // if P isn't positive definite return nothing
+    const Eigen::LDLT<Eigen::Matrix3d> ldlt = pose.cov.ldlt();
+    if (ldlt.info() != Eigen::Success || !ldlt.isPositive() || ldlt.vectorD().minCoeff() <= 0.0) {
+        return std::nullopt;
+    }
+
+    // eᵀ P⁻¹ e
+    return e.dot(ldlt.solve(e));
 }
 
 /**
