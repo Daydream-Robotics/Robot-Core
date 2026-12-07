@@ -9,11 +9,24 @@ TuningRunner::TuningRunner(SerialLink& link, EkfLoop& ekf)
     : m_link(link), m_ekf(ekf) {}
 
 std::optional<TuningId> TuningRunner::armed() const {
-    // TODO(#193): 1. if there's no latestSample() return nothing
-    // TODO(#193): 2. if its status has packets::status::FIELD return nothing, tuning doesn't run on field control
-    // TODO(#193): 3. if its tuningId is 0 (NONE) or not below TuningId::COUNT return nothing
-    // TODO(#193): 4. return it cast to TuningId
-    return std::nullopt;
+    // if no state has arrived from the brain nothing is armed
+    const std::optional<SerialLink::Sample> sample = m_link.latestSample();
+    if (!sample) {
+        return std::nullopt;
+    }
+
+    // if the field is connected don't run tuning
+    if ((sample->status & packets::status::FIELD) != 0) {
+        return std::nullopt;
+    }
+
+    // if the id is NONE or past the last routine nothing is armed
+    const uint8_t id = sample->tuningId;
+    if (id == static_cast<uint8_t>(TuningId::NONE) || id >= static_cast<uint8_t>(TuningId::COUNT)) {
+        return std::nullopt;
+    }
+
+    return static_cast<TuningId>(id);
 }
 
 bool TuningRunner::run(TuningId id, std::function<bool()> over) {
