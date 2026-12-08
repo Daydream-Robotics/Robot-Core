@@ -16,8 +16,20 @@ uint8_t s_armed = 0; ///< TuningId sent to the Nano, 0 = none
  * @brief Prints the shown routine and whether it's armed on TUNING_LCD_LINE, and the button hints under it.
  */
 void show() {
-    // TODO(#193): 1. print "Tune: <tuningName(s_shown)>" on TUNING_LCD_LINE, with " ARMED" if s_armed is s_shown
-    // TODO(#193): 2. print "<prev   arm/disarm   next>" on the line under it
+    const char* name = tuningName(s_shown);
+
+    // if the shown routine is the one sent to the Nano mark it ARMED
+    const char* mark;
+    if (s_armed == s_shown) {
+        mark = " ARMED";
+    }
+    else {
+        mark = "";
+    }
+
+    // shown routine, then what the three screen buttons do
+    pros::lcd::print(TUNING_LCD_LINE, "Tune: %s%s", name, mark);
+    pros::lcd::print(TUNING_LCD_LINE + 1, "<prev arm/disarm next>");
 }
 
 /**
