@@ -5,6 +5,12 @@
 #include "config/constants.h"
 #include "utils/helpers.hpp"
 
+void stopDrive(TuningContext& ctx) {
+    for (std::size_t j = 0; j < packets::DRIVE_GROUPS; ++j) {
+        ctx.link.setGroup(packets::driveSlot(j), packets::GroupMode::STOP, 0);
+    }
+}
+
 namespace {
 
 /**
@@ -18,17 +24,6 @@ void driveTank(TuningContext& ctx, int leftMv, int rightMv) {
     // TODO(#193): X and H drives, this only drives ODOM_LEFT_GROUP and ODOM_RIGHT_GROUP
     ctx.link.setGroup(ODOM_LEFT_GROUP, packets::GroupMode::VOLTAGE, static_cast<float>(leftMv));
     ctx.link.setGroup(ODOM_RIGHT_GROUP, packets::GroupMode::VOLTAGE, static_cast<float>(rightMv));
-}
-
-/**
- * @brief Stops every drive group.
- *
- * @param ctx What the routine drives.
- */
-void stopDrive(TuningContext& ctx) {
-    for (std::size_t j = 0; j < packets::DRIVE_GROUPS; ++j) {
-        ctx.link.setGroup(packets::driveSlot(j), packets::GroupMode::STOP, 0);
-    }
 }
 
 /**

@@ -30,13 +30,30 @@ std::optional<TuningId> TuningRunner::armed() const {
 }
 
 bool TuningRunner::run(TuningId id, std::function<bool()> over) {
-    // TODO(#193): 1. find the TUNING_ROUTINES entry whose id matches, if there's none print it and return false
-    // TODO(#193): 2. print "Tuning: <name> started, tunes <tunes>" with tuningName()
-    // TODO(#193): 3. build a TuningContext{m_link, m_ekf, std::move(over)} and call the routine through its run pointer
-    // TODO(#193): 4. stop every drive group, a routine that stopped early can leave a voltage set
-    // TODO(#193): 5. print whether it finished and return that
-    (void)id;
-    (void)over;
-    (void)m_ekf;
-    return false;
+    const char* name = tuningName(static_cast<uint8_t>(id));
+
+    // find the entry for this id
+    const TuningRoutine* entry = nullptr;
+    for (std::size_t i = 0; i < TUNING_ROUTINE_COUNT; ++i) {
+        if (TUNING_ROUTINES[i].id == id) {
+            entry = &TUNING_ROUTINES[i];
+            break;
+        }
+    }
+
+    // if there's no entry don't run anything
+    if (entry == nullptr) {
+        std::cout << "Tuning: no routine for " << name << std::endl;
+        return false;
+    }
+
+    std::cout << "Tuning: " << name << " started, tunes " << entry->tunes << std::endl;
+
+    // run it, then stop the drive in case it stopped early with a voltage set
+    TuningContext ctx{m_link, m_ekf, std::move(over)};
+    const bool finished = entry->run(ctx);
+    stopDrive(ctx);
+
+    std::cout << "Tuning: " << name << (finished ? " done" : " stopped early") << std::endl;
+    return finished;
 }

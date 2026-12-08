@@ -81,6 +81,13 @@ bool tuneLatency(TuningContext& ctx);
  */
 bool tuneFwdRevStopGo(TuningContext& ctx);
 
+/**
+ * @brief Stops every drive group.
+ *
+ * @param ctx What the routine drives.
+ */
+void stopDrive(TuningContext& ctx);
+
 /// @brief every tuning routine, in menu order
 extern const TuningRoutine TUNING_ROUTINES[];
 
