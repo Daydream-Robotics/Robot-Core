@@ -99,19 +99,30 @@ void onRight() {
 namespace tuningMenu {
 
 void initialize(SerialLink& link) {
-    // TODO(#193): 1. if TUNING_MENU_ENABLED is false return, the screen buttons stay free
-    // TODO(#193): 2. save &link to s_link
-    // TODO(#193): 3. pros::lcd::register_btn0_cb(onLeft), register_btn1_cb(onCenter), register_btn2_cb(onRight)
-    // TODO(#193): 4. sendArmed() so the Nano starts with nothing armed and the menu is drawn
-    (void)link;
-    (void)onLeft;
-    (void)onCenter;
-    (void)onRight;
+    // if the menu is off leave the screen buttons alone
+    if (!TUNING_MENU_ENABLED) {
+        return;
+    }
+
+    s_link = &link;
+
+    // left, center and right screen buttons
+    pros::lcd::register_btn0_cb(onLeft);
+    pros::lcd::register_btn1_cb(onCenter);
+    pros::lcd::register_btn2_cb(onRight);
+
+    // tell the Nano nothing is armed and draw the menu
+    sendArmed();
 }
 
 void disarm() {
-    // TODO(#193): 1. if nothing is armed return
-    // TODO(#193): 2. set s_armed to 0 and sendArmed()
+    // if nothing is armed there's nothing to send
+    if (s_armed == 0) {
+        return;
+    }
+
+    s_armed = 0;
+    sendArmed();
 }
 
 }
