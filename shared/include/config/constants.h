@@ -47,6 +47,17 @@ constexpr double TRACK_WIDTH = 10.5; // integration value, inches; odomUpdates u
 
 constexpr int DEADZONE = 2;
 
+/* - - - - - - - - - - - - - - [CASCADE] - - - - - - - - - - - - - - */
+
+#define CASCADE_PORTS {4, 5, 7} // cascade motors, negative reverses one. not confirmed yet
+constexpr double CASCADE_MIN_DEG = 0.0; // lowest height, motor degrees from where it sat at startup
+constexpr double CASCADE_MAX_DEG = 1000.0; // highest height (motor deg), placeholder: raise it by hand and read the screen
+constexpr int CASCADE_MANUAL_MV = 12000; // voltage while an up or down button is held (mV)
+constexpr int CASCADE_AUTO_RPM = 200; // speed of a tap to max or min (rpm), the gearset's max: green 200, red 100, blue 600
+constexpr int CASCADE_TAP_MS = 250; // a press released before this is a tap to max or min (ms)
+constexpr int CASCADE_LCD_LINE = 4; // brain screen line the cascade height is shown on
+constexpr int CASCADE_LOOP_MS = 10; // control loop period (ms)
+
 /* - - - - - - - - - - - - - - [GENERAL] - - - - - - - - - - - - - - */
 
 constexpr int MAX_VOLTAGE = 127;

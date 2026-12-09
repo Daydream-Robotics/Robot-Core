@@ -1,14 +1,13 @@
 #include "main.h"
 
 #include "config/subsystems.hpp"
-#include "subsystems/drivetrain.hpp"
-#include "subsystems/pneumatics.hpp"
 
 void initialize() {
     pros::lcd::initialize();
 
     drivetrain.initialize();
     pneumatics.initialize();
+    cascade.initialize();
 
     imu.reset();
     while (imu.is_calibrating()) {
@@ -57,6 +56,11 @@ void opcontrol() {
         TASK_PRIORITY_DEFAULT + 2,
         TASK_STACK_DEPTH_DEFAULT,
         "Pneumatics");
+    pros::Task cascadeTask(
+        [] { cascade.control(); },
+        TASK_PRIORITY_DEFAULT + 2,
+        TASK_STACK_DEPTH_DEFAULT,
+        "Cascade");
 
     while (!pros::competition::is_disabled() && !pros::competition::is_autonomous()) {
         pros::delay(300);
