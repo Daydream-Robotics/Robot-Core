@@ -36,8 +36,13 @@ void show() {
  * @brief Sends the armed id to the Nano and redraws the menu.
  */
 void sendArmed() {
-    // TODO(#193): 1. if s_link is set call s_link->setTuningId(s_armed)
-    // TODO(#193): 2. show()
+    // if the link is set send the armed id
+    if (s_link != nullptr) {
+        s_link->setTuningId(s_armed);
+    }
+
+    // redraw so ARMED matches what was sent
+    show();
 }
 
 /**
