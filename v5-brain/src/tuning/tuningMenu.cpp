@@ -49,24 +49,49 @@ void sendArmed() {
  * @brief Left screen button, shows the previous routine.
  */
 void onLeft() {
-    // TODO(#193): 1. step s_shown down by one, from 1 wrap to the last id (TuningId::COUNT - 1)
-    // TODO(#193): 2. show()
+    const uint8_t last = static_cast<uint8_t>(TuningId::COUNT) - 1;
+
+    // if it's on the first routine wrap to the last
+    if (s_shown <= 1) {
+        s_shown = last;
+    }
+    else {
+        --s_shown;
+    }
+
+    show();
 }
 
 /**
  * @brief Center screen button, arms the shown routine, or disarms if it's already armed.
  */
 void onCenter() {
-    // TODO(#193): 1. if s_armed is s_shown set s_armed to 0, else set it to s_shown
-    // TODO(#193): 2. sendArmed()
+    // if the shown routine is armed disarm it, else arm it
+    if (s_armed == s_shown) {
+        s_armed = 0;
+    }
+    else {
+        s_armed = s_shown;
+    }
+
+    sendArmed();
 }
 
 /**
  * @brief Right screen button, shows the next routine.
  */
 void onRight() {
-    // TODO(#193): 1. step s_shown up by one, past the last id wrap to 1
-    // TODO(#193): 2. show()
+    const uint8_t last = static_cast<uint8_t>(TuningId::COUNT) - 1;
+
+    // if it's on the last routine wrap to the first
+    if (s_shown >= last) {
+        s_shown = 1;
+    }
+    else {
+        ++s_shown;
+    }
+
+    show();
 }
 
 }
