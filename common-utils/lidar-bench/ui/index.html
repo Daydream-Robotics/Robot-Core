@@ -149,6 +149,7 @@ canvas.dragging { cursor: grabbing; }
           <option value="bearing">3. Bearing zero (wall at a known bearing)</option>
           <option value="pose">4. ICP pose (taped field pose)</option>
           <option value="robot">5. Robot pose (sensor on the robot)</option>
+          <option value="self">6. Self-filter (robot in open space)</option>
           <option value="other">Other</option>
         </select>
       </label>
@@ -193,6 +194,7 @@ canvas.dragging { cursor: grabbing; }
       <button class="btn" data-select="wall">Wall runs</button>
       <button class="btn" data-select="pose">Pose runs</button>
       <button class="btn" data-select="robot">Robot pose runs</button>
+      <button class="btn" data-select="self">Self-filter runs</button>
       <button class="btn" data-select="bearing">Bearing runs</button>
       <button class="btn" data-select="health">Health runs</button>
       <button class="btn" id="runsRefresh">↻ Refresh</button>
@@ -218,6 +220,9 @@ canvas.dragging { cursor: grabbing; }
           <option value="timing">timing</option>
           <option value="voxel">voxel</option>
           <option value="mount">mount</option>
+          <option value="cross">cross</option>
+          <option value="height">height</option>
+          <option value="mask">mask</option>
         </select>
       </label>
       <div class="row" id="cmdFlags"></div>
@@ -283,6 +288,7 @@ canvas.dragging { cursor: grabbing; }
         <li>Measure from the floor to the middle of each C1's window. Both must be the same, the code refuses to build otherwise.</li>
         <li>Check each one is level: record 30 s squared to a wall about 130 in away. Over 90% returned means level. Under half means it's tilted, shim it.</li>
         <li>Load the map at that height. If it warns the height is near a slice edge, a small tilt can see the next slice (wall top or a goal part).</li>
+        <li>Once there are robot pose runs (test 8), run <code>height</code> on them. The runs' own slice should land closest to the tape. If another slice does, remeasure the height or level the C1.</li>
       </ol>
       <p class="consts">Sets: <code>LIDAR_0_HEIGHT_IN</code>, <code>LIDAR_1_HEIGHT_IN</code>. Checks: <code>LIDAR_STATIC_EDGE_WARN_IN</code>.</p>
     </div></details>
@@ -308,16 +314,25 @@ canvas.dragging { cursor: grabbing; }
       <p class="consts">Sets: <code>LIDAR_0_PSI_RAD</code>, <code>LIDAR_1_PSI_RAD</code> (deg × π/180).</p>
     </div></details>
 
-    <details data-id="psiicp"><summary><input type="checkbox"><span class="t">8. Mount check with ICP at taped robot poses</span><span class="tag todo">needs tool</span></summary><div class="body">
+    <details data-id="psiicp"><summary><input type="checkbox"><span class="t">8. Mount check with ICP at taped robot poses</span><span class="tag ready">ready</span></summary><div class="body">
       <p>Same idea as the bench ICP poses and the psi sweep, but the robot is taped, not the sensor. About 8 poses per sensor, 10 s each, across the field, a few headings, one along a wall.</p>
-      <p>ICP then gives each sensor's field pose. Comparing it with the taped robot pose gives the mount x, y and psi. Averaged over the poses it beats tape and the bearing corner.</p>
-      <p><b>Needs:</b> the bench takes the taped pose as the sensor's pose. It needs a robot-pose mode (taped pose plus the mount constants) and a <code>mount</code> subcommand that solves for x, y, psi. Until then, convert each taped robot pose to the sensor pose by hand with test 6 and 7's values and run <code>icp</code> as before, then sweep psi like on the bench.</p>
+      <ol>
+        <li>Do tests 10 and 11 first so the self-filter is set, robot pose runs drop the robot's own returns the same way.</li>
+        <li>Record with the "5. Robot pose" preset. Tape the robot's EKF origin and heading, not the sensor.</li>
+        <li>Run <code>mount</code> on them. Each run's dx, dy, dpsi should be within 0.5 in and 0.5°, with no warnings.</li>
+        <li>Put the suggested values in, then run <code>icp</code> on the same runs: bias near 0, rms close to the bench numbers.</li>
+      </ol>
       <p class="consts">Refines: <code>LIDAR_n_X_IN</code>, <code>_Y_IN</code>, <code>_PSI_RAD</code>. Also redo <code>LIDAR_COV_FLOOR_XY_IN</code> and <code>_RAD</code> from these runs.</p>
     </div></details>
 
-    <details data-id="cross"><summary><input type="checkbox"><span class="t">9. The two C1s agree</span><span class="tag todo">needs tool</span></summary><div class="body">
+    <details data-id="cross"><summary><input type="checkbox"><span class="t">9. The two C1s agree</span><span class="tag ready">ready</span></summary><div class="body">
       <p>With test 8's mounts in, ICP on each sensor alone at the same robot pose should give the same robot pose, within about the floors (0.6 in, 1°). A steady gap means one sensor's mount is off.</p>
-      <p><b>Needs:</b> the robot-pose mode from test 8. Then both scans merged, which is how the robot runs.</p>
+      <ol>
+        <li>At 3 or more taped robot poses, record a robot pose run from each sensor without moving the robot. The taped pose must be typed the same for both.</li>
+        <li>Run <code>cross</code> on all of them. The gap columns are sensor 1's robot pose seen from sensor 0's, in the robot frame.</li>
+        <li>If it warns, run <code>mount</code> again for the sensor it names.</li>
+      </ol>
+      <p>Both scans merged, which is how the robot runs, still needs the full stack.</p>
     </div></details>
   </div>
 
@@ -326,11 +341,13 @@ canvas.dragging { cursor: grabbing; }
 
     <details data-id="mask"><summary><input type="checkbox"><span class="t">10. Mask angles (bearings the robot blocks)</span><span class="tag ready">ready</span></summary><div class="body">
       <ol>
-        <li>Put the robot in open space, nothing within 3 ft except the robot itself. Record 30 s per sensor.</li>
-        <li>Open the run in View, Sensor frame. Returns close to the center are the robot's own parts (towers, the other C1, wires). Hover the edges of each blocked patch for its bearing.</li>
-        <li>For each patch write down the start and end bearing, plus about 2° of margin each side. Different for each sensor.</li>
-        <li>Also note bearings where the robot hides the field without returning anything (no points at all in a wedge).</li>
+        <li>Do test 11 first, the masks only need to cover what the footprint doesn't.</li>
+        <li>Put the robot in open space, nothing within 3 ft except the robot itself. Record 30 s per sensor with the "6. Self-filter" preset.</li>
         <li>Move the cascade and any moving parts through their full range while recording. A mask has to cover where they can be, not just where they sit.</li>
+        <li>Run <code>mask</code> on the self-filter runs. It lists each bearing range with robot returns outside the footprint, with 2° of margin, and prints them as <code>blockedBearings</code> lines and a <code>--masks-deg</code> value.</li>
+        <li>If a range's robot frame box sits just outside the footprint, it's a part sticking out: grow the footprint instead of masking, or keep the mask.</li>
+        <li>Check in View, Sensor frame, with the masks typed in: shaded wedges are the masks, gray points are dropped.</li>
+        <li>Wedges with no returns at all are listed too. Nothing to mask there, but the robot can't see the field through them.</li>
       </ol>
       <p class="consts">Sets: <code>blockedBearings</code> per sensor in <code>LidarExtrinsics</code> (start and end, radians). Check: <code>LIDAR_MASK_EPSILON_RAD</code>.</p>
     </div></details>
@@ -338,7 +355,7 @@ canvas.dragging { cursor: grabbing; }
     <details data-id="footprint"><summary><input type="checkbox"><span class="t">11. Footprint</span><span class="tag ready">ready</span></summary><div class="body">
       <ol>
         <li>Measure from the EKF origin to the robot's outermost point at scan height: front, rear, left, right. Include bumpers and anything that sticks out.</li>
-        <li>Put them in and check the run from test 10 in View: no points should be left inside the footprint plus the 1 in margin.</li>
+        <li>Type them into View's Footprint box and load a self-filter run (test 10): the dashed box is the footprint plus margin, and every robot return inside it should be gray. <code>mask</code> takes the same values with <code>--footprint</code>, so they can be tried before they go in.</li>
         <li>If parts stick out past the box only at some bearings, mask those bearings in test 10 instead of growing the box.</li>
       </ol>
       <p class="consts">Sets: <code>LIDAR_FOOTPRINT_FRONT_IN</code>, <code>_REAR_IN</code>, <code>_LEFT_IN</code>, <code>_RIGHT_IN</code>, <code>_MARGIN_IN</code>.</p>
@@ -346,6 +363,7 @@ canvas.dragging { cursor: grabbing; }
 
     <details data-id="rmin"><summary><input type="checkbox"><span class="t">12. Minimum range</span><span class="tag ready">ready</span></summary><div class="body">
       <p>With the mask and footprint set, find the closest real (not robot) return that's still accurate. The bench says the C1 gets sparse but accurate at 6 in. Set it just under the closest point the footprint allows the robot to be from a wall.</p>
+      <p><code>mask</code> prints the distance from each sensor to the nearest footprint edge and suggests the smaller one. Anything closer is inside the footprint anyway.</p>
       <p class="consts">Sets: <code>LIDAR_R_MIN_IN</code>.</p>
     </div></details>
   </div>
@@ -398,6 +416,8 @@ canvas.dragging { cursor: grabbing; }
     <div class="row">
       <label>Run <select id="viewRun"></select></label>
       <label>C1 zero offset, psi (deg) <input type="number" id="viewPsi" step="0.01"></label>
+      <label>Masks (deg, on-robot runs) <input id="viewMasks" placeholder="start:end,…" style="width:160px"></label>
+      <label>Footprint (in) <input id="viewFootprint" placeholder="front,rear,left,right" style="width:150px"></label>
       <button class="btn primary" id="viewLoad">Load</button>
       <span class="hint" id="viewState" style="margin:0"></span>
     </div>
@@ -409,6 +429,7 @@ canvas.dragging { cursor: grabbing; }
       <label class="inline"><input type="checkbox" id="layMap" checked> Map</label>
       <label class="inline"><input type="checkbox" id="layTaped" checked> At taped pose</label>
       <label class="inline"><input type="checkbox" id="layIcp" checked> At ICP pose</label>
+      <label class="inline"><input type="checkbox" id="layRobot" checked> Robot</label>
       <button class="btn" id="fit">Fit</button>
     </div>
   </div>
@@ -488,6 +509,7 @@ function esc(s) {
 function runKind(r) {
   if (r.meta.health_only === "1") return "health";
   if ("x_in" in r.meta) return r.meta.robot_pose === "1" ? "robot" : "pose";
+  if (r.meta.on_robot === "1") return "self";
   // a second wall, or a wall that isn't straight ahead, is a bearing run
   if ("wall2_bearing_deg" in r.meta || ("wall_bearing_deg" in r.meta && Number(r.meta.wall_bearing_deg) !== 0)) return "bearing";
   if ("wall_in" in r.meta || "wall_bearing_deg" in r.meta) return "wall";
@@ -577,6 +599,11 @@ const PRESETS = {
     fields: [["x_in", "Robot field x (in)", "0"], ["y_in", "Robot field y (in)", "0"], ["theta_deg", "Robot heading (deg, 90 = away from red)", "90"], ["height_in", "Scan height (in, blank = 1.5)", ""]],
     hint: "Tape the robot's EKF origin and heading on the field, square to the walls, not the sensor. About 8 poses across the field at 2 or more headings, one along a wall. Set Sensor to match the C1. Then run mount.",
     name: (v) => `robot_${v.x_in}_${v.y_in}_${v.theta_deg}`.replace(/-/g, "m"),
+  },
+  self: {
+    seconds: 30, healthOnly: false, fixed: {on_robot: "1"}, fields: [],
+    hint: "Robot in open space, nothing but the robot within 3 ft of either C1. Move every mechanism through its full range while it records. One run per sensor, set Sensor to match. Then run mask.",
+    name: () => "self",
   },
   other: {seconds: 30, healthOnly: false, fields: [], hint: "Any setup, add its keys below.", name: () => "run"},
 };
@@ -669,16 +696,31 @@ const FLAGS = {
   "mount-y": ["Mount y (in, robot runs)", "LIDAR_n_Y_IN"],
   "mount-psi-deg": ["Mount psi (deg, robot runs)", "LIDAR_n_PSI_RAD"],
   "passes": ["Passes", "2"],
+  "masks-deg": ["Masks (deg, start:end,…)", "none"],
+  "footprint": ["Footprint (in, front,rear,left,right)", "LIDAR_FOOTPRINT_*"],
+  "footprint-margin": ["Footprint margin (in)", "LIDAR_FOOTPRINT_MARGIN_IN"],
+  "near-in": ["Robot within (in)", "30"],
+  "margin-deg": ["Mask margin (deg)", "2"],
+  "bin-deg": ["Bin width (deg)", "1"],
+  "min-share": ["Min share of sweeps", "0.05"],
+  "from": ["From height (in)", "0.25"],
+  "to": ["To height (in)", "11.25"],
+  "step": ["Height step (in)", "0.5"],
 };
+const TEXT_FLAGS = new Set(["map", "venue", "masks-deg", "footprint"]);
+const SELF = ["masks-deg", "footprint", "footprint-margin"];
 const COMMANDS = {
   health: {flags: [], kind: "", hint: "Sweep rate, jitter, returns per sweep and link errors. Any run works, a long health run is best."},
   range: {flags: ["window-deg", "gate-in", "rmin", "rmax"], kind: "wall", hint: "Range bias and noise from wall runs with wall_in. Only returns near the taped wall are fitted. near = hit something in front of the wall, past = went through or over it."},
   bearing: {flags: ["window-deg"], kind: "bearing", hint: "The C1's bearing zero from the bearing run(s) only. Range runs measure how square the sensor was placed, not the C1."},
-  icp: {flags: ["psi-deg", "mount-x", "mount-y", "mount-psi-deg", "height", "venue", "map", "tau", "every"], kind: "pose", hint: "ICP against the field map from taped poses: error, covariance floors and scale, gates. Robot pose runs use the mount instead of psi, and their errors are the sensor's."},
-  converge: {flags: ["psi-deg", "mount-x", "mount-y", "mount-psi-deg", "sweeps-per-run", "max-in", "max-deg", "tol-in", "tol-deg", "height", "map"], kind: "pose", hint: "Which wrong starting guesses ICP still pulls in from. Slow, about 10 s per sweep, keep sweeps per run at 2–3.", defaults: {"sweeps-per-run": "3"}},
-  timing: {flags: ["psi-deg", "mount-x", "mount-y", "mount-psi-deg", "sweeps-per-run", "height", "map"], kind: "pose", hint: "Time per frame for each step and peak memory. Run the UI on the Nano for the real numbers."},
-  voxel: {flags: ["psi-deg", "mount-x", "mount-y", "mount-psi-deg", "sweeps-per-run", "offset-in", "offset-deg", "height", "map"], kind: "pose", hint: "Ranks voxel settings by failures, error and time. Static scans only, a starting point."},
-  mount: {flags: ["mount-x", "mount-y", "mount-psi-deg", "sweeps-per-run", "passes", "tau", "height", "venue", "map"], kind: "robot", hint: "The sensor's mount x, y and psi from robot pose runs, one answer per sensor id. Starts from the mount flags or LIDAR_n_*, a few inches and degrees off is fine. Needs 3+ runs at 2+ headings."},
+  icp: {flags: ["psi-deg", "mount-x", "mount-y", "mount-psi-deg", ...SELF, "height", "venue", "map", "tau", "every"], kind: "pose", hint: "ICP against the field map from taped poses: error, covariance floors and scale, gates. Robot pose runs use the mount instead of psi, and their errors are the sensor's."},
+  converge: {flags: ["psi-deg", "mount-x", "mount-y", "mount-psi-deg", ...SELF, "sweeps-per-run", "max-in", "max-deg", "tol-in", "tol-deg", "height", "map"], kind: "pose", hint: "Which wrong starting guesses ICP still pulls in from. Slow, about 10 s per sweep, keep sweeps per run at 2–3.", defaults: {"sweeps-per-run": "3"}},
+  timing: {flags: ["psi-deg", "mount-x", "mount-y", "mount-psi-deg", ...SELF, "sweeps-per-run", "height", "map"], kind: "pose", hint: "Time per frame for each step and peak memory. Run the UI on the Nano for the real numbers."},
+  voxel: {flags: ["psi-deg", "mount-x", "mount-y", "mount-psi-deg", ...SELF, "sweeps-per-run", "offset-in", "offset-deg", "height", "map"], kind: "pose", hint: "Ranks voxel settings by failures, error and time. Static scans only, a starting point."},
+  mount: {flags: ["mount-x", "mount-y", "mount-psi-deg", ...SELF, "sweeps-per-run", "passes", "tau", "height", "venue", "map"], kind: "robot", hint: "The sensor's mount x, y and psi from robot pose runs, one answer per sensor id. Starts from the mount flags or LIDAR_n_*, a few inches and degrees off is fine. Needs 3+ runs at 2+ headings."},
+  cross: {flags: ["mount-x", "mount-y", "mount-psi-deg", ...SELF, "sweeps-per-run", "tau", "height", "venue", "map"], kind: "robot", hint: "Both sensors at the same taped robot pose should put the robot in the same place. Pick robot pose runs from both sensors, one per sensor at each pose. A steady gap means a mount is off. The mount flags apply to both sensors."},
+  height: {flags: ["psi-deg", "mount-x", "mount-y", "mount-psi-deg", ...SELF, "from", "to", "step", "sweeps-per-run", "tau", "venue", "map"], kind: "pose", hint: "Fits pose or robot pose runs against every map slice. The slice the runs are set to should land closest to the tape. If another does, the height is wrong or the C1 is tilted."},
+  mask: {flags: ["mount-x", "mount-y", "mount-psi-deg", ...SELF, "near-in", "margin-deg", "bin-deg", "min-share"], kind: "self", hint: "Bearing masks for returns within reach of the robot that the footprint doesn't drop, wedges with no returns, and the min range. Uses self-filter runs. Pass masks you already have to see what's still needed."},
 };
 
 function showCmd() {
@@ -687,7 +729,7 @@ function showCmd() {
   $("#cmdFlags").innerHTML = c.flags.map((k) => {
     const [label, ph] = FLAGS[k];
     const val = k === "psi-deg" ? psiDeg : ((c.defaults || {})[k] || "");
-    const type = (k === "map" || k === "venue") ? "text" : "number";
+    const type = TEXT_FLAGS.has(k) ? "text" : "number";
     return `<label>${esc(label)}<input id="flag-${k}" data-flag="${k}" type="${type}" step="any" placeholder="${esc(ph)}" value="${esc(val)}"${type === "text" ? ' style="width:220px"' : ""}></label>`;
   }).join("");
   $$("#cmdFlags input").forEach((i) => i.addEventListener("change", () => { if (i.dataset.flag === "psi-deg") setPsi(i.value); }));
@@ -703,7 +745,7 @@ function renderRuns() {
     <td>${new Date(r.mtime * 1000).toLocaleString()}</td></tr>`).join("") ||
     `<tr><td colspan="6" class="hint">No runs yet in ${esc(info.runsDir || "")}</td></tr>`;
   const sel = $("#viewRun"), cur = sel.value;
-  const posed = (r) => runKind(r) === "pose" || runKind(r) === "robot";
+  const posed = (r) => ["pose", "robot", "self"].includes(runKind(r));
   const ordered = runs.filter((r) => r.meta.health_only !== "1").sort((a, b) => posed(b) - posed(a));
   sel.innerHTML = ordered.map((r) => `<option value="${esc(r.name)}">${esc(r.name)}${runKind(r) ? " (" + runKind(r) + ")" : ""}</option>`).join("");
   if (cur) sel.value = cur;
@@ -838,15 +880,52 @@ function poseMarker(pose, color) {
   ctx.stroke();
 }
 
-function dots(points, color, r, kind) {
-  ctx.fillStyle = color;
-  for (const p of points) {
+// colorOf(i) gives point i its own color, or null for the default
+function dots(points, color, r, kind, colorOf) {
+  points.forEach((p, i) => {
     const [x, y] = toScreen(p[0], p[1]);
+    ctx.fillStyle = (colorOf && colorOf(i)) || color;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, 2 * Math.PI);
     ctx.fill();
     if (kind) drawn.push({x, y, kind, w: p});
+  });
+}
+
+// self-filtered returns of the current sweep in the muted color
+function selfColor(sw) {
+  const self = new Set(sw.self || []), muted = css("--text-secondary");
+  return (i) => (self.has(i) ? muted : null);
+}
+
+// the footprint plus margin, dashed, placed at a pose
+function outline(pose) {
+  const pts = data.outline.map((p) => toScreen(...place(p, pose)));
+  ctx.save();
+  ctx.setLineDash([5, 4]);
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = css("--text-secondary");
+  ctx.beginPath();
+  pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  ctx.closePath();
+  ctx.stroke();
+  ctx.restore();
+}
+
+// mask wedges around the sensor, sensor frame, clockwise from start to end
+function maskWedges() {
+  const [ox, oy] = toScreen(0, 0), R = 150 * cam.scale;
+  ctx.save();
+  ctx.fillStyle = css("--text-secondary");
+  ctx.globalAlpha = 0.15;
+  for (const [s, e] of data.masks) {
+    ctx.beginPath();
+    ctx.moveTo(ox, oy);
+    ctx.arc(ox, oy, R, s - Math.PI / 2, (e < s ? e + 2 * Math.PI : e) - Math.PI / 2);
+    ctx.closePath();
+    ctx.fill();
   }
+  ctx.restore();
 }
 
 function draw() {
@@ -874,9 +953,14 @@ function draw() {
     const [lx, ly] = toScreen(72, -72);
     ctx.fillText("+x →", lx - 30, ly + 14);
     if ($("#layMap").checked) dots(data.map, css("--map"), 1.2, null);
+    // if the run is a robot pose run draw the footprint and the robot origin at the taped robot pose
+    if ($("#layRobot").checked && data.robot) {
+      outline(data.robot);
+      poseMarker(data.robot, css("--text-secondary"));
+    }
     // ICP scan bigger underneath, so the taped scan still shows where they agree
-    if ($("#layIcp").checked && sw.icp) dots(sw.pts.map((p) => place(p, sw.icp)), css("--series-2"), 2.6, "icp");
-    if ($("#layTaped").checked) dots(sw.pts.map((p) => place(p, data.truth)), css("--series-1"), 1.4, "taped");
+    if ($("#layIcp").checked && sw.icp) dots(sw.pts.map((p) => place(p, sw.icp)), css("--series-2"), 2.6, "icp", selfColor(sw));
+    if ($("#layTaped").checked) dots(sw.pts.map((p) => place(p, data.truth)), css("--series-1"), 1.4, "taped", selfColor(sw));
     if ($("#layTaped").checked) poseMarker(data.truth, css("--series-1"));
     if ($("#layIcp").checked && sw.icp) poseMarker(sw.icp, css("--series-2"));
   }
@@ -895,16 +979,25 @@ function draw() {
     ctx.fillText("0° forward", ox - 4, oy - 150 * cam.scale + 12);
     ctx.textAlign = "left";
     ctx.fillText("−90° left", ox - 150 * cam.scale + 4, oy - 4);
-    dots(sw.pts, css("--series-1"), 1.8, "sensor");
+    // if the sensor was on the robot draw the masks, the footprint and the robot origin around the sensor
+    if ($("#layRobot").checked && data.mountInv) {
+      maskWedges();
+      outline(data.mountInv);
+      poseMarker(data.mountInv, css("--text-secondary"));
+    }
+    dots(sw.pts, css("--series-1"), 1.8, "sensor", selfColor(sw));
     poseMarker({x: 0, y: 0, th: 0}, css("--series-1"));
   }
   renderLegend(fieldMode);
 }
 
 function renderLegend(fieldMode) {
+  const sw = data.sweeps[cur], robot = $("#layRobot").checked && data.outline;
   const items = fieldMode
-    ? [[$("#layMap").checked, "--map", "Field map"], [$("#layTaped").checked, "--series-1", "Scan at the taped pose ▲"], [$("#layIcp").checked && data.sweeps[cur].icp, "--series-2", "Scan at the ICP pose ▲"]]
+    ? [[$("#layMap").checked, "--map", "Field map"], [$("#layTaped").checked, "--series-1", "Scan at the taped pose ▲"], [$("#layIcp").checked && sw.icp, "--series-2", "Scan at the ICP pose ▲"]]
     : [[true, "--series-1", "Scan, sensor frame"]];
+  items.push([sw.self && sw.self.length, "--text-secondary", "Dropped by the self-filter"]);
+  items.push([robot && (fieldMode ? data.robot : true), "--text-secondary", "Footprint + margin (dashed), robot origin ▲" + (fieldMode ? "" : ", masks (shaded)")]);
   $("#legend").innerHTML = items.filter((i) => i[0]).map((i) => `<span><i class="sw" style="background:var(${i[1]})"></i>${i[2]}</span>`).join("");
 }
 
@@ -917,6 +1010,7 @@ function showSweep(k) {
   const sw = data.sweeps[cur];
   $("#infoTitle").textContent = `Sweep ${sw.i} (${cur + 1} of ${data.sweeps.length} loaded)`;
   const rows = [["Returns", sw.pts.length]];
+  if (data.outline) rows.push(["Self-filtered", (sw.self || []).length]);
   if (data.truth) rows.push(["Taped pose", `${data.truth.x.toFixed(1)}, ${data.truth.y.toFixed(1)}, ${(data.truth.th * DEG).toFixed(1)}°`]);
   if (sw.icp) {
     const e = icpError(sw);
@@ -968,7 +1062,9 @@ $("#viewLoad").addEventListener("click", async () => {
   $("#viewState").textContent = "loading, fitting ICP on each sweep…";
   stopPlay();
   try {
-    const q = new URLSearchParams({run, psi: psiDeg, maxSweeps: 300});
+    localStorage.setItem("viewMasks", $("#viewMasks").value);
+    localStorage.setItem("viewFootprint", $("#viewFootprint").value);
+    const q = new URLSearchParams({run, psi: psiDeg, maxSweeps: 300, masks: $("#viewMasks").value, footprint: $("#viewFootprint").value});
     const res = await fetch("/api/view?" + q);
     const d = await res.json();
     if (d.error) throw new Error(d.error);
@@ -986,7 +1082,7 @@ $("#viewLoad").addEventListener("click", async () => {
 
 $("#sweep").addEventListener("input", (e) => showSweep(+e.target.value));
 $$("[name=frame]").forEach((r) => r.addEventListener("change", () => { frame = r.value; fit(); }));
-["#layMap", "#layTaped", "#layIcp"].forEach((s) => $(s).addEventListener("change", draw));
+["#layMap", "#layTaped", "#layIcp", "#layRobot"].forEach((s) => $(s).addEventListener("change", draw));
 
 function stopPlay() { clearInterval(playTimer); playTimer = null; $("#play").textContent = "▶ Play"; }
 $("#play").addEventListener("click", () => {
@@ -1032,6 +1128,7 @@ cv.addEventListener("mousemove", (e) => {
   const where = {taped: "at the taped pose", icp: "at the ICP pose", sensor: "sensor frame"}[best.kind];
   let html = `<b>Return ${idx}</b> (${where})<br>range ${range.toFixed(2)} in, bearing ${bearing.toFixed(1)}°`;
   if (best.kind !== "sensor") html += `<br>field ${best.w[0].toFixed(2)}, ${best.w[1].toFixed(2)} in`;
+  if ((sw.self || []).includes(idx)) html += `<br>dropped by the self-filter`;
   tip.innerHTML = html;
   tip.style.display = "block";
   tip.style.left = Math.min(mx + 14, r.width - tip.offsetWidth - 4) + "px";
@@ -1056,6 +1153,8 @@ cv.addEventListener("mouseleave", () => { $("#tip").style.display = "none"; });
     if (!info.bench) status("lidar_bench isn't built at " + info.benchPath, true);
   } catch (e) { status("can't reach the server: " + e.message, true); }
   $("#viewPsi").value = psiDeg;
+  $("#viewMasks").value = localStorage.getItem("viewMasks") || "";
+  $("#viewFootprint").value = localStorage.getItem("viewFootprint") || "";
   await Promise.all([loadRuns(), loadPorts()]);
   suggestName();
   resizeCanvas();

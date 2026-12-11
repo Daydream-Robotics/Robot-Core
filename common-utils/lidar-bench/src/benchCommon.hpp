@@ -184,6 +184,77 @@ std::optional<Pose> truthPose(const Run& run);
 bool isRobotPose(const Run& run);
 
 /**
+ * @brief Whether the sensor was on the robot, from robot_pose=1 or on_robot=1 in meta.txt. These runs get the
+ * robot's self-filter and no --psi-deg.
+ *
+ * @param run The run.
+ * @return bool true if the sensor was on the robot.
+ */
+bool isOnRobot(const Run& run);
+
+/**
+ * @brief A blocked bearing range in the sensor frame, clockwise from startRad to endRad, like LidarBearingMask.
+ */
+struct BearingMask {
+    double startRad = 0.0; ///< start of the blocked range (rad, CW+)
+    double endRad = 0.0; ///< end of the blocked range (rad, CW+)
+};
+
+/**
+ * @brief Reads masks written as "start:end,start:end" in degrees, the same form mask prints.
+ *
+ * @param text The list, "" for none.
+ * @return std::vector<BearingMask> The masks, bad entries are left out with a message.
+ */
+std::vector<BearingMask> parseMasks(const std::string& text);
+
+/**
+ * @brief Checks a bearing against one mask the way LidarTransform::masked() does.
+ *
+ * @param bearingRad Bearing in the sensor frame (rad, CW+).
+ * @param mask The mask.
+ * @return bool true if the bearing is inside it.
+ */
+bool inMask(double bearingRad, const BearingMask& mask);
+
+/**
+ * @brief Robot footprint around the EKF origin, like LidarRobotFootprint (in).
+ */
+struct Footprint {
+    double frontIn = 0.0; ///< origin to the front edge (in)
+    double rearIn = 0.0; ///< origin to the rear edge (in)
+    double leftIn = 0.0; ///< origin to the left edge (in)
+    double rightIn = 0.0; ///< origin to the right edge (in)
+    double marginIn = 0.0; ///< extra clearance on every side (in)
+};
+
+/**
+ * @brief The footprint from --footprint "front,rear,left,right" and --footprint-margin, LIDAR_FOOTPRINT_* for the rest.
+ *
+ * @param opts Parsed command line.
+ * @return Footprint The footprint.
+ */
+Footprint footprintFrom(const Options& opts);
+
+/**
+ * @brief Checks a robot-frame point against the footprint plus margin, like LidarTransform::insideFootprint().
+ *
+ * @param footprint The footprint.
+ * @param point Robot frame point, x right and y forward (in).
+ * @return bool true if inside.
+ */
+bool insideFootprint(const Footprint& footprint, const Eigen::Vector2d& point);
+
+/**
+ * @brief One return in the robot frame, the same math as LidarTransform::toRobotFrame().
+ *
+ * @param mount Sensor pose in the robot frame (in, rad CW+).
+ * @param point The return.
+ * @return Eigen::Vector2d Robot frame point, x right and y forward (in).
+ */
+Eigen::Vector2d robotPoint(const Pose& mount, const BenchPoint& point);
+
+/**
  * @brief Pose error, estimate minus truth, with the heading wrapped.
  *
  * @param estimate Estimated pose.
@@ -238,4 +309,7 @@ int cmdConverge(const Options& opts);
 int cmdTiming(const Options& opts);
 int cmdVoxel(const Options& opts);
 int cmdMount(const Options& opts);
+int cmdCross(const Options& opts);
+int cmdHeight(const Options& opts);
+int cmdMask(const Options& opts);
 int cmdView(const Options& opts);

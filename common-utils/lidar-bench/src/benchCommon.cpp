@@ -233,6 +233,87 @@ bool isRobotPose(const Run& run) {
     return run.meta.number("robot_pose").value_or(0.0) == 1.0;
 }
 
+bool isOnRobot(const Run& run) {
+    return isRobotPose(run) || run.meta.number("on_robot").value_or(0.0) == 1.0;
+}
+
+std::vector<BearingMask> parseMasks(const std::string& text) {
+    std::vector<BearingMask> masks;
+    std::size_t start = 0;
+    while (start < text.size()) {
+        std::size_t end = text.find(',', start);
+        if (end == std::string::npos) {
+            end = text.size();
+        }
+        const std::string entry = text.substr(start, end - start);
+        start = end + 1;
+
+        // start:end in degrees, both in [-180, 180] and not equal
+        const std::size_t colon = entry.find(':');
+        char* tail = nullptr;
+        const double a = colon == std::string::npos ? 0.0 : std::strtod(entry.c_str(), &tail);
+        const bool aOk = colon != std::string::npos && tail == entry.c_str() + colon;
+        const double b = aOk ? std::strtod(entry.c_str() + colon + 1, &tail) : 0.0;
+        const bool bOk = aOk && tail != entry.c_str() + colon + 1 && *tail == '\0';
+        if (!bOk || a < -180.0 || a > 180.0 || b < -180.0 || b > 180.0 || a == b) {
+            std::fprintf(stderr, "bad mask \"%s\", write start:end in degrees, left out\n", entry.c_str());
+            continue;
+        }
+        masks.push_back({toRad(a), toRad(b)});
+    }
+    return masks;
+}
+
+bool inMask(double bearingRad, const BearingMask& mask) {
+    // a -180 to 180 mask blocks the whole circle
+    if (std::abs(mask.startRad) == utils::PI && std::abs(mask.endRad) == utils::PI && mask.startRad != mask.endRad) {
+        return true;
+    }
+    const double angle = utils::wrapAngle(bearingRad);
+    const double begin = utils::wrapAngle(mask.startRad);
+    const double end = utils::wrapAngle(mask.endRad);
+    if (begin <= end) {
+        return angle >= begin - LIDAR_MASK_EPSILON_RAD && angle <= end + LIDAR_MASK_EPSILON_RAD;
+    }
+    // wraps across +/-pi
+    return angle >= begin - LIDAR_MASK_EPSILON_RAD || angle <= end + LIDAR_MASK_EPSILON_RAD;
+}
+
+Footprint footprintFrom(const Options& opts) {
+    Footprint f{LIDAR_FOOTPRINT_FRONT_IN, LIDAR_FOOTPRINT_REAR_IN, LIDAR_FOOTPRINT_LEFT_IN, LIDAR_FOOTPRINT_RIGHT_IN,
+                opts.number("footprint-margin", LIDAR_FOOTPRINT_MARGIN_IN)};
+    if (opts.has("footprint")) {
+        // front,rear,left,right in inches
+        double v[4] = {};
+        const std::string text = opts.text("footprint", "");
+        if (std::sscanf(text.c_str(), "%lf,%lf,%lf,%lf", &v[0], &v[1], &v[2], &v[3]) == 4) {
+            f.frontIn = v[0];
+            f.rearIn = v[1];
+            f.leftIn = v[2];
+            f.rightIn = v[3];
+        }
+        else {
+            std::fprintf(stderr, "bad --footprint \"%s\", write front,rear,left,right in inches, using LIDAR_FOOTPRINT_*\n",
+                         text.c_str());
+        }
+    }
+    return f;
+}
+
+bool insideFootprint(const Footprint& footprint, const Eigen::Vector2d& point) {
+    const Footprint& f = footprint;
+    return point.x() >= -f.leftIn - f.marginIn && point.x() <= f.rightIn + f.marginIn &&
+           point.y() >= -f.rearIn - f.marginIn && point.y() <= f.frontIn + f.marginIn;
+}
+
+Eigen::Vector2d robotPoint(const Pose& mount, const BenchPoint& point) {
+    const double sx = point.rangeIn * std::sin(point.bearingRad);
+    const double sy = point.rangeIn * std::cos(point.bearingRad);
+    const double c = std::cos(mount.theta);
+    const double s = std::sin(mount.theta);
+    return Eigen::Vector2d(mount.x + c * sx + s * sy, mount.y - s * sx + c * sy);
+}
+
 Eigen::Vector3d poseError(const Pose& estimate, const Pose& truth) {
     return Eigen::Vector3d(estimate.x - truth.x, estimate.y - truth.y, utils::wrapAngle(estimate.theta - truth.theta));
 }

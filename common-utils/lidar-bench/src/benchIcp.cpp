@@ -29,7 +29,7 @@ public:
      * @brief Reads the shared flags.
      *
      * @param opts Parsed command line: --map, --venue, --height, --psi-deg, --rmin, --rmax, --mount-x, --mount-y,
-     * --mount-psi-deg.
+     * --mount-psi-deg, --masks-deg, --footprint, --footprint-margin.
      */
     explicit IcpBench(const Options& opts)
         : m_mapFile(opts.text("map", LIDAR_BENCH_DEFAULT_MAP)),
@@ -40,7 +40,73 @@ public:
           m_rMax(opts.number("rmax", LIDAR_R_MAX)),
           m_mountX(opts.has("mount-x") ? std::optional<double>(opts.number("mount-x", 0.0)) : std::nullopt),
           m_mountY(opts.has("mount-y") ? std::optional<double>(opts.number("mount-y", 0.0)) : std::nullopt),
-          m_mountPsi(opts.has("mount-psi-deg") ? std::optional<double>(toRad(opts.number("mount-psi-deg", 0.0))) : std::nullopt) {}
+          m_mountPsi(opts.has("mount-psi-deg") ? std::optional<double>(toRad(opts.number("mount-psi-deg", 0.0))) : std::nullopt),
+          m_masks(parseMasks(opts.text("masks-deg", ""))),
+          m_footprint(footprintFrom(opts)) {}
+
+    /**
+     * @brief The bearing masks from --masks-deg.
+     *
+     * @return const std::vector<BearingMask>& The masks, empty if none were given.
+     */
+    const std::vector<BearingMask>& masks() const {
+        return m_masks;
+    }
+
+    /**
+     * @brief The footprint from --footprint or LIDAR_FOOTPRINT_*.
+     *
+     * @return const Footprint& The footprint.
+     */
+    const Footprint& footprint() const {
+        return m_footprint;
+    }
+
+    /**
+     * @brief Whether the robot's self-filter drops a return: a masked bearing or a point inside the footprint.
+     *
+     * @param mount The sensor's mount.
+     * @param point The return.
+     * @return bool true if it's dropped.
+     */
+    bool selfHit(const Pose& mount, const BenchPoint& point) const {
+        for (const BearingMask& mask : m_masks) {
+            if (inMask(point.bearingRad, mask)) {
+                return true;
+            }
+        }
+        return insideFootprint(m_footprint, robotPoint(mount, point));
+    }
+
+    /**
+     * @brief Whether a return is inside the range limits, the check sensorPoints() makes.
+     *
+     * @param point The return.
+     * @return bool true if it's kept.
+     */
+    bool inRange(const BenchPoint& point) const {
+        return std::isfinite(point.rangeIn) && point.rangeIn >= m_rMin && point.rangeIn <= m_rMax;
+    }
+
+    /**
+     * @brief For each point raw() would return before the self-filter, whether the self-filter drops it.
+     *
+     * @param run The run the sweep is from.
+     * @param sweep Recorded sweep.
+     * @return std::vector<bool> One entry per point of sensorPoints() at psi 0, all false if the sensor wasn't on
+     * the robot.
+     */
+    std::vector<bool> selfFlags(const Run& run, const SweepRecord& sweep) const {
+        const bool onRobot = isOnRobot(run);
+        const Pose mount = mountFor(run);
+        std::vector<bool> flags;
+        for (const BenchPoint& p : sweep.points) {
+            if (inRange(p)) {
+                flags.push_back(onRobot && selfHit(mount, p));
+            }
+        }
+        return flags;
+    }
 
     /**
      * @brief The sensor's mount for a run: --mount-x, --mount-y and --mount-psi-deg where given, LIDAR_0_* or
@@ -102,15 +168,67 @@ public:
     }
 
     /**
-     * @brief A sweep's points before downsampling, turned by --psi-deg, or not turned for a robot-pose run since
-     * its mount's psi is in sensorTruth().
+     * @brief A sweep's points before downsampling, turned by --psi-deg. If the sensor was on the robot they aren't
+     * turned, since the mount's psi is in sensorTruth(), and the self-filter drops returns like the robot does.
      *
      * @param run The run the sweep is from.
      * @param sweep Recorded sweep.
      * @return std::vector<Eigen::Vector2d> Points with the sensor at the origin (in).
      */
     std::vector<Eigen::Vector2d> raw(const Run& run, const SweepRecord& sweep) const {
-        return sensorPoints(sweep, isRobotPose(run) ? 0.0 : m_psiRad, m_rMin, m_rMax);
+        if (!isOnRobot(run)) {
+            return sensorPoints(sweep, m_psiRad, m_rMin, m_rMax);
+        }
+        SweepRecord kept = sweep;
+        kept.points.clear();
+        const Pose mount = mountFor(run);
+        for (const BenchPoint& p : sweep.points) {
+            if (!selfHit(mount, p)) {
+                kept.points.push_back(p);
+            }
+        }
+        return sensorPoints(kept, 0.0, m_rMin, m_rMax);
+    }
+
+    /**
+     * @brief raw() without the self-filter, the points selfFlags() lines up with.
+     *
+     * @param run The run the sweep is from.
+     * @param sweep Recorded sweep.
+     * @return std::vector<Eigen::Vector2d> Points with the sensor at the origin (in).
+     */
+    std::vector<Eigen::Vector2d> unfiltered(const Run& run, const SweepRecord& sweep) const {
+        return sensorPoints(sweep, isOnRobot(run) ? 0.0 : m_psiRad, m_rMin, m_rMax);
+    }
+
+    /**
+     * @brief The scan height a run is fitted at: --height, else the run's height_in, else LIDAR_0_HEIGHT_IN.
+     *
+     * @param run The run.
+     * @return double Scan height (in).
+     */
+    double heightFor(const Run& run) const {
+        return m_heightFlag.value_or(run.meta.number("height_in").value_or(LIDAR_0_HEIGHT_IN));
+    }
+
+    /**
+     * @brief Static-only ICP on the slice at a given height, loading it the first time.
+     *
+     * @param height Scan height (in).
+     * @return const Icp* Nothing if the map didn't load.
+     */
+    const Icp* icpAt(double height) {
+        return entryAt(height).icp.get();
+    }
+
+    /**
+     * @brief The static map slice at a given height, loading it the first time.
+     *
+     * @param height Scan height (in).
+     * @return const StaticLayer* Nothing if the map didn't load.
+     */
+    const StaticLayer* mapAt(double height) {
+        return entryAt(height).map.get();
     }
 
 private:
@@ -129,7 +247,16 @@ private:
      * @return Entry& Its map and icp are null if the map didn't load.
      */
     Entry& entryFor(const Run& run) {
-        const double height = m_heightFlag.value_or(run.meta.number("height_in").value_or(LIDAR_0_HEIGHT_IN));
+        return entryAt(heightFor(run));
+    }
+
+    /**
+     * @brief The slice and ICP at a height, loading them the first time.
+     *
+     * @param height Scan height (in).
+     * @return Entry& Its map and icp are null if the map didn't load.
+     */
+    Entry& entryAt(double height) {
         auto found = m_maps.find(height);
         if (found == m_maps.end()) {
             // load the slice at this height, or remember that it failed
@@ -157,6 +284,8 @@ private:
     std::optional<double> m_mountX; ///< --mount-x, overrides LIDAR_n_X_IN (in)
     std::optional<double> m_mountY; ///< --mount-y, overrides LIDAR_n_Y_IN (in)
     std::optional<double> m_mountPsi; ///< --mount-psi-deg, overrides LIDAR_n_PSI_RAD (rad)
+    std::vector<BearingMask> m_masks; ///< --masks-deg, bearings the self-filter drops
+    Footprint m_footprint; ///< --footprint or LIDAR_FOOTPRINT_*, points inside are dropped
     std::map<double, Entry> m_maps; ///< slices by height
 };
 
@@ -880,6 +1009,490 @@ int cmdMount(const Options& opts) {
     return 0;
 }
 
+int cmdCross(const Options& opts) {
+    const std::optional<std::vector<Run>> runs = readRuns(opts, true);
+    if (!runs) {
+        return 1;
+    }
+    IcpBench bench(opts);
+    const std::size_t perRun = static_cast<std::size_t>(opts.number("sweeps-per-run", 10.0));
+    const double tau = opts.number("tau", LIDAR_TAU_MIN);
+
+    // robot-pose runs grouped by taped pose, then by sensor id
+    std::map<std::string, std::map<int, const Run*>> byPose;
+    for (const Run* run : posedRuns(*runs)) {
+        if (!isRobotPose(*run)) {
+            std::printf("%s: taped at the sensor, not the robot (no robot_pose=1), skipped\n", run->name().c_str());
+            continue;
+        }
+        const Pose taped = *truthPose(*run);
+        char key[64];
+        std::snprintf(key, sizeof(key), "(%.1f, %.1f) at %.0f", taped.x, taped.y, toDeg(taped.theta));
+        const int sensor = static_cast<int>(run->meta.number("sensor").value_or(0.0));
+        if (byPose[key].count(sensor) != 0) {
+            std::printf("%s: sensor %d already has a run at %s, skipped\n", run->name().c_str(), sensor, key);
+            continue;
+        }
+        byPose[key][sensor] = run;
+    }
+
+    // the robot's field pose from one run, the median over its sweeps of the sensor's ICP pose moved back by the mount
+    const auto robotFix = [&](const Run& run) -> std::optional<Pose> {
+        const Icp* icp = bench.icpFor(run);
+        if (!icp) {
+            return std::nullopt;
+        }
+        const Pose taped = *truthPose(run);
+        const Pose mount = bench.mountFor(run);
+        const Pose truth = *bench.sensorTruth(run);
+        std::vector<double> xs;
+        std::vector<double> ys;
+        std::vector<double> ths;
+        for (const std::size_t s : pickSweeps(run.sweeps.size(), perRun)) {
+            const IcpResult result = settledFit(*icp, bench.frame(run, run.sweeps[s]), truth, tau);
+            if (!result.converged) {
+                continue;
+            }
+            const Pose robot = se2::compose(result.pose, se2::inverse(mount));
+            xs.push_back(robot.x);
+            ys.push_back(robot.y);
+            // heading as an offset from the taped heading
+            ths.push_back(utils::wrapAngle(robot.theta - taped.theta));
+        }
+        if (xs.empty()) {
+            return std::nullopt;
+        }
+        return Pose{describe(xs).p50, describe(ys).p50, utils::wrapAngle(taped.theta + describe(ths).p50)};
+    };
+
+    std::printf("errors and gap in the robot frame: x right, y forward\n");
+    std::printf("%-22s %8s %8s %8s %8s %8s %8s %8s %8s %8s\n", "taped robot pose", "0 dx", "0 dy", "0 dth", "1 dx", "1 dy",
+                "1 dth", "gap dx", "gap dy", "gap dth");
+    std::vector<double> gapX;
+    std::vector<double> gapY;
+    std::vector<double> gapTh;
+    std::vector<double> tapeErr[2];
+
+    for (const auto& [key, sensors] : byPose) {
+        if (sensors.size() < 2 || sensors.count(0) == 0 || sensors.count(1) == 0) {
+            std::printf("%-22s only one sensor recorded here, skipped\n", key.c_str());
+            continue;
+        }
+        const Run& run0 = *sensors.at(0);
+        const Run& run1 = *sensors.at(1);
+        const std::optional<Pose> fix0 = robotFix(run0);
+        const std::optional<Pose> fix1 = robotFix(run1);
+        if (!fix0 || !fix1) {
+            std::printf("%-22s a sensor had no converged sweep or the map didn't load, skipped\n", key.c_str());
+            continue;
+        }
+
+        // each sensor against the tape, and sensor 1 against sensor 0, all in the robot frame
+        const Pose taped = *truthPose(run0);
+        const Pose e0 = se2::between(taped, *fix0);
+        const Pose e1 = se2::between(taped, *fix1);
+        const Pose gap = se2::between(*fix0, *fix1);
+        std::printf("%-22s %+8.3f %+8.3f %+8.3f %+8.3f %+8.3f %+8.3f %+8.3f %+8.3f %+8.3f\n", key.c_str(), e0.x, e0.y,
+                    toDeg(utils::wrapAngle(e0.theta)), e1.x, e1.y, toDeg(utils::wrapAngle(e1.theta)), gap.x, gap.y,
+                    toDeg(utils::wrapAngle(gap.theta)));
+        gapX.push_back(gap.x);
+        gapY.push_back(gap.y);
+        gapTh.push_back(utils::wrapAngle(gap.theta));
+        tapeErr[0].push_back(std::hypot(e0.x, e0.y));
+        tapeErr[1].push_back(std::hypot(e1.x, e1.y));
+    }
+
+    if (gapX.empty()) {
+        std::fprintf(stderr, "no taped pose has a robot-pose run from both sensors\n");
+        return 1;
+    }
+
+    // mean and spread of the gap over poses
+    const Stats gx = describe(gapX);
+    const Stats gy = describe(gapY);
+    const Stats gth = describe(gapTh);
+    std::printf("\n%zu poses. gap mean x %+.3f y %+.3f in, theta %+.3f deg. spread x %.3f y %.3f in, theta %.3f deg\n", gx.n,
+                gx.mean, gy.mean, toDeg(gth.mean), gx.std, gy.std, toDeg(gth.std));
+    std::printf("floors for comparison: LIDAR_COV_FLOOR_XY_IN %.2f in, LIDAR_COV_FLOOR_RAD %.2f deg\n", LIDAR_COV_FLOOR_XY_IN,
+                toDeg(LIDAR_COV_FLOOR_RAD));
+    if (gx.n < 3) {
+        std::printf("WARNING: fewer than 3 poses, record more before trusting this\n");
+    }
+    if (std::hypot(gx.mean, gy.mean) > LIDAR_COV_FLOOR_XY_IN || std::abs(gth.mean) > LIDAR_COV_FLOOR_RAD) {
+        const int worse = describe(tapeErr[1]).mean > describe(tapeErr[0]).mean ? 1 : 0;
+        std::printf("WARNING: the sensors disagree by more than the floors. Sensor %d is further from the tape on average, "
+                    "recheck its mount with mount first\n",
+                    worse);
+    }
+    else {
+        std::printf("the sensors agree within the floors\n");
+    }
+    return 0;
+}
+
+int cmdHeight(const Options& opts) {
+    const std::optional<std::vector<Run>> runs = readRuns(opts, true);
+    if (!runs) {
+        return 1;
+    }
+    IcpBench bench(opts);
+    const std::size_t perRun = static_cast<std::size_t>(opts.number("sweeps-per-run", 5.0));
+    const double tau = opts.number("tau", LIDAR_TAU_MIN);
+    const double from = opts.number("from", 0.25);
+    const double to = opts.number("to", 11.25);
+    const double step = std::max(0.05, opts.number("step", 0.5));
+    const std::vector<const Run*> posed = posedRuns(*runs);
+    if (posed.empty()) {
+        std::fprintf(stderr, "no runs with a taped pose\n");
+        return 1;
+    }
+
+    // whether two slices hold the same points
+    const auto sameMap = [](const StaticLayer* a, const StaticLayer* b) {
+        if (!a || !b || a->points().size() != b->points().size()) {
+            return false;
+        }
+        for (std::size_t i = 0; i < a->points().size(); ++i) {
+            if (a->points()[i] != b->points()[i]) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    // the distinct slices between from and to, each with the heights that load it
+    struct Slice {
+        double lo;
+        double hi;
+        double height;
+        const StaticLayer* map;
+    };
+    std::vector<Slice> slices;
+    for (double h = from; h <= to + 1e-9; h += step) {
+        const StaticLayer* map = bench.mapAt(h);
+        if (!map) {
+            continue;
+        }
+        if (!slices.empty() && sameMap(slices.back().map, map)) {
+            slices.back().hi = h;
+            continue;
+        }
+        slices.push_back({h, h, h, map});
+    }
+    if (slices.empty()) {
+        std::fprintf(stderr, "no slice loaded between %.2f and %.2f in\n", from, to);
+        return 1;
+    }
+
+    // the slice each run is set to now
+    std::vector<bool> current(slices.size(), false);
+    for (const Run* run : posed) {
+        const StaticLayer* map = bench.mapFor(*run);
+        for (std::size_t k = 0; k < slices.size(); ++k) {
+            if (sameMap(slices[k].map, map)) {
+                current[k] = true;
+            }
+        }
+    }
+
+    // every run fitted against every slice from its taped pose
+    std::printf("%-18s %6s %8s %8s %8s %8s %8s\n", "heights (in)", "conv", "matched", "score", "resid", "rms xy", "rms deg");
+    std::vector<double> rmsXy;
+    for (std::size_t k = 0; k < slices.size(); ++k) {
+        const Icp* icp = bench.icpAt(slices[k].height);
+        std::vector<double> matched;
+        std::vector<double> score;
+        std::vector<double> residual;
+        std::vector<double> errXy;
+        std::vector<double> errTh;
+        std::size_t converged = 0;
+        for (const Run* run : posed) {
+            const Pose truth = *bench.sensorTruth(*run);
+            for (const std::size_t s : pickSweeps(run->sweeps.size(), perRun)) {
+                const std::vector<Eigen::Vector2d> points = bench.frame(*run, run->sweeps[s]);
+                const IcpResult r = settledFit(*icp, points, truth, tau);
+                const Eigen::Vector3d e = poseError(r.pose, truth);
+                matched.push_back(points.empty() ? 0.0 : static_cast<double>(r.correspondences) / points.size());
+                score.push_back(fitScore(r));
+                residual.push_back(r.meanResidual);
+                errXy.push_back(std::hypot(e.x(), e.y()));
+                errTh.push_back(e.z());
+                converged += r.converged ? 1 : 0;
+            }
+        }
+        const Stats sc = describe(score);
+        rmsXy.push_back(describe(errXy).rms);
+        char range[32];
+        std::snprintf(range, sizeof(range), "%.2f to %.2f", slices[k].lo, slices[k].hi);
+        std::printf("%-18s %5.0f%% %7.1f%% %8.3f %8.3f %8.3f %8.3f%s\n", range,
+                    100.0 * converged / std::max<std::size_t>(1, sc.n), 100.0 * describe(matched).mean, sc.mean,
+                    describe(residual).mean, describe(errXy).rms, toDeg(describe(errTh).rms),
+                    current[k] ? "   <- the runs' scan height" : "");
+    }
+
+    // if another slice lands closer to the tape than the runs' own by more than 0.25 in warn
+    const std::size_t best = static_cast<std::size_t>(std::min_element(rmsXy.begin(), rmsXy.end()) - rmsXy.begin());
+    std::printf("\nheights are on a %.2f in grid, so each slice edge is known to within %.2f in\n", step, step);
+    std::printf("rms xy is the error against the tape, a wrong slice can score as high and still land off\n");
+    if (current[best]) {
+        std::printf("the runs' own slice lands closest to the tape\n");
+    }
+    else {
+        double own = 1e9;
+        for (std::size_t k = 0; k < slices.size(); ++k) {
+            if (current[k]) {
+                own = std::min(own, rmsXy[k]);
+            }
+        }
+        if (own - rmsXy[best] > 0.25) {
+            std::printf("WARNING: the slice at %.2f to %.2f in lands closer to the tape than the runs' own. Remeasure the "
+                        "scan height and check the C1 is level\n",
+                        slices[best].lo, slices[best].hi);
+        }
+        else {
+            std::printf("the slice at %.2f to %.2f in lands about as close, both match what the C1 sees\n", slices[best].lo,
+                        slices[best].hi);
+        }
+    }
+    std::printf("map load warnings above mean a height is within LIDAR_STATIC_EDGE_WARN_IN (%.2f in) of a slice edge\n",
+                LIDAR_STATIC_EDGE_WARN_IN);
+    return 0;
+}
+
+int cmdMask(const Options& opts) {
+    const std::optional<std::vector<Run>> runs = readRuns(opts, true);
+    if (!runs) {
+        return 1;
+    }
+    IcpBench bench(opts);
+    const double nearIn = opts.number("near-in", 30.0);
+    const double marginDeg = opts.number("margin-deg", 2.0);
+    const double binDeg = std::max(0.25, opts.number("bin-deg", 1.0));
+    const double minShare = opts.number("min-share", 0.05);
+    const std::size_t bins = static_cast<std::size_t>(std::lround(360.0 / binDeg));
+    const Footprint& foot = bench.footprint();
+
+    // runs with sweeps, grouped by sensor id
+    std::map<int, std::vector<const Run*>> bySensor;
+    for (const Run& run : *runs) {
+        if (!run.sweeps.empty()) {
+            bySensor[static_cast<int>(run.meta.number("sensor").value_or(0.0))].push_back(&run);
+        }
+    }
+    if (bySensor.empty()) {
+        std::fprintf(stderr, "no runs with sweeps\n");
+        return 1;
+    }
+
+    // bin of a bearing, bin 0 starts at -180 deg
+    const auto binOf = [&](double bearingRad) {
+        const double deg = toDeg(utils::wrapAngle(bearingRad)) + 180.0;
+        return std::min(bins - 1, static_cast<std::size_t>(std::max(0.0, deg / binDeg)));
+    };
+    const auto wrapDeg = [](double deg) { return toDeg(utils::wrapAngle(toRad(deg))); };
+
+    std::printf("footprint front %.2f rear %.2f left %.2f right %.2f, margin %.2f in. returns closer than %.1f in count as "
+                "the robot\n",
+                foot.frontIn, foot.rearIn, foot.leftIn, foot.rightIn, foot.marginIn, nearIn);
+    if (!bench.masks().empty()) {
+        std::printf("masks from --masks-deg are applied first, the masks below are the ones still needed\n");
+    }
+
+    double rMinSuggest = 1e9;
+    for (const auto& [sensor, sensorRuns] : bySensor) {
+        const Pose mount = bench.mountFor(*sensorRuns.front());
+
+        // per bin: sweeps with a near return outside the footprint, sweeps with any return, and where those returns were
+        std::vector<int> nearCount(bins, 0);
+        std::vector<int> anyCount(bins, 0);
+        std::vector<double> nearMin(bins, 1e9);
+        std::vector<Eigen::Vector2d> lo(bins, Eigen::Vector2d(1e9, 1e9));
+        std::vector<Eigen::Vector2d> hi(bins, Eigen::Vector2d(-1e9, -1e9));
+        std::size_t sweeps = 0;
+        std::size_t nearTotal = 0;
+        std::size_t nearInFoot = 0;
+        std::size_t nearMasked = 0;
+        double closestReal = 1e9;
+
+        for (const Run* run : sensorRuns) {
+            for (const SweepRecord& sweep : run->sweeps) {
+                ++sweeps;
+                std::vector<char> hasNear(bins, 0);
+                std::vector<char> hasAny(bins, 0);
+                for (const BenchPoint& p : sweep.points) {
+                    if (!std::isfinite(p.rangeIn) || p.rangeIn <= 0.0) {
+                        continue;
+                    }
+                    const std::size_t b = binOf(p.bearingRad);
+                    hasAny[b] = 1;
+                    const Eigen::Vector2d robot = robotPoint(mount, p);
+                    const bool inFoot = insideFootprint(foot, robot);
+                    bool masked = false;
+                    for (const BearingMask& mask : bench.masks()) {
+                        masked = masked || inMask(p.bearingRad, mask);
+                    }
+                    if (!inFoot && !masked) {
+                        closestReal = std::min(closestReal, p.rangeIn);
+                    }
+                    if (p.rangeIn >= nearIn) {
+                        continue;
+                    }
+
+                    // a near return the footprint and the given masks don't drop
+                    ++nearTotal;
+                    nearInFoot += inFoot ? 1 : 0;
+                    nearMasked += (!inFoot && masked) ? 1 : 0;
+                    if (inFoot || masked) {
+                        continue;
+                    }
+                    hasNear[b] = 1;
+                    nearMin[b] = std::min(nearMin[b], p.rangeIn);
+                    lo[b] = lo[b].cwiseMin(robot);
+                    hi[b] = hi[b].cwiseMax(robot);
+                }
+                for (std::size_t b = 0; b < bins; ++b) {
+                    nearCount[b] += hasNear[b];
+                    anyCount[b] += hasAny[b];
+                }
+            }
+        }
+
+        // self bins hit in at least min-share of sweeps, single-bin gaps filled
+        std::vector<bool> self(bins, false);
+        std::vector<bool> shadow(bins, false);
+        for (std::size_t b = 0; b < bins; ++b) {
+            self[b] = nearCount[b] >= minShare * sweeps && nearCount[b] > 0;
+            shadow[b] = anyCount[b] <= 0.1 * sweeps;
+        }
+        const auto fillGaps = [&](std::vector<bool> flags) {
+            std::vector<bool> out = flags;
+            for (std::size_t b = 0; b < bins; ++b) {
+                out[b] = flags[b] || (flags[(b + bins - 1) % bins] && flags[(b + 1) % bins]);
+            }
+            return out;
+        };
+        self = fillGaps(self);
+        shadow = fillGaps(shadow);
+
+        // runs of flagged bins around the circle, each as its first bin and length
+        const auto patches = [&](const std::vector<bool>& flags) {
+            std::vector<std::pair<std::size_t, std::size_t>> out;
+            const auto clear = std::find(flags.begin(), flags.end(), false);
+            if (clear == flags.end()) {
+                out.push_back({0, bins});
+                return out;
+            }
+            // walk the circle starting at a clear bin
+            const std::size_t origin = static_cast<std::size_t>(clear - flags.begin());
+            std::size_t k = 0;
+            while (k < bins) {
+                const std::size_t b = (origin + k) % bins;
+                if (!flags[b]) {
+                    ++k;
+                    continue;
+                }
+                std::size_t len = 0;
+                while (k < bins && flags[(origin + k) % bins]) {
+                    ++len;
+                    ++k;
+                }
+                out.push_back({b, len});
+            }
+            return out;
+        };
+
+        std::printf("\nsensor %d, %zu sweeps from %zu runs, mount (%.2f, %.2f) %.2f deg\n", sensor, sweeps, sensorRuns.size(),
+                    mount.x, mount.y, toDeg(mount.theta));
+        if (nearTotal > 0) {
+            std::printf("returns within %.1f in: %.0f%% inside the footprint, %.0f%% in a given mask, %.0f%% neither\n", nearIn,
+                        100.0 * nearInFoot / nearTotal, 100.0 * nearMasked / nearTotal,
+                        100.0 * (nearTotal - nearInFoot - nearMasked) / nearTotal);
+        }
+
+        // masks for the near returns the footprint doesn't catch
+        const auto selfPatches = patches(self);
+        std::string flagText;
+        std::vector<std::string> codeLines;
+        if (selfPatches.empty()) {
+            std::printf("no masks needed: every return within %.1f in is inside the footprint or a given mask\n", nearIn);
+        }
+        else {
+            std::printf("%9s %9s %7s %9s %7s  %s\n", "start deg", "end deg", "width", "nearest", "sweeps",
+                        "robot frame box of the returns (x, y in)");
+            for (const auto& [first, len] : selfPatches) {
+                double nearest = 1e9;
+                int share = 0;
+                Eigen::Vector2d boxLo(1e9, 1e9);
+                Eigen::Vector2d boxHi(-1e9, -1e9);
+                for (std::size_t k = 0; k < len; ++k) {
+                    const std::size_t b = (first + k) % bins;
+                    nearest = std::min(nearest, nearMin[b]);
+                    share = std::max(share, nearCount[b]);
+                    if (nearCount[b] > 0) {
+                        boxLo = boxLo.cwiseMin(lo[b]);
+                        boxHi = boxHi.cwiseMax(hi[b]);
+                    }
+                }
+                const double width = len * binDeg + 2.0 * marginDeg;
+                if (width >= 360.0) {
+                    std::printf("WARNING: near returns all the way around, is the robot in open space? Raise the footprint "
+                                "or lower --near-in\n");
+                    break;
+                }
+                const double startDeg = wrapDeg(-180.0 + first * binDeg - marginDeg);
+                const double endDeg = wrapDeg(-180.0 + (first + len) * binDeg + marginDeg);
+                std::printf("%+9.1f %+9.1f %7.1f %9.2f %6.0f%%  %.1f to %.1f, %.1f to %.1f\n", startDeg, endDeg, width, nearest,
+                            100.0 * share / sweeps, boxLo.x(), boxHi.x(), boxLo.y(), boxHi.y());
+                char text[48];
+                std::snprintf(text, sizeof(text), "%s%.1f:%.1f", flagText.empty() ? "" : ",", startDeg, endDeg);
+                flagText += text;
+                char line[96];
+                std::snprintf(line, sizeof(line), "{%.4f, %.4f}, // %.1f to %.1f deg", toRad(startDeg), toRad(endDeg), startDeg,
+                              endDeg);
+                codeLines.push_back(line);
+            }
+            std::printf("a box that sits just outside the footprint is a robot part, growing the footprint to cover it "
+                        "can replace the mask\n");
+            std::printf("try them with: --masks-deg %s\n", flagText.c_str());
+            std::printf("blockedBearings for sensor %d in lidarMounts():\n", sensor);
+            for (const std::string& line : codeLines) {
+                std::printf("    %s\n", line.c_str());
+            }
+        }
+
+        // wedges with no returns in 90% of sweeps
+        const auto shadowPatches = patches(shadow);
+        for (const auto& [first, len] : shadowPatches) {
+            if (len >= bins) {
+                std::printf("WARNING: no returns at any bearing in 90%% of sweeps\n");
+                break;
+            }
+            std::printf("no returns in 90%% of sweeps from %+.1f to %+.1f deg, the robot hides the field there\n",
+                        -180.0 + first * binDeg, wrapDeg(-180.0 + (first + len) * binDeg));
+        }
+
+        // distance from the sensor to the nearest footprint edge
+        const double edge = std::min({foot.rightIn + foot.marginIn - mount.x, mount.x + foot.leftIn + foot.marginIn,
+                                      foot.frontIn + foot.marginIn - mount.y, mount.y + foot.rearIn + foot.marginIn});
+        if (edge <= 0.0) {
+            std::printf("WARNING: the sensor is outside the footprint, check the mount and LIDAR_FOOTPRINT_*\n");
+        }
+        else {
+            std::printf("nearest footprint edge from the sensor %.2f in, closest return outside the footprint and masks %.2f in\n",
+                        edge, closestReal);
+            rMinSuggest = std::min(rMinSuggest, std::floor(2.0 * edge) / 2.0);
+        }
+    }
+
+    std::printf("\nconstants:\n");
+    if (rMinSuggest < 1e9) {
+        suggest("LIDAR_R_MIN_IN", LIDAR_R_MIN_IN, rMinSuggest,
+                "nearest footprint edge over both sensors, anything closer is inside the footprint");
+    }
+    std::printf("  %-34s set per sensor from the lines above, in radians\n", "blockedBearings");
+    return 0;
+}
+
 namespace {
 
 /**
@@ -952,6 +1565,34 @@ int cmdView(const Options& opts) {
         std::printf("null");
     }
 
+    // if the sensor was on the robot: the taped robot pose, the mount, the footprint corners and the masks
+    const bool onRobot = isOnRobot(run);
+    if (onRobot) {
+        const Pose mount = bench.mountFor(run);
+        const std::optional<Pose> robot = isRobotPose(run) ? truthPose(run) : std::nullopt;
+        std::printf(",\"robot\":");
+        if (robot) {
+            printPose(*robot);
+            std::printf("}");
+        }
+        else {
+            std::printf("null");
+        }
+        std::printf(",\"mount\":");
+        printPose(mount);
+        std::printf("},\"mountInv\":");
+        printPose(se2::inverse(mount));
+        const Footprint& f = bench.footprint();
+        std::printf("},\"outline\":[[%.2f,%.2f],[%.2f,%.2f],[%.2f,%.2f],[%.2f,%.2f]]", -f.leftIn - f.marginIn,
+                    -f.rearIn - f.marginIn, f.rightIn + f.marginIn, -f.rearIn - f.marginIn, f.rightIn + f.marginIn,
+                    f.frontIn + f.marginIn, -f.leftIn - f.marginIn, f.frontIn + f.marginIn);
+        std::printf(",\"masks\":[");
+        for (std::size_t i = 0; i < bench.masks().size(); ++i) {
+            std::printf("%s[%.5f,%.5f]", i ? "," : "", bench.masks()[i].startRad, bench.masks()[i].endRad);
+        }
+        std::printf("]");
+    }
+
     // map points, field frame
     std::printf(",\"map\":[");
     if (map) {
@@ -968,9 +1609,19 @@ int cmdView(const Options& opts) {
         const SweepRecord& sweep = run.sweeps[picked[k]];
         std::printf("%s{\"i\":%llu,\"t\":%llu,\"pts\":[", k ? "," : "", static_cast<unsigned long long>(sweep.index),
                     static_cast<unsigned long long>(sweep.tStartUs));
-        const std::vector<Eigen::Vector2d> points = bench.raw(run, sweep);
+        // every return in range, with the self-filtered ones listed by index
+        const std::vector<Eigen::Vector2d> points = bench.unfiltered(run, sweep);
         for (std::size_t i = 0; i < points.size(); ++i) {
             std::printf("%s[%.2f,%.2f]", i ? "," : "", points[i].x(), points[i].y());
+        }
+        std::printf("],\"self\":[");
+        const std::vector<bool> self = bench.selfFlags(run, sweep);
+        bool firstSelf = true;
+        for (std::size_t i = 0; i < self.size(); ++i) {
+            if (self[i]) {
+                std::printf("%s%zu", firstSelf ? "" : ",", i);
+                firstSelf = false;
+            }
         }
         std::printf("],\"icp\":");
 

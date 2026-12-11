@@ -24,17 +24,19 @@ from urllib.parse import parse_qs, urlparse
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 # subcommands the UI can run, and the flags each one takes
+MOUNT = ["mount-x", "mount-y", "mount-psi-deg", "masks-deg", "footprint", "footprint-margin"]
 BENCH_COMMANDS = {
     "health": [],
     "range": ["window-deg", "gate-in", "rmin", "rmax"],
     "bearing": ["window-deg", "rmin", "rmax"],
-    "icp": ["psi-deg", "mount-x", "mount-y", "mount-psi-deg", "map", "venue", "height", "tau", "every"],
-    "converge": ["psi-deg", "mount-x", "mount-y", "mount-psi-deg", "map", "venue", "height", "sweeps-per-run", "max-in",
-                 "max-deg", "tol-in", "tol-deg"],
-    "timing": ["psi-deg", "mount-x", "mount-y", "mount-psi-deg", "map", "venue", "height", "sweeps-per-run"],
-    "voxel": ["psi-deg", "mount-x", "mount-y", "mount-psi-deg", "map", "venue", "height", "sweeps-per-run", "offset-in",
-              "offset-deg"],
-    "mount": ["mount-x", "mount-y", "mount-psi-deg", "map", "venue", "height", "tau", "sweeps-per-run", "passes"],
+    "icp": ["psi-deg", *MOUNT, "map", "venue", "height", "tau", "every"],
+    "converge": ["psi-deg", *MOUNT, "map", "venue", "height", "sweeps-per-run", "max-in", "max-deg", "tol-in", "tol-deg"],
+    "timing": ["psi-deg", *MOUNT, "map", "venue", "height", "sweeps-per-run"],
+    "voxel": ["psi-deg", *MOUNT, "map", "venue", "height", "sweeps-per-run", "offset-in", "offset-deg"],
+    "mount": [*MOUNT, "map", "venue", "height", "tau", "sweeps-per-run", "passes"],
+    "cross": [*MOUNT, "map", "venue", "height", "tau", "sweeps-per-run"],
+    "height": ["psi-deg", *MOUNT, "map", "venue", "from", "to", "step", "tau", "sweeps-per-run"],
+    "mask": [*MOUNT, "near-in", "margin-deg", "bin-deg", "min-share"],
 }
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,64}$")
@@ -190,6 +192,17 @@ class App:
         psi = query.get("psi", [""])[0]
         if psi:
             args += ["--psi-deg", str(float(psi))]
+        # self-filter settings for runs with the sensor on the robot
+        masks = query.get("masks", [""])[0].strip()
+        if masks:
+            if not re.match(r"^[-0-9.:, ]+$", masks):
+                raise ValueError("masks are start:end pairs in degrees, comma separated")
+            args += ["--masks-deg", masks.replace(" ", "")]
+        footprint = query.get("footprint", [""])[0].strip()
+        if footprint:
+            if not re.match(r"^[-0-9.]+(,[-0-9.]+){3}$", footprint.replace(" ", "")):
+                raise ValueError("footprint is front,rear,left,right in inches")
+            args += ["--footprint", footprint.replace(" ", "")]
         args.append(self.run_path(query.get("run", [""])[0]))
         proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
         out, err = proc.communicate(timeout=120)
