@@ -265,7 +265,7 @@ constexpr double LIDAR_R_MAX = 204.0;     // max range considered, ~ diagonal of
 
 constexpr int LIDAR_ICP_MIN_CORRESPONDENCES = 3; // fewer matches than this and the 3×3 system isn't solved
 constexpr double LIDAR_ICP_MIN_RELATIVE_PIVOT = 1e-3; // eigenvalues of the scaled H below this fraction of the largest are left out as degenerate, must match LIDAR_DEGENERATE_EIGEN_RATIO
-constexpr double LIDAR_ICP_KERNEL_MIN_IN = 0.75; // floor on the Geman-McClure kernel width sigma / 3 (in), about the C1's range noise. 1.0 made the heading check AMBIGUOUS on ~20% of frames near the field center
+constexpr double LIDAR_ICP_KERNEL_MIN_IN = 0.75; // floor on the Geman-McClure kernel width sigma / 3 (in), about the residual left by map and wall offsets, the C1's own range noise is ~0.05 in. 1.0 made the heading check AMBIGUOUS on ~20% of frames near the field center
 constexpr double LIDAR_ICP_MAX_STEP_FRACTION = 0.5; // largest x, y move per ICP iteration, as a fraction of tau
 constexpr int LIDAR_ICP_MAX_ITERS = 30; // ICP iteration cap for real-time safety
 constexpr double LIDAR_ICP_CONVERGENCE = 1e-4; // stop when |delta| is below this (in, rad)
@@ -306,7 +306,7 @@ static_assert(LIDAR_0_HEIGHT_IN == LIDAR_1_HEIGHT_IN, "both LiDARs must be at th
 // odom_ekf_ pose buffer
 constexpr int LIDAR_POSE_BUFFER_CAPACITY = 200; // poses kept, 1 s at 200 Hz
 constexpr int64_t LIDAR_POSE_EXTRAPOLATE_US = 5000; // poseAt() extrapolates at constant velocity up to this far past the newest pose (us)
-constexpr int64_t LIDAR_POSE_GAP_US = 30000; // gap between odom poses that gets logged (us)
+constexpr int64_t LIDAR_POSE_GAP_US = 30000; // gap between odom poses that gets logged, poseAt() doesn't blend across it or extrapolate from it (us)
 constexpr int64_t LIDAR_POSE_GAP_LOG_US = 1000000; // at most one odom gap log per this long (us)
 constexpr double LIDAR_POSE_MIN_HZ = 50.0; // odom rate below this gets logged once (Hz)
 
