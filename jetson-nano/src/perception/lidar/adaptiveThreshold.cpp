@@ -38,6 +38,11 @@ void AdaptiveThreshold::update(const Pose& tInit, const Pose& tResult) {
     // worst-case point displacement caused by the guess error
     double delta = deltaRot + deltaTrans;
 
+    // if the displacement isn't finite skip it
+    if (!std::isfinite(delta)) {
+        return;
+    }
+
     // blend the squared displacement into the moving average, so old corrections fade instead of staying for good.
     // every frame counts, small corrections too, or a past large one would never be diluted
     m_meanSq = (1.0 - m_decay) * m_meanSq + m_decay * delta * delta;
@@ -45,4 +50,10 @@ void AdaptiveThreshold::update(const Pose& tInit, const Pose& tResult) {
     // keep the average at or below the tau ceiling, so tau starts tightening on the next frame after a large correction
     const double sigmaMax = m_tauMax / 3.0;
     m_meanSq = std::min(m_meanSq, sigmaMax * sigmaMax);
+}
+
+void AdaptiveThreshold::widen(double rate) {
+    // blend the average toward the ceiling's average
+    const double sigmaMax = m_tauMax / 3.0;
+    m_meanSq = (1.0 - rate) * m_meanSq + rate * sigmaMax * sigmaMax;
 }
