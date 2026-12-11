@@ -133,11 +133,9 @@ struct FrameDiagnostics {
  * gates is also aligned from the guess rotated 90, 180 and 270 deg. It is only published if the guessed
  * heading fits clearly best, which catches a heading that is 90 or 180 deg wrong.
  *
- * If main_ekf_ is off by more than the correction gate (a shove, wheel slip), every frame is CORRECTION_TOO_LARGE,
- * so nothing reaches main_ekf_ to correct it. Each guess-off rejection widens the adaptive threshold so ICP can pull in
- * from further. Once LIDAR_RECOVERY_FRAMES too-large frames in a row agree on a pose (moved by odom, within
- * LIDAR_RECOVERY_AGREE_IN and _RAD) with a good fit, a track starts from it, the same way as after a seed search, and
- * the heading check runs on the next passing frame. main_ekf_'s own recovery then lets the measurements in.
+ * Each guess-off rejection widens the adaptive threshold. Once LIDAR_RECOVERY_FRAMES CORRECTION_TOO_LARGE frames in a
+ * row agree on a pose (moved by odom, within LIDAR_RECOVERY_AGREE_IN and _RAD) with a good fit, a track starts from it,
+ * the same way as after a seed search, and the heading check runs on the next passing frame.
  *
  * After a seed search finds the pose, the next frames take their guess from the last tracked pose moved by odom.
  * Each one is submitted with its own t_ref and the RELOCALIZED bit. This goes on until main_ekf_'s pose agrees,
@@ -311,8 +309,8 @@ private:
     bool countTowardRecovery(const IcpResult& result, const Pose& odomAtRef);
 
     /**
-     * @brief Starts a track from a recovered pose: like relocalized(), but the heading check is made pending, since
-     * nothing has checked the recovered heading yet.
+     * @brief Starts a track from a pose, resets the threshold, local map and warm-up, makes the heading check pending
+     * and clears the seed search and recovery counts.
      *
      * @param pose The last agreeing frame's ICP pose.
      * @param odomAtRef odom_ekf_ pose at that frame's t_ref.
