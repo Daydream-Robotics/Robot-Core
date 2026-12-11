@@ -799,8 +799,8 @@ void Odometry::calculateTrackingWheelOffsets() {
 	}
 
 	// Calculate signed tracking wheel offsets
-	double parallelOffset =  sumParallelTheta / sumThetaSquared;
-	double perpendicularOffset = -sumPerpendicularTheta / sumThetaSquared;
+	double parallelOffset = -sumParallelTheta / sumThetaSquared;
+	double perpendicularOffset = sumPerpendicularTheta / sumThetaSquared;
 
 	// Display calculated tracking wheel offsets (testing)
 	pros::lcd::print(0, "Parallel Offset: %.3f in", parallelOffset);
