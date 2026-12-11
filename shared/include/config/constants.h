@@ -366,6 +366,7 @@ constexpr int LIDAR_WARMUP_FRAMES = 10; // passing frames after startup, a pose 
 constexpr double LIDAR_AMBIGUITY_MARGIN = 0.02; // the guessed heading's fit score must lead every other 90 deg rotation's by this
 constexpr double LIDAR_AMBIGUITY_RESIDUAL_WEIGHT = 0.05; // fit score lost per inch of mean residual, breaks ties between equal inlier ratios
 constexpr int LIDAR_AMBIGUITY_EVERY_FRAMES = 10; // re-check the heading this often once it passed, about 1 s at 10 Hz
+constexpr int LIDAR_HEADING_WRONG_CHECKS = 3; // heading checks in a row that must find WRONG before it's latched until the next pose reset, about 0.3 s
 
 /* - - - - - - - - - - - - - - [LIDAR DYNAMIC MAP] - - - - - - - - - - - - - - */
 // dynamic local map (#145), voxel size is LIDAR_VOXEL_IN
