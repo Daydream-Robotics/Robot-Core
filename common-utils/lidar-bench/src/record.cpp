@@ -11,12 +11,10 @@
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <deque>
 #include <filesystem>
 #include <mutex>
 #include <string>
-#include <thread>
 
 #include "perception/lidar/lidarDriver.hpp"
 #include "runFiles.hpp"
@@ -24,16 +22,6 @@
 namespace {
 
 std::atomic<bool> g_stop{false}; ///< set by Ctrl-C
-
-/**
- * @brief Ctrl-C handler, asks the main loop to stop.
- *
- * @param signal Signal number, unused.
- */
-void onSignal(int signal) {
-    (void)signal;
-    g_stop = true;
-}
 
 /**
  * @brief Monotonic time, the same clock the driver stamps returns with.
@@ -64,34 +52,20 @@ void usage(const char* program) {
 }
 
 /**
- * @brief Copies the driver's health into a health.csv row.
+ * @brief Writes one health.csv row in HEALTH_HEADER order.
  *
+ * @param file health.csv.
  * @param h Driver health.
  * @param sweep Sweep number the row follows.
  * @param points Returns in that sweep.
- * @return HealthRecord The row.
  */
-HealthRecord toRecord(const LidarHealth& h, uint64_t sweep, std::size_t points) {
-    HealthRecord r;
-    r.sweep = sweep;
-    r.tUs = monotonicUs();
-    r.points = points;
-    r.sweeps = h.sweeps;
-    r.droppedSweeps = h.droppedSweeps;
-    r.readErrors = h.readErrors;
-    r.framingErrors = h.framingErrors;
-    r.parityErrors = h.parityErrors;
-    r.overrunErrors = h.overrunErrors;
-    r.checksumErrors = h.checksumErrors;
-    r.bufferOverrunErrors = h.bufferOverrunErrors;
-    r.uartCountersAvailable = h.uartCountersAvailable;
-    r.syncLoss = h.syncLoss;
-    r.callbackErrors = h.callbackErrors;
-    r.restarts = h.restarts;
-    r.lastSweepHz = h.lastSweepHz;
-    r.lastSweepPeriodUs = h.lastSweepPeriodUs;
-    r.lastSweepJitterUs = h.lastSweepJitterUs;
-    return r;
+void writeHealth(std::FILE* file, const LidarHealth& h, uint64_t sweep, std::size_t points) {
+    using U = unsigned long long;
+    std::fprintf(file, "%llu,%llu,%zu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%d,%llu,%llu,%llu,%.6f,%llu,%llu\n", U(sweep),
+                 U(monotonicUs()), points, U(h.sweeps), U(h.droppedSweeps), U(h.readErrors), U(h.framingErrors),
+                 U(h.parityErrors), U(h.overrunErrors), U(h.checksumErrors), U(h.bufferOverrunErrors),
+                 h.uartCountersAvailable ? 1 : 0, U(h.syncLoss), U(h.callbackErrors), U(h.restarts), h.lastSweepHz,
+                 U(h.lastSweepPeriodUs), U(h.lastSweepJitterUs));
 }
 
 }
@@ -166,10 +140,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    std::FILE* sweepsFile = nullptr;
-    if (!healthOnly) {
-        sweepsFile = std::fopen((outDir + "/sweeps.csv").c_str(), "w");
-    }
+    std::FILE* sweepsFile = healthOnly ? nullptr : std::fopen((outDir + "/sweeps.csv").c_str(), "w");
     std::FILE* healthFile = std::fopen((outDir + "/health.csv").c_str(), "w");
     if ((!healthOnly && !sweepsFile) || !healthFile) {
         std::fprintf(stderr, "couldn't create the files in %s\n", outDir.c_str());
@@ -196,8 +167,9 @@ int main(int argc, char** argv) {
     std::condition_variable queueReady;
     std::deque<Scan> queue;
 
-    std::signal(SIGINT, onSignal);
-    std::signal(SIGTERM, onSignal);
+    // Ctrl-C asks the main loop to stop
+    std::signal(SIGINT, [](int) { g_stop = true; });
+    std::signal(SIGTERM, [](int) { g_stop = true; });
 
     LidarDriver driver(cfg);
     const bool started = driver.start([&](const Scan& scan) {
@@ -246,7 +218,7 @@ int main(int argc, char** argv) {
         }
 
         // the driver's counters after this sweep
-        std::fprintf(healthFile, "%s\n", healthLine(toRecord(driver.health(), sweep, scan.points.size())).c_str());
+        writeHealth(healthFile, driver.health(), sweep, scan.points.size());
         ++sweep;
 
         // if a second has passed print progress

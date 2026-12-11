@@ -23,20 +23,14 @@ from urllib.parse import parse_qs, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-# subcommands the UI can run, and the flags each one takes
-MOUNT = ["mount-x", "mount-y", "mount-psi-deg", "masks-deg", "footprint", "footprint-margin"]
-BENCH_COMMANDS = {
-    "health": [],
-    "range": ["window-deg", "gate-in", "rmin", "rmax"],
-    "bearing": ["window-deg", "rmin", "rmax"],
-    "icp": ["psi-deg", *MOUNT, "map", "venue", "height", "tau", "every"],
-    "converge": ["psi-deg", *MOUNT, "map", "venue", "height", "sweeps-per-run", "max-in", "max-deg", "tol-in", "tol-deg"],
-    "timing": ["psi-deg", *MOUNT, "map", "venue", "height", "sweeps-per-run"],
-    "voxel": ["psi-deg", *MOUNT, "map", "venue", "height", "sweeps-per-run", "offset-in", "offset-deg"],
-    "mount": [*MOUNT, "map", "venue", "height", "tau", "sweeps-per-run", "passes"],
-    "cross": [*MOUNT, "map", "venue", "height", "tau", "sweeps-per-run"],
-    "height": ["psi-deg", *MOUNT, "map", "venue", "from", "to", "step", "tau", "sweeps-per-run"],
-    "mask": [*MOUNT, "near-in", "margin-deg", "bin-deg", "min-share"],
+# subcommands the UI can run, and every flag the page sends. A subcommand ignores the flags it doesn't use
+BENCH_COMMANDS = ["health", "range", "bearing", "icp", "converge", "timing", "voxel", "mount", "cross", "height", "mask",
+                  "latency", "replay"]
+BENCH_FLAGS = {
+    "window-deg", "gate-in", "rmin", "rmax", "psi-deg", "map", "venue", "height", "tau", "every", "sweeps-per-run",
+    "max-in", "max-deg", "tol-in", "tol-deg", "offset-in", "offset-deg", "passes", "from", "to", "step", "near-in",
+    "margin-deg", "bin-deg", "min-share", "mount-x", "mount-y", "mount-psi-deg", "masks-deg", "masks-deg-1",
+    "footprint", "footprint-margin", "ekf-log", "range-ms", "step-ms", "latency-us", "gain", "start", "end",
 }
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,64}$")
@@ -138,7 +132,7 @@ class App:
             value = str(value).strip()
             if value == "":
                 continue
-            if key not in BENCH_COMMANDS[cmd] or "\n" in value:
+            if key not in BENCH_FLAGS or "\n" in value:
                 raise ValueError("bad flag %r for %s" % (key, cmd))
             args += ["--" + key, value]
         runs = body.get("runs") or []

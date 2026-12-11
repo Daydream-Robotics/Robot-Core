@@ -24,8 +24,12 @@ Clear the field of game objects first if you can. Only the walls and fixed eleme
 | 9. `cross` (on the robot) | checks both sensors put the robot in the same place, a steady gap means a mount is off |
 | 10. `height` | checks `LIDAR_n_HEIGHT_IN` and that the C1 is level: which map slice the scans land closest to the tape on |
 | 11. `mask` (on the robot) | `blockedBearings` per sensor, a check on `LIDAR_FOOTPRINT_*`, `LIDAR_R_MIN_IN` |
+| 12. `latency` (on the robot, with an EKF log) | `LidarConfig::latencyUs` |
+| 13. `replay` (on the robot, with an EKF log) | the pipeline on moving scans: `LIDAR_VOXEL_*`, `LIDAR_TAU_0`, `LIDAR_THRESHOLD_DECAY`, `LIDAR_DYN_*`, `LIDAR_GATE_MAX_CORRECTION_*`, `LIDAR_WIDE_RETRY_*`, `LIDAR_RELOC_*` |
 
-**Still needs more than the bench:** the scan-to-odom time offset, `LidarConfig::latencyUs`, both scans merged, motion logs, and everything on the EKF side.
+**Still needs more than the bench:**
+- An EKF log for tests 12 and 13. See "Recording with an EKF log" for what's missing on `dev/integration`.
+- The NIS of LiDAR updates in the real `main_ekf_` (the floors and `FULL_EKF_ICP_MIN_*`), which comes after the pipeline is integrated into `MPCController`.
 
 ## Setup
 
@@ -203,7 +207,7 @@ For each pose ICP finds the sensor's field pose, and the mount is what moves the
 
 `icp`, `converge`, `timing`, `voxel` and View take robot-pose runs too. They place the sensor at the taped robot pose moved by the mount (the same flags or constants), and their errors are the sensor's.
 
-Runs with the sensor on the robot (`robot_pose=1` or `on_robot=1`) go through the robot's self-filter before ICP, like `LidarTransform` does: returns inside the footprint plus margin and returns at masked bearings are dropped. The footprint is `LIDAR_FOOTPRINT_*` unless `--footprint front,rear,left,right` and `--footprint-margin` are given, and the masks are `--masks-deg start:end,start:end` (none by default, since `lidarMounts()` has none yet). Do test 11 before this one so the robot's own returns don't reach ICP.
+Runs with the sensor on the robot (`robot_pose=1` or `on_robot=1`) go through the robot's self-filter before ICP, like `LidarTransform` does: returns inside the footprint plus margin and returns at masked bearings are dropped. The footprint is `LIDAR_FOOTPRINT_*` unless `--footprint front,rear,left,right` and `--footprint-margin` are given, and the masks are `--masks-deg start:end,start:end` (none by default, since `lidarMounts()` has none yet), with `--masks-deg-1` for sensor 1 if its masks differ. Do test 11 before this one so the robot's own returns don't reach ICP.
 
 ### 9. Both sensors agree (cross)
 
@@ -244,6 +248,47 @@ Returns closer than `--near-in` (30 in) count as the robot. Those inside the foo
 - **`LIDAR_R_MIN_IN`**: the distance from each sensor to the nearest footprint edge, the smaller one. Anything closer is inside the footprint anyway.
 
 Pass masks you already have with `--masks-deg`, and it lists only the ones still needed. Bearings are the C1's own, before psi, the same as the masks in `LidarTransform`.
+
+### Recording with an EKF log (tests 12 and 13)
+
+With the EKF logger (`feat/ekf-replay`, PR #256), `MPCController` writes an EKF log folder each time it runs, `logs/ekf/ekf_<date>_<time>/` under the folder it runs from. Its `odom.csv` has `odom_ekf_`'s pose on the Nano's `steady_clock`, the same clock `lidar_record` stamps with. Start `MPCController`, record with `lidar_record` (robot pose preset) while it runs, then copy the EKF log folder off the Nano with the runs and pass it as `--ekf-log`.
+
+Two things on `dev/integration` stop this working yet:
+- **No logger.** `feat/ekf-replay` isn't merged into `dev/integration`, so `MPCController` there writes no log.
+- **No odometry in driver control.** In `opcontrol()` the brain turns Nano control off, and then `SerialLink::linkQuiet()` stops sending STATE. With no samples the Nano's `odom_ekf_` doesn't step and the log has nothing to write. While the brain is disabled STATE is sent but the log pauses. So odometry and the log only run during autonomous.
+
+Until the brain keeps sending STATE in driver control (it already ignores the Nano's motor commands then), record these tests during an autonomous run with the Nano driving.
+
+### 12. Latency (a spin in place, about 30 s)
+
+Tape the robot's pose in an open part of the field. Record one robot-pose run: still for 1 s, spin one way at more than 60°/s, stop, spin the other way, stop.
+
+```
+lidar_bench latency --ekf-log ~/logs/ekf/ekf_20261212_101500 ~/runs/robot_spin
+```
+
+It tracks every sweep with ICP from the taped pose, then for each shift from `--range-ms` back to forward (100 ms, every `--step-ms` 5) it deskews each sweep with odometry read at the stamps minus the shift, fits it again, and compares ICP's heading with odometry's, less one heading offset for the whole log. The table gives the rms heading error at each shift, and the best shift is its low point.
+
+- A positive best shift is how late the LiDAR stamps are: put it in `LidarConfig::latencyUs` (us), which the driver subtracts from every stamp.
+- A negative one means odometry's stamps are late instead. `latencyUs` can't go below 0, so give the number to the EKF team.
+- It warns if the best shift is at the edge of the search, or if the rms barely changes with the shift (the turns were too slow to show a few ms).
+
+### 13. Replay (a drive, 1–2 min)
+
+Drive a match-like path with game objects out and people moving nearby, with both sensors recording (two robot-pose runs) and the EKF log running. Tape the start pose, and the end pose if you can.
+
+```
+lidar_bench replay --ekf-log ~/logs/ekf/ekf_20261212_103000 --start -48,-48,90 --end 24,10,180 \
+    --latency-us 12000 --csv replay.csv ~/runs/drive_s0 ~/runs/drive_s1
+```
+
+Every sweep goes through the robot's own `LidarPipeline` in time order: `ScanMerger` and deskew, both voxel passes, the adaptive threshold, the local map, ICP, every gate, the heading check, the wide retry and relocalization. Odometry is fed in up to `LIDAR_POSE_GAP_US` past each sweep's end, as if the frame ran just after it. `--latency-us` is subtracted from the LiDAR stamps like `LidarConfig::latencyUs`.
+
+`main_ekf_` is stood in for: odometry moved to the start pose (`--start`, or the last pose reset in the log's `reset.csv`), and each published measurement pulls it `--gain` (0.5) of the way to itself. Resets in `reset.csv` during the drive are applied at their time. It isn't `FullEkf`, so it checks the LiDAR side, not the filter's tuning.
+
+It prints how many frames ended in each outcome, the correction size on passing frames, the longest stretch without a passing frame, wide retries, frame time on the machine it runs on, and the end pose against `--end`. `--csv` writes one row per frame for plotting (`outcome` is the `FrameOutcome` number). The pipeline's constants are compiled in, so to try a value change `constants.h`, rebuild the bench and replay again.
+
+Give sensor 0's masks with `--masks-deg` and sensor 1's with `--masks-deg-1`. Without `--masks-deg-1`, sensor 1 uses `--masks-deg` too.
 
 ## Writing the results down
 
