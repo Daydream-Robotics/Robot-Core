@@ -335,12 +335,12 @@ void Odometry::updatePose(void) {
 		: m_config.driveEncoderOffset;
 
 	// Determine change in local x and local y
-	double dx_local = arcs.parallel - (del_theta * activeParallelOffset);
-	double dy_local = arcs.perpendicular;
+	double dy_local = arcs.parallel + (del_theta * activeParallelOffset);
+	double dx_local = -arcs.perpendicular;
 
 	// Perpendicular offset correction applies only to travel the perpendicular wheel measured
 	if (perpendicularFromWheel) {
-		dy_local += del_theta * m_config.perpendicularTrackingWheelOffset;
+		dx_local += del_theta * m_config.perpendicularTrackingWheelOffset;
 	}
 
 	// Arc-length, chord-length correction
@@ -355,16 +355,18 @@ void Odometry::updatePose(void) {
 
 	// Increment position and angle by calculated changes
 	m_mutex.take();
-	// math angle (0 = +x, CCW positive) at the middle of this update
+	// math angle (0 = +Y, Clockwiase positive) at the middle of this update
 	double theta_mid = normalizeAngle(m_prevTheta + m_headingOffset + del_theta / 2.0);
 
-    // Compute change in x and y based on heading and local changes (local +x forward, +y left)
-	double del_x = std::cos(theta_mid) * dx_local - std::sin(theta_mid) * dy_local;
-	double del_y = std::sin(theta_mid) * dx_local + std::cos(theta_mid) * dy_local;
+    // Local +Y, Forward
+	// Local +X, Right
+	double del_x = std::cos(theta_mid) * dx_local + std::sin(theta_mid) * dy_local;
+	double del_y = -std::sin(theta_mid) * dx_local + std::cos(theta_mid) * dy_local;
+
 	m_currentPosition.x += del_x;
 	m_currentPosition.y += del_y;
 	// report as a field heading (0 = +y, 90 deg = +x, CW positive)
-	m_currentPosition.theta = mathToHeading(theta_rad + m_headingOffset);
+	m_currentPosition.theta = normalizeAngle(theta_rad + m_headingOffset);
 	m_lastRawTheta = theta_rad;
 	m_mutex.give();
 
@@ -411,8 +413,9 @@ void Odometry::setPose(Pose pose) {
 	m_currentPosition.x = pose.x;
 	m_currentPosition.y = pose.y;
 	m_currentPosition.theta = normalizeAngle(pose.theta);
-	// offset is kept in the math frame: math angle = raw + offset
-    m_headingOffset = normalizeAngle(headingToMath(pose.theta) - m_lastRawTheta);
+
+	// Offset is stored in compass radians: heading = raw + offset
+ 	m_headingOffset = normalizeAngle(pose.theta - m_lastRawTheta);
 	m_mutex.give();
 }
 
@@ -458,12 +461,12 @@ YawResult Odometry::getYaw(void) {
 		m_mutex.give();
 
 		// raw yaw + offset is the math angle, convert it to a field heading like Pose::theta
-		return {mathToHeading(imuResult.yaw + offset), OdomError::NONE};
+		return {normalizeAngle(imuResult.yaw + offset), OdomError::NONE};
 	}
 
 	// updatePose() is on encoder heading (IMU down, or just back and not rebased yet)
 	m_mutex.take();
-	const double heading = mathToHeading(m_lastRawTheta + m_headingOffset);
+	const double heading = normalizeAngle(m_lastRawTheta + m_headingOffset);
 	m_mutex.give();
 
 	return {heading, OdomError::NONE};
