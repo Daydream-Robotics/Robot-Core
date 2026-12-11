@@ -3,7 +3,6 @@
 #include <cstdint>
 #include <vector>
 
-#include "perception/lidar/lidarDriver.hpp"
 #include "perception/lidar/lidarTypes.hpp"
 
 /**
@@ -42,6 +41,7 @@ struct LidarMount {
 
     std::vector<LidarBearingMask> blockedBearings; ///< bearings occluded by the robot
     LidarRobotFootprint footprint; ///< points inside are dropped
+    bool inverted = false; ///< reflect raw bearings before masking and yaw
 };
 
 /**
@@ -75,7 +75,7 @@ private:
     /**
      * @brief Checks a sensor-frame bearing against the blocked ranges.
      *
-     * @param bearingRad Bearing in the sensor frame (rad, CW+).
+     * @param bearingRad Raw SDK bearing (rad), before mount inversion.
      * @return bool True if blocked.
      */
     bool masked(double bearingRad) const;

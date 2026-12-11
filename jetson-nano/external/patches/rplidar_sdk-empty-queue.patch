@@ -1,53 +1,110 @@
 diff --git a/sdk/include/sl_lidar_driver.h b/sdk/include/sl_lidar_driver.h
-index 9dade3c..8227029 100644
 --- a/sdk/include/sl_lidar_driver.h
 +++ b/sdk/include/sl_lidar_driver.h
-@@ -484,6 +484,10 @@ namespace sl {
-         ///
+@@ -330,5 +330,5 @@
+         enum
+         {
+-            DEFAULT_TIMEOUT = 2000
++            DEFAULT_TIMEOUT = 300
+         };
+ 
+@@ -485,4 +485,12 @@
          /// The interface will return SL_RESULT_OPERATION_TIMEOUT to indicate that not even a single node can be retrieved since last call. 
          virtual sl_result getScanDataWithIntervalHq(sl_lidar_response_measurement_node_hq_t* nodebuffer, size_t& count) = 0;
 +
-+        /// Number of sample packets dropped for a bad checksum since this driver was created
++        /// Standard mode has framing checks but no packet checksum.
++        virtual sl_u64 getStandardErrorCount() = 0;
++        virtual sl_result getTimedSamples(sl_lidar_response_measurement_node_hq_t* nodes,
++                                          sl_u64* stamps, size_t& count, sl_u32 timeout) = 0;
++
 +        virtual sl_u64 getChecksumErrorCount() { return 0; }
 +
          /// Set lidar motor speed
          /// The host system can use this operation to set lidar motor speed.
-         ///
 diff --git a/sdk/src/sl_lidar_driver.cpp b/sdk/src/sl_lidar_driver.cpp
-index 4fd719c..a29d48f 100644
 --- a/sdk/src/sl_lidar_driver.cpp
 +++ b/sdk/src/sl_lidar_driver.cpp
-@@ -217,13 +217,18 @@ namespace sl {
+@@ -203,5 +203,5 @@
+         {
+             rp::hal::AutoLocker l(_locker);
+-            _data_queue.push_back(*node);
++            _data_queue.emplace_back(timestamp_uS, *node);
+             if (_data_queue.size() > _max_count) {
+                 _data_queue.pop_front();
+@@ -210,5 +210,5 @@
+         }
  
+-        size_t waitAndFetch(T* node, size_t maxcount, _u32 timeout)
++        size_t waitAndFetch(T* node, size_t maxcount, _u32 timeout, _u64* stamps = nullptr)
+         {
+             if (_data_waiter.wait(timeout) == rp::hal::Event::EVENT_OK)
+@@ -218,11 +218,15 @@
                  size_t copiedCount = 0;
  
 -                while (maxcount--) {
+-                    node[copiedCount++] = _data_queue.front();
 +                while (copiedCount < maxcount && !_data_queue.empty()) {
-                     node[copiedCount++] = _data_queue.front();
++                    if (stamps) stamps[copiedCount] = _data_queue.front().first;
++                    node[copiedCount++] = _data_queue.front().second;
                      _data_queue.pop_front();
                  }
  
-+                if (_data_queue.empty()) {
-+                    _data_waiter.set(false);
-+                }
++                _data_waiter.set(!_data_queue.empty());
 +
                  return copiedCount;
              }
 +
              return 0;
          }
-     protected:
-@@ -1652,6 +1657,19 @@ namespace sl {
-             _scanHolder.rewindCurrentScanData();
+@@ -231,5 +235,5 @@
+         rp::hal::Locker _locker;
+         rp::hal::Event  _data_waiter;
+-        std::deque<T>   _data_queue;
++        std::deque<std::pair<_u64, T>> _data_queue;
+         
+     };
+@@ -487,5 +491,5 @@
+                 _isConnected = true;
+                 // the first dev info local cache will be taken here
+-                checkMotorCtrlSupport(_isSupportingMotorCtrl, 500);
++                checkMotorCtrlSupport(_isSupportingMotorCtrl, DEFAULT_TIMEOUT);
+             }
+             
+@@ -842,5 +846,5 @@
+             {
+                 sl_lidar_response_device_info_t devInfo;
+-                ans = getDeviceInfo(devInfo, 500);
++                ans = getDeviceInfo(devInfo, DEFAULT_TIMEOUT);
+                 if (!ans) return ans;
+                 sl_u8 majorId = devInfo.model >> 4;
+@@ -1539,5 +1543,5 @@
+         {
+             _timing_desc.native_baudrate = _getNativeBaudRate(devInfo);
+-            _detectLIDARNativeInterfaceType(_timing_desc.native_interface_type, devInfo, 500);
++            _detectLIDARNativeInterfaceType(_timing_desc.native_interface_type, devInfo, DEFAULT_TIMEOUT);
+             
+             _timing_desc.sample_duration_uS = (_u64)(selectedSampleDuration + 0.5f);
+@@ -1653,4 +1657,28 @@
          }
  
-+        // Counts sample packets the unpacker dropped for a bad checksum.
++        // Report invalid Standard nodes separately from checksum failures.
 +        virtual void onDecodingError(int errMsg, _u8 ansType, const void* payload, size_t size)
 +        {
 +            if (errMsg == internal::LIDARSampleDataUnpacker::ERR_EVENT_ON_EXP_CHECKSUM_ERR) {
 +                ++_checksumErrorCount;
++            } else if (errMsg == internal::LIDARSampleDataUnpacker::ERR_EVENT_NORMAL_INVALID) {
++                ++_standardErrorCount;
 +            }
 +        }
++
++        sl_result getTimedSamples(sl_lidar_response_measurement_node_hq_t* nodes,
++                                  sl_u64* stamps, size_t& count, sl_u32 timeout) override
++        {
++            count = _rawSampleNodeHolder.waitAndFetch(nodes, count, timeout, stamps);
++            return count ? SL_RESULT_OK : SL_RESULT_OPERATION_TIMEOUT;
++        }
++
++        sl_u64 getStandardErrorCount() override { return _standardErrorCount.load(); }
 +
 +        virtual sl_u64 getChecksumErrorCount()
 +        {
@@ -56,12 +113,68 @@ index 4fd719c..a29d48f 100644
 +
          virtual void onProtocolMessageDecoded(const internal::ProtocolMessage& msg)
          {
-             internal::message_autoptr_t message = std::make_shared<internal::ProtocolMessage>(msg);
-@@ -1677,6 +1695,7 @@ namespace sl {
-         std::shared_ptr<internal::LIDARSampleDataUnpacker> _dataunpacker;
+@@ -1678,4 +1706,6 @@
  
          bool _isConnected;
++        std::atomic<sl_u64> _standardErrorCount{0};
 +        std::atomic<sl_u64> _checksumErrorCount{0};
  
          MotorCtrlSupport          _isSupportingMotorCtrl;
+diff --git a/sdk/src/dataunpacker/dataunpacker.h b/sdk/src/dataunpacker/dataunpacker.h
+--- a/sdk/src/dataunpacker/dataunpacker.h
++++ b/sdk/src/dataunpacker/dataunpacker.h
+@@ -63,4 +63,5 @@
+ 		ERR_EVENT_ON_EXP_ENCODER_RESET = 0x8001,
+ 		ERR_EVENT_ON_EXP_CHECKSUM_ERR = 0x8002,
++		ERR_EVENT_NORMAL_INVALID = 0x8003,
+ 	};
  
+diff --git a/sdk/src/dataunpacker/unpacker/handler_normalnode.cpp b/sdk/src/dataunpacker/unpacker/handler_normalnode.cpp
+--- a/sdk/src/dataunpacker/unpacker/handler_normalnode.cpp
++++ b/sdk/src/dataunpacker/unpacker/handler_normalnode.cpp
+@@ -97,4 +97,6 @@
+             }
+             else {
++                engine->publishDecodingErrorMsg(LIDARSampleDataUnpacker::ERR_EVENT_NORMAL_INVALID,
++                    getSampleAnswerType(), &current_data, sizeof(current_data));
+                 continue;
+             }
+@@ -109,4 +111,6 @@
+             else {
+                 _cached_scan_node_buf_pos = 0;
++                engine->publishDecodingErrorMsg(LIDARSampleDataUnpacker::ERR_EVENT_NORMAL_INVALID,
++                    getSampleAnswerType(), &current_data, sizeof(current_data));
+                 continue;
+             }
+@@ -123,4 +127,9 @@
+             node->distance_q2 = le16_to_cpu(node->distance_q2);
+ #endif
++            if ((node->angle_q6_checkbit >> RPLIDAR_RESP_MEASUREMENT_ANGLE_SHIFT) >= 360 * 64) {
++                engine->publishDecodingErrorMsg(LIDARSampleDataUnpacker::ERR_EVENT_NORMAL_INVALID,
++                    getSampleAnswerType(), &current_data, sizeof(current_data));
++                continue;
++            }
+             //cast node to rplidar_response_measurement_node_hq_t
+             rplidar_response_measurement_node_hq_t hqNode;
+diff --git a/sdk/src/sl_async_transceiver.cpp b/sdk/src/sl_async_transceiver.cpp
+--- a/sdk/src/sl_async_transceiver.cpp
++++ b/sdk/src/sl_async_transceiver.cpp
+@@ -307,5 +307,6 @@
+     while (_isWorking)
+     {
+-        result = _bindedChannel->waitForDataExt(hintedSize, 1000);
++        // unbindAndClose joins this thread before closing the serial port.
++        result = _bindedChannel->waitForDataExt(hintedSize, 50);
+ 
+         if (IS_FAIL(result))
+@@ -390,6 +391,10 @@
+ 
+             _rxLocker.lock();
++            if (_rxQueue.empty()) {
++                _rxLocker.unlock();
++                continue; // shutdown also signals _dataEvt
++            }
+         }
+         assert(!_rxQueue.empty());
+ 
+         Buffer * bufferToDecode = _rxQueue.front();

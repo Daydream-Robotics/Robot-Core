@@ -286,17 +286,19 @@ constexpr double LIDAR_MASK_EPSILON_RAD = 1e-12; // tolerance on bearing mask ed
 constexpr std::size_t LIDAR_MAX_SCAN_SAMPLES = 4096; // most samples kept in one sweep
 constexpr std::size_t LIDAR_SYNC_FIT_WINDOW = 16; // sync times fitted over this many sweeps, ~1.6 s at 10 Hz
 constexpr double LIDAR_SYNC_MAX_SLOPE_ERROR = 0.02; // fitted sample period must stay this close to us_per_sample (fraction)
-constexpr double LIDAR_SYNC_RESYNC_US = 3000.0; // sync this late is a read delay once, dropped samples twice in a row (us)
+constexpr double LIDAR_SYNC_RESYNC_US = 3000.0; // resync after two early or two late observations beyond this tolerance (us)
 
 // sensor 0 mount, robot frame, x sideways (+X at heading 0), y forward (+Y at heading 0), yaw CW+, TODO: measure, placeholder values
 constexpr double LIDAR_0_X_IN = -4.0;
 constexpr double LIDAR_0_Y_IN = 6.0;
+constexpr bool LIDAR_0_INVERTED = false; // true when mounted upside down
 constexpr double LIDAR_0_PSI_RAD = 0.0; // mount yaw plus the C1's 0 deg offset, check with a target on the left (should read bearing −90 deg)
 constexpr double LIDAR_0_HEIGHT_IN = 1.5; // scan plane height, below the field wall top 
 
 // sensor 1 mount, robot frame, x sideways (+X at heading 0), y forward (+Y at heading 0), yaw CW+, TODO: measure, placeholder values
 constexpr double LIDAR_1_X_IN = 4.0;
 constexpr double LIDAR_1_Y_IN = 6.0;
+constexpr bool LIDAR_1_INVERTED = false; // true when mounted upside down
 constexpr double LIDAR_1_PSI_RAD = 0.0; // mount yaw plus the C1's 0 deg offset, check with a target on the left (should read bearing −90 deg)
 constexpr double LIDAR_1_HEIGHT_IN = 1.5; // scan plane height, below the field wall top
 
