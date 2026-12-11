@@ -139,8 +139,12 @@ struct FrameDiagnostics {
  *
  * Outside the warm-up, a frame whose share of static matches is below LIDAR_WIDE_RETRY_STATIC_SHARE is aligned again
  * the same wide, static-only way, and its own pose is refined on the static layer only. The better of the two static
- * fits is kept if it ends more than LIDAR_WIDE_RETRY_MOVE_IN or _RAD from the frame's fit, and the warm-up restarts.
- * This catches a fit the local map is holding at a wrong pose, such as after a shove.
+ * fits is kept if it ends more than LIDAR_WIDE_RETRY_MOVE_IN or _RAD from the frame's fit, the local map is cleared
+ * (it was built at the rejected pose) and the warm-up restarts. This catches a fit the local map is holding at a wrong
+ * pose, such as after a shove.
+ *
+ * Local map voxels not seen for LIDAR_DYN_TTL_US are dropped at the start of every frame, before ICP, whatever the
+ * frame's outcome. Voxels past LIDAR_DYN_RANGE_MAX_IN are dropped after a passing frame, since that needs a trusted pose.
  */
 class LidarPipeline {
 public:
@@ -311,7 +315,7 @@ private:
 
     EkfInterface& m_ekf; ///< initial guess, publishing, pose resets
     const PoseBuffer& m_odom; ///< odom_ekf_ poses for deskew and the reconstructed guess
-    DynamicLayer* m_localMap; ///< local map, updated after each published frame and cleared on a pose reset, nullptr for none
+    DynamicLayer* m_localMap; ///< local map, nullptr for none. updated and range-pruned after each passing frame outside the warm-up, expired by TTL every frame, cleared on a pose reset, a re-localization or a kept wide retry
     ScanMerger m_merger; ///< latest sweep per sensor, deskewed to t_ref
     VoxelDownsampler m_downsampler; ///< P_merge and P_hat from the deskewed cloud
     AdaptiveThreshold m_threshold; ///< τ_t and σ_t
