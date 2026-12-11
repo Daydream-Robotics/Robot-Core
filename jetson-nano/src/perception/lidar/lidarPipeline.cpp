@@ -231,9 +231,8 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
         m_frame.heading = heading;
         m_frame.headingCheckUs = microsSince(checkStart);
 
-        // if another rotation clearly fits better LIDAR_HEADING_WRONG_CHECKS times in a row, latch the heading as wrong
-        // until the next pose reset. one WRONG alone can be noise or the field's symmetry, so until then it's handled
-        // like AMBIGUOUS: nothing is published and the next passing frame checks again
+        // if another rotation clearly fits better LIDAR_HEADING_WRONG_CHECKS times in a row latch the heading as wrong
+        // until the next pose reset, otherwise return AMBIGUOUS and check again on the next passing frame
         if (heading == HeadingCheck::WRONG) {
             ++m_wrongChecks;
             if (m_wrongChecks >= LIDAR_HEADING_WRONG_CHECKS) {
@@ -461,13 +460,10 @@ double LidarPipeline::fitScore(const IcpResult& result) {
 }
 
 HeadingCheck LidarPipeline::checkHeading(const std::vector<Eigen::Vector2d>& points, const Pose& tInit, const Pose& pose, double sigma) const {
-    // every hypothesis is aligned the same way, static layer only with this frame's tau and sigma, so the local map
-    // (built at the current heading) can't favor the current heading. the fitted heading is re-scored from its pose
+    // re-score the fitted heading from its pose on the static layer only, with this frame's tau and sigma
     const double own = fitScore(m_relocIcp.align(points, pose, m_threshold.tau(), sigma));
 
-    // best fit score of the guess rotated 90, 180 and 270 deg. rotating the guess rather than the fit, and aligning
-    // narrow rather than wide, keeps each rotation near the guessed position: a wide pull-in or a fit stuck in the
-    // wrong place let real wrong headings pass, and let the 180 deg rotation reach the field's point-symmetric twin
+    // best fit score of the guess rotated 90, 180 and 270 deg, aligned the same way
     double bestOther = -1e9;
     for (int quarter = 1; quarter <= 3; ++quarter) {
         const Pose rotated{tInit.x, tInit.y, utils::wrapAngle(tInit.theta + quarter * M_PI / 2.0)};
@@ -588,10 +584,11 @@ void LidarPipeline::startTrack(const Pose& pose, const Pose& odomAtRef) {
     m_checkPending = true;
     m_framesSinceCheck = 0;
 
-    // clear the counts toward a seed search and recovery
+    // clear the counts toward a seed search, recovery and a wrong heading
     m_rejectsSinceSearch = 0;
     m_recoveryPose.reset();
     m_recoveryFrames = 0;
+    m_wrongChecks = 0;
 }
 
 FrameOutcome LidarPipeline::publish(const IcpResult& result, const Eigen::Matrix3d& cov, uint32_t flags, int64_t tRef, int64_t publishUs) {

@@ -133,7 +133,7 @@ struct FrameDiagnostics {
  * gates is also aligned from the guess rotated 90, 180 and 270 deg, each scored the same static-only way as the fitted
  * heading (see checkHeading()). It is only published if the fitted heading fits clearly best, which catches a heading
  * that is 90 or 180 deg wrong. A rotation must fit clearly better LIDAR_HEADING_WRONG_CHECKS checks in a row before
- * the heading is latched wrong, since one check alone can be noise or the field's point symmetry.
+ * the heading is latched wrong.
  *
  * Each guess-off rejection widens the adaptive threshold. Once LIDAR_RECOVERY_FRAMES CORRECTION_TOO_LARGE frames in a
  * row agree on a pose (moved by odom, within LIDAR_RECOVERY_AGREE_IN and _RAD) with a good fit, a track starts from it,
@@ -259,11 +259,9 @@ private:
     /**
      * @brief Compares the fitted heading with the guess rotated 90, 180 and 270 deg.
      *
-     * Every hypothesis is aligned the same way, on the static layer only with this frame's tau and sigma, since the
-     * local map was built at the current heading and would favor it. The fitted heading is re-scored from the fitted
-     * pose. The rotations are seeded at the guess, not the fit, and aligned without a wide pull-in, which keeps them
-     * near the guessed position (tested: rotating the fit, or a wide pull-in, let real 90 deg errors pass as UNIQUE
-     * and let the 180 deg rotation reach the field's point-symmetric twin). Four ICP runs.
+     * Every hypothesis is aligned on the static layer only with this frame's tau and sigma. The fitted heading is
+     * re-scored from the fitted pose, and the rotations are seeded at the guess and aligned without a wide pull-in.
+     * Four ICP runs.
      *
      * @param points Downsampled scan points, robot frame (in).
      * @param tInit The guess the frame's ICP started from, the rotations are seeded from it.
