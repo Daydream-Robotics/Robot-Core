@@ -59,6 +59,12 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
     m_frame.droppedPoints = cloud->dropped;
     m_frame.singleSensor = cloud->singleSensor;
 
+    // drop local map voxels past their TTL before ICP uses the map, whatever this frame's outcome. the range prune
+    // needs a trusted pose, so it stays after the checks below
+    if (m_localMap) {
+        m_localMap->expire(cloud->tRefUs);
+    }
+
     // 2. downsample, then copy P_hat into ICP's point type, robot frame at t_ref
     const DownsampledCloud down = m_downsampler.doubleDownsample(*cloud);
     std::vector<Eigen::Vector2d> points;
@@ -131,11 +137,15 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
 
         // if the static layer alone puts the robot more than LIDAR_WIDE_RETRY_MOVE_IN or _RAD away from the frame's
         // pose, the local map was holding the fit off, so keep the static fit and restart the warm-up so the local map
-        // stops adding points
+        // stops adding points. the local map was built at the pose the static layer just rejected, so clear it too,
+        // otherwise it pulls the fit back once the warm-up ends
         const double movedIn = std::hypot(staticFit.pose.x - result.pose.x, staticFit.pose.y - result.pose.y);
         const double turnedRad = std::abs(utils::wrapAngle(staticFit.pose.theta - result.pose.theta));
         if (movedIn > LIDAR_WIDE_RETRY_MOVE_IN || turnedRad > LIDAR_WIDE_RETRY_MOVE_RAD) {
             result = staticFit;
+            if (m_localMap) {
+                m_localMap->reset();
+            }
             m_warmupFrames = LIDAR_WARMUP_FRAMES;
             warmingUp = true;
             m_frame.wideRetryKept = true;
@@ -253,10 +263,10 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
     // feed the correction into the threshold only for a frame that passed every check and has a covariance
     m_threshold.update(*tInit, result.pose);
     // if there's a local map and the warm-up is over, add this frame's points at the ICP pose and drop voxels out of
-    // range or too old
+    // range (too old ones were already dropped before ICP)
     if (m_localMap && !warmingUp) {
         m_localMap->update(down.merge, result.pose, cloud->tRefUs);
-        m_localMap->pruneOutside(result.pose, LIDAR_R_MAX, cloud->tRefUs);
+        m_localMap->pruneOutside(result.pose, LIDAR_DYN_RANGE_MAX_IN);
     }
 
     // publish time is nowUs plus how long this frame has run so far (deskew, ICP, heading check)
