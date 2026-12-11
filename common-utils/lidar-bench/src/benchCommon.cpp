@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <sstream>
 #include <unordered_set>
 
 #include "config/constants.h"
@@ -18,6 +19,10 @@ double Options::number(const std::string& key, double fallback) const {
 std::string Options::text(const std::string& key, const std::string& fallback) const {
     const auto found = flags.find(key);
     return found == flags.end() ? fallback : found->second;
+}
+
+std::optional<double> Options::maybe(const std::string& key) const {
+    return has(key) ? std::optional<double>(number(key, 0.0)) : std::nullopt;
 }
 
 bool Options::has(const std::string& key) const {
@@ -106,42 +111,28 @@ std::optional<std::vector<Run>> readRuns(const Options& opts, bool withSweeps) {
 }
 
 std::vector<Eigen::Vector2d> sensorPoints(const SweepRecord& sweep, double psiRad, double rMinIn, double rMaxIn) {
-    const double c = std::cos(psiRad);
-    const double s = std::sin(psiRad);
     std::vector<Eigen::Vector2d> points;
-    points.reserve(sweep.points.size());
-
     for (const BenchPoint& p : sweep.points) {
-        // if the range is outside the limits drop it
-        if (!std::isfinite(p.rangeIn) || p.rangeIn < rMinIn || p.rangeIn > rMaxIn) {
-            continue;
+        if (std::isfinite(p.rangeIn) && p.rangeIn >= rMinIn && p.rangeIn <= rMaxIn) {
+            points.push_back(robotPoint(Pose{0.0, 0.0, psiRad}, p));
         }
-
-        // bearing is CW from forward, then rotated by the yaw like LidarTransform
-        const double sx = p.rangeIn * std::sin(p.bearingRad);
-        const double sy = p.rangeIn * std::cos(p.bearingRad);
-        points.emplace_back(c * sx + s * sy, -s * sx + c * sy);
     }
     return points;
 }
 
-std::vector<Eigen::Vector2d> voxelThin(const std::vector<Eigen::Vector2d>& points, double cellIn) {
-    std::unordered_set<uint64_t> seen;
-    seen.reserve(points.size() * 2);
-    std::vector<Eigen::Vector2d> kept;
-    kept.reserve(points.size());
-
-    // keep a point if its cell hasn't been taken yet
-    for (const Eigen::Vector2d& p : points) {
-        if (seen.insert(VoxelDownsampler::cellKey(p.x(), p.y(), cellIn)).second) {
-            kept.push_back(p);
+std::vector<Eigen::Vector2d> icpCloud(std::vector<Eigen::Vector2d> points, double voxelIn, double alpha, double beta) {
+    // keep the first point in each cell, at alpha * v then at beta * v
+    for (const double cellIn : {alpha * voxelIn, beta * voxelIn}) {
+        std::unordered_set<uint64_t> seen;
+        std::vector<Eigen::Vector2d> kept;
+        for (const Eigen::Vector2d& p : points) {
+            if (seen.insert(VoxelDownsampler::cellKey(p.x(), p.y(), cellIn)).second) {
+                kept.push_back(p);
+            }
         }
+        points.swap(kept);
     }
-    return kept;
-}
-
-std::vector<Eigen::Vector2d> icpCloud(const std::vector<Eigen::Vector2d>& points, double voxelIn, double alpha, double beta) {
-    return voxelThin(voxelThin(points, alpha * voxelIn), beta * voxelIn);
+    return points;
 }
 
 LineFit fitLine(std::vector<Eigen::Vector2d> points) {
@@ -207,18 +198,6 @@ LineFit fitLine(std::vector<Eigen::Vector2d> points) {
     return fit;
 }
 
-std::vector<Eigen::Vector2d> windowPoints(const SweepRecord& sweep, double centerRad, double halfWidthRad, double rMinIn, double rMaxIn) {
-    std::vector<Eigen::Vector2d> points;
-    for (const BenchPoint& p : sweep.points) {
-        // if it's outside the bearing window or the range limits skip it
-        if (std::abs(utils::wrapAngle(p.bearingRad - centerRad)) > halfWidthRad || p.rangeIn < rMinIn || p.rangeIn > rMaxIn) {
-            continue;
-        }
-        points.emplace_back(p.rangeIn * std::sin(p.bearingRad), p.rangeIn * std::cos(p.bearingRad));
-    }
-    return points;
-}
-
 std::optional<Pose> truthPose(const Run& run) {
     const std::optional<double> x = run.meta.number("x_in");
     const std::optional<double> y = run.meta.number("y_in");
@@ -239,23 +218,14 @@ bool isOnRobot(const Run& run) {
 
 std::vector<BearingMask> parseMasks(const std::string& text) {
     std::vector<BearingMask> masks;
-    std::size_t start = 0;
-    while (start < text.size()) {
-        std::size_t end = text.find(',', start);
-        if (end == std::string::npos) {
-            end = text.size();
-        }
-        const std::string entry = text.substr(start, end - start);
-        start = end + 1;
-
+    std::stringstream list(text);
+    for (std::string entry; std::getline(list, entry, ',');) {
         // start:end in degrees, both in [-180, 180] and not equal
-        const std::size_t colon = entry.find(':');
-        char* tail = nullptr;
-        const double a = colon == std::string::npos ? 0.0 : std::strtod(entry.c_str(), &tail);
-        const bool aOk = colon != std::string::npos && tail == entry.c_str() + colon;
-        const double b = aOk ? std::strtod(entry.c_str() + colon + 1, &tail) : 0.0;
-        const bool bOk = aOk && tail != entry.c_str() + colon + 1 && *tail == '\0';
-        if (!bOk || a < -180.0 || a > 180.0 || b < -180.0 || b > 180.0 || a == b) {
+        double a = 0.0;
+        double b = 0.0;
+        char extra = 0;
+        if (std::sscanf(entry.c_str(), "%lf:%lf%c", &a, &b, &extra) != 2 || std::abs(a) > 180.0 || std::abs(b) > 180.0 ||
+            a == b) {
             std::fprintf(stderr, "bad mask \"%s\", write start:end in degrees, left out\n", entry.c_str());
             continue;
         }
@@ -318,30 +288,43 @@ Eigen::Vector3d poseError(const Pose& estimate, const Pose& truth) {
     return Eigen::Vector3d(estimate.x - truth.x, estimate.y - truth.y, utils::wrapAngle(estimate.theta - truth.theta));
 }
 
-std::optional<Eigen::Matrix3d> icpCovariance(const IcpResult& result, double sigma, bool floored, bool& degenerate) {
-    // same kernel scale ICP used (in²)
-    const double kappa = (sigma / 3.0) * (sigma / 3.0);
+namespace {
 
-    // if H has a non-positive or non-finite diagonal return nothing
+/**
+ * @brief H scaled to a unit diagonal, solved for its eigenvalues, smallest first.
+ *
+ * @param result ICP result.
+ * @param d Set to the scaling, 1 / sqrt of H's diagonal.
+ * @return std::optional<Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d>> Nothing if H's diagonal isn't positive and
+ * finite or the largest eigenvalue isn't positive.
+ */
+std::optional<Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d>> scaledEigen(const IcpResult& result, Eigen::Vector3d& d) {
     const Eigen::Vector3d diag = result.hessian.diagonal();
     if (!diag.allFinite() || (diag.array() <= 0.0).any()) {
         return std::nullopt;
     }
-
-    // H scaled to a unit diagonal and its eigenvalues, smallest first
-    const Eigen::Vector3d d = diag.cwiseSqrt().cwiseInverse();
-    const Eigen::Matrix3d hs = d.asDiagonal() * result.hessian * d.asDiagonal();
-    const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> eig(hs);
-    if (eig.info() != Eigen::Success) {
+    d = diag.cwiseSqrt().cwiseInverse();
+    Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> eig(d.asDiagonal() * result.hessian * d.asDiagonal());
+    if (eig.info() != Eigen::Success || eig.eigenvalues()(2) <= 0.0) {
         return std::nullopt;
     }
-    const Eigen::Vector3d lambda = eig.eigenvalues();
-    const Eigen::Matrix3d vecs = eig.eigenvectors();
+    return eig;
+}
+
+}
+
+std::optional<Eigen::Matrix3d> icpCovariance(const IcpResult& result, double sigma, bool floored, bool& degenerate) {
+    // same kernel scale ICP used (in²)
+    const double kappa = (sigma / 3.0) * (sigma / 3.0);
 
     // if the weakest direction is below LIDAR_GATE_MIN_EIGEN_RATIO the pipeline rejects it as SINGULAR
-    if (lambda(2) <= 0.0 || lambda(0) < LIDAR_GATE_MIN_EIGEN_RATIO * lambda(2)) {
+    Eigen::Vector3d d;
+    const auto eig = scaledEigen(result, d);
+    if (!eig || eig->eigenvalues()(0) < LIDAR_GATE_MIN_EIGEN_RATIO * eig->eigenvalues()(2)) {
         return std::nullopt;
     }
+    const Eigen::Vector3d lambda = eig->eigenvalues();
+    const Eigen::Matrix3d vecs = eig->eigenvectors();
 
     // s² over kappa per direction, weak directions inflated to LIDAR_DEGENERATE_SIGMA_IN
     const double s2 = result.meanResidual * result.meanResidual;
@@ -368,17 +351,9 @@ std::optional<Eigen::Matrix3d> icpCovariance(const IcpResult& result, double sig
 }
 
 double scaledEigenRatio(const IcpResult& result) {
-    const Eigen::Vector3d diag = result.hessian.diagonal();
-    if (!diag.allFinite() || (diag.array() <= 0.0).any()) {
-        return 0.0;
-    }
-    const Eigen::Vector3d d = diag.cwiseSqrt().cwiseInverse();
-    const Eigen::Matrix3d hs = d.asDiagonal() * result.hessian * d.asDiagonal();
-    const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> eig(hs);
-    if (eig.info() != Eigen::Success || eig.eigenvalues()(2) <= 0.0) {
-        return 0.0;
-    }
-    return eig.eigenvalues()(0) / eig.eigenvalues()(2);
+    Eigen::Vector3d d;
+    const auto eig = scaledEigen(result, d);
+    return eig ? eig->eigenvalues()(0) / eig->eigenvalues()(2) : 0.0;
 }
 
 double fitScore(const IcpResult& result) {

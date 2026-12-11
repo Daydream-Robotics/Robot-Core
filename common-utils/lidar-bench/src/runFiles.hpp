@@ -118,11 +118,3 @@ std::optional<Run> readRun(const std::string& dir, bool withSweeps = true);
  * @return bool false if the file couldn't be written.
  */
 bool writeMeta(const std::string& dir, const RunMeta& meta);
-
-/**
- * @brief One health.csv row in HEALTH_HEADER order.
- *
- * @param record The row.
- * @return std::string The line, without a newline.
- */
-std::string healthLine(const HealthRecord& record);
