@@ -87,10 +87,22 @@ std::optional<Pose> PoseBuffer::poseAt(int64_t tUs) const {
 
     // newer than the newest sample
     if (tUs >= latestSample.tUs) {
-        if (tUs - latestSample.tUs <= LIDAR_POSE_EXTRAPOLATE_US) {
+        if (tUs - latestSample.tUs > LIDAR_POSE_EXTRAPOLATE_US) {
+            return std::nullopt;
+        }
+
+        // extrapolate at the velocity between the newest two samples, or hold the newest if there's one sample or a
+        // stall between the two
+        if (tUs == latestSample.tUs || m_count < 2) {
             return latestSample.pose;
         }
-        return std::nullopt;
+        const Sample& prevSample = m_samples[(latestIdx - 1 + LIDAR_POSE_BUFFER_CAPACITY) % LIDAR_POSE_BUFFER_CAPACITY];
+        const int64_t spanUs = latestSample.tUs - prevSample.tUs;
+        if (spanUs <= 0 || spanUs > LIDAR_POSE_GAP_US) {
+            return latestSample.pose;
+        }
+        const double alpha = static_cast<double>(tUs - prevSample.tUs) / static_cast<double>(spanUs);
+        return interpolate(prevSample, latestSample, alpha);
     }
 
     // binary search over logical positions

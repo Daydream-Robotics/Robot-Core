@@ -384,7 +384,7 @@ FrameOutcome LidarPipeline::gate(const IcpResult& result, const Pose& tInit) {
 
 std::optional<Eigen::Matrix3d> LidarPipeline::covariance(const IcpResult& result, double sigma, uint32_t& healthFlags) {
     // same kernel scale ICP used (in²), H = JᵀJ / kappa near zero error, so (JᵀJ)⁻¹ = H⁻¹ / kappa
-    const double kappa = (sigma / 3.0) * (sigma / 3.0);
+    const double kappa = Icp::kernelScale(sigma);
 
     // if H isn't finite, has a negative diagonal or constrains nothing, return nothing
     const Eigen::Vector3d diag = result.hessian.diagonal();
@@ -413,8 +413,8 @@ std::optional<Eigen::Matrix3d> LidarPipeline::covariance(const IcpResult& result
         return std::nullopt;
     }
 
-    // residual variance s² from the weighted mean residual
-    const double s2 = result.meanResidual * result.meanResidual;
+    // residual variance s² from the weighted RMS residual
+    const double s2 = result.residualRms * result.residualRms;
 
     // Σ = s² · D · Hs⁻¹ · D / kappa, built one scaled direction at a time, weak directions inflated after
     Eigen::Matrix3d sigmaIcp = Eigen::Matrix3d::Zero();
