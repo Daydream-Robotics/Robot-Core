@@ -1,0 +1,63 @@
+#include "subsystems/claw.hpp"
+
+#include "config/constants.h"
+
+namespace daydream {
+
+Claw::Claw(
+    pros::Controller& controller,
+    pros::Motor& motor,
+    pros::controller_digital_e_t inButton,
+    pros::controller_digital_e_t outButton)
+    : m_controller(controller),
+      m_motor(motor),
+      m_inButton(inButton),
+      m_outButton(outButton) {}
+
+void Claw::initialize() {
+    m_motor.set_brake_mode(pros::E_MOTOR_BRAKE_BRAKE);
+    set(Direction::Stopped);
+}
+
+void Claw::control() {
+    while (!pros::competition::is_disabled() && !pros::competition::is_autonomous()) {
+        const bool inHeld = m_controller.get_digital(m_inButton);
+        const bool outHeld = m_controller.get_digital(m_outButton);
+
+        // if only one button is held spin that way, otherwise stop
+        if (inHeld && !outHeld) {
+            set(Direction::In);
+        }
+        else if (outHeld && !inHeld) {
+            set(Direction::Out);
+        }
+        else {
+            set(Direction::Stopped);
+        }
+
+        pros::delay(CLAW_LOOP_MS);
+    }
+
+    set(Direction::Stopped);
+}
+
+void Claw::set(Direction direction) {
+    m_direction = direction;
+    switch (direction) {
+        case Direction::In:
+            m_motor.move_voltage(CLAW_MV);
+            break;
+        case Direction::Out:
+            m_motor.move_voltage(-CLAW_MV);
+            break;
+        case Direction::Stopped:
+            m_motor.brake();
+            break;
+    }
+}
+
+Claw::Direction Claw::direction() const {
+    return m_direction;
+}
+
+}

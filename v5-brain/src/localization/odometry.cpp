@@ -160,31 +160,8 @@ double Odometry::getPosY() {
 }
 
 YawResult Odometry::getYaw(void) {
-
-	// imu disconnected
-	if (!imu.is_installed()) {
-		return {0.0, OdomError::IMU_DISCONNECTED};
-	}
-
-	// imu still calibrating
-	if (imu.is_calibrating()) {
-		return {0.0, OdomError::IMU_CALIBRATING};
-	}
-
-	pros::quaternion_s_t qt = imu.get_quaternion();
-	
-	// If encounter IMU failure, and retry
-	if (std::isnan(qt.w) || qt.w == PROS_ERR_F) {
-		qt = imu.get_quaternion();
-		// pros comm error
-		if (std::isnan(qt.w) || qt.w == PROS_ERR_F) return {0.0, OdomError::IMU_COMMUNICATION_ERROR};
-	}
-
-	// yaw formula = atan2(2(wz + xy), 1 - 2(y^2 + z^2))
-	double yaw_rad = std::atan2(2 * ((qt.w * qt.z) + (qt.x * qt.y)), 1 - (2 * ((qt.y * qt.y) + (qt.z * qt.z))));
-
-	// angle is returned from -pi to pi
-	return {-yaw_rad, OdomError::NONE};
+	// the robot has no IMU, so there's no heading to read
+	return {0.0, OdomError::IMU_DISCONNECTED};
 }
 
 WheelTravelResult Odometry::getOdomWheelTravel(void) {

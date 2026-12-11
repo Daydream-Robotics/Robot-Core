@@ -96,8 +96,8 @@ namespace packets {
         // groups, in slot order
         const uint8_t blue = static_cast<uint8_t>(Gearset::BLUE);
         const uint8_t coast = static_cast<uint8_t>(BrakeMode::COAST);
-        writer.put(GroupCfg{3, blue, coast, LEFT_DRIVE_WHEEL_PORTS});
-        writer.put(GroupCfg{3, blue, coast, RIGHT_DRIVE_WHEEL_PORTS});
+        writer.put(GroupCfg{4, blue, coast, LEFT_DRIVE_WHEEL_PORTS});
+        writer.put(GroupCfg{4, blue, coast, RIGHT_DRIVE_WHEEL_PORTS});
 
         // tracking wheels, in slot order
         writer.put(RotationCfg{PARALLEL_TRACKING_WHEEL_PORT, 0});
