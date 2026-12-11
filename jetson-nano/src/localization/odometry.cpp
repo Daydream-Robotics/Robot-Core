@@ -179,11 +179,10 @@ void Odometry::updatePose(void) {
 		std::isfinite(m_config.driveTrackWidth) &&
 		m_config.driveTrackWidth > 0.0;
 
-	// raw heading is CCW positive, so turning left (right side further than left) is positive
+	// raw heading is CW positive, so turning right (left side further than right) is positive
 	if (encoderHeadingAvailable) {
-		encoderHeading =
-			(motorResult.rightInches - motorResult.leftInches)
-			/ m_config.driveTrackWidth;
+		encoderHeading = 
+			(motorResult.leftInches - motorResult.rightInches) / m_config.driveTrackWidth;
 	}
 
 	YawResult yawResult = getIMUYaw();
@@ -494,8 +493,8 @@ YawResult Odometry::getIMUYaw(void) {
 	// yaw formula = atan2(2(wz + xy), 1 - 2(y^2 + z^2))
 	double yaw_rad = std::atan2(2 * ((qt.w * qt.z) + (qt.x * qt.y)), 1 - (2 * ((qt.y * qt.y) + (qt.z * qt.z))));
 
-	// angle is returned from -pi to pi
-	return {-yaw_rad, OdomError::NONE};
+	// angle is returned as Clockwise
+	return {yaw_rad, OdomError::NONE};
 }
 
 WheelTravelResult Odometry::getOdomWheelTravel(void) {
