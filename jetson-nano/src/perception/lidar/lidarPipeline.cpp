@@ -160,8 +160,7 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
     // 5. if a gate rejects it, try re-localization if it's due, otherwise return that outcome
     const FrameOutcome gated = gate(result, *tInit);
     if (gated != FrameOutcome::PUBLISHED) {
-        // if the guess is off, count it toward a seed search, and widen the threshold so ICP can reach a guess error
-        // larger than the current tau. passing frames narrow it again
+        // if the guess is off count it toward a seed search and widen the threshold
         const bool guessOff = gated == FrameOutcome::TOO_FEW_STATIC || gated == FrameOutcome::CORRECTION_TOO_LARGE
             || gated == FrameOutcome::POOR_FIT;
         if (guessOff) {
@@ -169,9 +168,8 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
             m_threshold.widen();
         }
 
-        // if ICP found a pose too far from the guess to publish, count it toward recovery. once enough frames in a row
-        // agree on it, track from it. any other rejection breaks the run. not while the heading is latched wrong,
-        // since that publishes nothing until the next pose reset
+        // if the correction was too large and the heading isn't latched wrong count the frame toward recovery, and if
+        // it starts a track return RECOVERED. any other rejection clears the count
         if (gated == FrameOutcome::CORRECTION_TOO_LARGE && odomRef && !m_headingWrong) {
             if (countTowardRecovery(result, *odomRef)) {
                 return record(FrameOutcome::RECOVERED);
@@ -215,7 +213,7 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
         return record(gated);
     }
 
-    // the guess passed the gates, so a run of too-large frames is over
+    // clear the recovery count
     m_recoveryPose.reset();
     m_recoveryFrames = 0;
 
@@ -233,9 +231,8 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
         m_frame.heading = heading;
         m_frame.headingCheckUs = microsSince(checkStart);
 
-        // if another rotation clearly fits better LIDAR_HEADING_WRONG_CHECKS times in a row, latch the heading as wrong
-        // until the next pose reset. one WRONG alone can be noise or the field's symmetry, so until then it's handled
-        // like AMBIGUOUS: nothing is published and the next passing frame checks again
+        // if another rotation clearly fits better LIDAR_HEADING_WRONG_CHECKS times in a row latch the heading as wrong
+        // until the next pose reset, otherwise return AMBIGUOUS and check again on the next passing frame
         if (heading == HeadingCheck::WRONG) {
             ++m_wrongChecks;
             if (m_wrongChecks >= LIDAR_HEADING_WRONG_CHECKS) {
@@ -363,13 +360,12 @@ FrameOutcome LidarPipeline::gate(const IcpResult& result, const Pose& tInit) {
         return FrameOutcome::TOO_FEW_STATIC;
     }
 
-    // if too few of the points matched anything, the fit isn't trustworthy even with enough static matches
+    // if under LIDAR_GATE_MIN_INLIER_RATIO of the points matched return POOR_FIT
     if (result.inlierRatio < LIDAR_GATE_MIN_INLIER_RATIO) {
         return FrameOutcome::POOR_FIT;
     }
 
-    // if ICP stopped before taking a single step (the solve failed or went non-finite), its pose is just the guess,
-    // and publishing it would feed main_ekf_ its own pose back as a measurement
+    // if ICP stopped before taking a step (the solve failed or went non-finite) return POOR_FIT
     if (!result.converged && result.iterations == 0) {
         return FrameOutcome::POOR_FIT;
     }
@@ -396,9 +392,8 @@ std::optional<Eigen::Matrix3d> LidarPipeline::covariance(const IcpResult& result
         return std::nullopt;
     }
 
-    // scale H to unit diagonal (D = diag(1/√H_ii)) so x, y (in) and θ (rad) compare on the same footing. an axis H
-    // doesn't see at all (a zero diagonal, e.g. along a wall parallel to x) keeps scale 1, so it comes out as a zero
-    // eigenvalue below and is inflated, instead of the whole frame being dropped
+    // scale H to unit diagonal (D = diag(1/√H_ii)) so x, y (in) and θ (rad) compare on the same footing. an axis with a
+    // zero diagonal keeps scale 1
     Eigen::Vector3d d;
     for (Eigen::Index i = 0; i < 3; ++i) {
         d(i) = diag(i) > 0.0 ? 1.0 / std::sqrt(diag(i)) : 1.0;
@@ -413,8 +408,7 @@ std::optional<Eigen::Matrix3d> LidarPipeline::covariance(const IcpResult& result
     const Eigen::Vector3d lambda = eig.eigenvalues();
     const Eigen::Matrix3d vecs = eig.eigenvectors();
 
-    // if H has no constraint at all, return nothing. a direction that's weak or unobserved (λ near 0) is inflated
-    // below rather than rejected, so the directions ICP did measure (distance to a wall, heading) still get published
+    // if H constrains no direction return nothing. weak or unobserved directions are inflated below
     if (!(lambda(2) > 0.0)) {
         return std::nullopt;
     }
@@ -439,7 +433,7 @@ std::optional<Eigen::Matrix3d> LidarPipeline::covariance(const IcpResult& result
         }
     }
 
-    // if ICP ran out of iterations before settling, it's less sure of the pose than H says, so widen Σ
+    // if ICP didn't converge scale Σ by LIDAR_NOT_CONVERGED_COV_SCALE
     if (!result.converged) {
         sigmaIcp *= LIDAR_NOT_CONVERGED_COV_SCALE;
     }
@@ -466,13 +460,10 @@ double LidarPipeline::fitScore(const IcpResult& result) {
 }
 
 HeadingCheck LidarPipeline::checkHeading(const std::vector<Eigen::Vector2d>& points, const Pose& tInit, const Pose& pose, double sigma) const {
-    // every hypothesis is aligned the same way, static layer only with this frame's tau and sigma, so the local map
-    // (built at the current heading) can't favor the current heading. the fitted heading is re-scored from its pose
+    // re-score the fitted heading from its pose on the static layer only, with this frame's tau and sigma
     const double own = fitScore(m_relocIcp.align(points, pose, m_threshold.tau(), sigma));
 
-    // best fit score of the guess rotated 90, 180 and 270 deg. rotating the guess rather than the fit, and aligning
-    // narrow rather than wide, keeps each rotation near the guessed position: a wide pull-in or a fit stuck in the
-    // wrong place let real wrong headings pass, and let the 180 deg rotation reach the field's point-symmetric twin
+    // best fit score of the guess rotated 90, 180 and 270 deg, aligned the same way
     double bestOther = -1e9;
     for (int quarter = 1; quarter <= 3; ++quarter) {
         const Pose rotated{tInit.x, tInit.y, utils::wrapAngle(tInit.theta + quarter * M_PI / 2.0)};
@@ -540,14 +531,14 @@ std::optional<IcpResult> LidarPipeline::relocalize(const std::vector<Eigen::Vect
 FrameOutcome LidarPipeline::relocalized(const IcpResult& found, const Pose& odomAtRef) {
     startTrack(found.pose, odomAtRef);
 
-    // relocalize() just ran the heading check on the found pose, so the next check is the periodic one
+    // clear the pending heading check, relocalize() already ran it on the found pose
     m_checkPending = false;
 
     return record(FrameOutcome::RELOCALIZED);
 }
 
 bool LidarPipeline::countTowardRecovery(const IcpResult& result, const Pose& odomAtRef) {
-    // only a settled, well-fitting result counts, otherwise the run starts over
+    // if ICP didn't converge or the fit score is under LIDAR_RELOC_MIN_SCORE clear the count
     const bool goodFit = result.converged && fitScore(result) >= LIDAR_RELOC_MIN_SCORE;
     if (!goodFit) {
         m_recoveryPose.reset();
@@ -555,7 +546,7 @@ bool LidarPipeline::countTowardRecovery(const IcpResult& result, const Pose& odo
         return false;
     }
 
-    // does it agree with the last counted frame, moved forward by odom's motion since then
+    // check it against the last counted frame's pose moved forward by odom
     bool agrees = false;
     if (m_recoveryPose) {
         const Pose predicted = se2::compose(*m_recoveryPose, se2::between(m_recoveryOdom, odomAtRef));
@@ -570,7 +561,7 @@ bool LidarPipeline::countTowardRecovery(const IcpResult& result, const Pose& odo
     m_recoveryOdom = odomAtRef;
     m_frame.recoveryFrames = m_recoveryFrames;
 
-    // once enough frames agree, track from this one
+    // if LIDAR_RECOVERY_FRAMES agree start a track from this one
     if (m_recoveryFrames < LIDAR_RECOVERY_FRAMES) {
         return false;
     }
@@ -584,8 +575,7 @@ void LidarPipeline::startTrack(const Pose& pose, const Pose& odomAtRef) {
     m_trackOdom = odomAtRef;
     m_trackFrames = 0;
 
-    // reset the threshold and local map since they were built at the wrong pose, and restart the warm-up. the
-    // heading hasn't been checked at this pose, so check it on the next passing frame
+    // reset the threshold and local map, restart the warm-up, and check the heading on the next passing frame
     m_threshold.reset();
     if (m_localMap) {
         m_localMap->reset();
@@ -594,10 +584,11 @@ void LidarPipeline::startTrack(const Pose& pose, const Pose& odomAtRef) {
     m_checkPending = true;
     m_framesSinceCheck = 0;
 
-    // the guess is fixed now, so the counts toward a search or another recovery start over
+    // clear the counts toward a seed search, recovery and a wrong heading
     m_rejectsSinceSearch = 0;
     m_recoveryPose.reset();
     m_recoveryFrames = 0;
+    m_wrongChecks = 0;
 }
 
 FrameOutcome LidarPipeline::publish(const IcpResult& result, const Eigen::Matrix3d& cov, uint32_t flags, int64_t tRef, int64_t publishUs) {

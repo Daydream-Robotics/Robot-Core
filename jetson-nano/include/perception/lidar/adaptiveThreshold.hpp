@@ -38,8 +38,7 @@ public:
     void update(const Pose& tInit, const Pose& tResult);
 
     /**
-     * @brief Moves the average toward the tau ceiling. Call after a rejection that means the guess is off, so tau can
-     * open up past a guess error larger than the current tau instead of staying narrow and missing every match.
+     * @brief Moves the average toward the tau ceiling. The pipeline calls it after each guess-off rejection.
      *
      * @param rate How far toward the ceiling, in (0, 1].
      */

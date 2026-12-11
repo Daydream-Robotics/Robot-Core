@@ -38,7 +38,7 @@ void AdaptiveThreshold::update(const Pose& tInit, const Pose& tResult) {
     // worst-case point displacement caused by the guess error
     double delta = deltaRot + deltaTrans;
 
-    // a NaN would stay in the average for good (std::min passes it through) and stop every later ICP, so skip it
+    // if the displacement isn't finite skip it
     if (!std::isfinite(delta)) {
         return;
     }
@@ -53,7 +53,7 @@ void AdaptiveThreshold::update(const Pose& tInit, const Pose& tResult) {
 }
 
 void AdaptiveThreshold::widen(double rate) {
-    // blend toward the ceiling's average, so tau grows over a few rejections and never past the ceiling
+    // blend the average toward the ceiling's average
     const double sigmaMax = m_tauMax / 3.0;
     m_meanSq = (1.0 - rate) * m_meanSq + rate * sigmaMax * sigmaMax;
 }
