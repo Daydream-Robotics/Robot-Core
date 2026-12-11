@@ -264,9 +264,9 @@ constexpr double LIDAR_TAU_MAX = 12.0;    // ceiling on the ICP max match distan
 constexpr double LIDAR_R_MAX = 204.0;     // max range considered, ~ diagonal of a 12 ft field (in)
 
 constexpr int LIDAR_ICP_MIN_CORRESPONDENCES = 3; // fewer matches than this and the 3×3 system isn't solved
-constexpr double LIDAR_ICP_MIN_RELATIVE_PIVOT = 1e-3; // eigenvalues of the scaled H below this fraction of the largest are left out as degenerate, so ICP doesn't slide along a direction it barely sees. must match LIDAR_DEGENERATE_EIGEN_RATIO
-constexpr double LIDAR_ICP_KERNEL_MIN_IN = 0.75; // floor on the Geman-McClure kernel width sigma / 3 (in), so a narrow tau doesn't down-weight ordinary C1 noise. 1.0 was more accurate but made the heading check AMBIGUOUS on ~20% of frames near the field center (vs ~4% here)
-constexpr double LIDAR_ICP_MAX_STEP_FRACTION = 0.5; // largest x, y move per ICP iteration, as a fraction of tau, so one step can't jump past every match
+constexpr double LIDAR_ICP_MIN_RELATIVE_PIVOT = 1e-3; // eigenvalues of the scaled H below this fraction of the largest are left out as degenerate, must match LIDAR_DEGENERATE_EIGEN_RATIO
+constexpr double LIDAR_ICP_KERNEL_MIN_IN = 0.75; // floor on the Geman-McClure kernel width sigma / 3 (in), about the C1's range noise. 1.0 made the heading check AMBIGUOUS on ~20% of frames near the field center
+constexpr double LIDAR_ICP_MAX_STEP_FRACTION = 0.5; // largest x, y move per ICP iteration, as a fraction of tau
 constexpr int LIDAR_ICP_MAX_ITERS = 30; // ICP iteration cap for real-time safety
 constexpr double LIDAR_ICP_CONVERGENCE = 1e-4; // stop when |delta| is below this (in, rad)
 
@@ -350,7 +350,7 @@ constexpr int LIDAR_RECOVERY_FRAMES = 5; // consecutive agreeing CORRECTION_TOO_
 constexpr double LIDAR_RECOVERY_AGREE_IN = 2.0; // a too-large frame agrees with the last one if their poses, moved by odom, are this close (in)
 constexpr double LIDAR_RECOVERY_AGREE_RAD = 0.035; // same for heading (rad), about 2 deg
 constexpr double LIDAR_DEGENERATE_EIGEN_RATIO = 1e-3; // inflate the covariance along eigenvectors of H weaker than this fraction of the largest
-// ICP leaves out exactly the directions the covariance inflates, so a direction is either solved and trusted, or held at the guess and inflated
+// ICP leaves out the same directions the covariance inflates
 static_assert(LIDAR_ICP_MIN_RELATIVE_PIVOT == LIDAR_DEGENERATE_EIGEN_RATIO, "ICP's degenerate cutoff must match the covariance's");
 constexpr double LIDAR_DEGENERATE_SIGMA_IN = 24.0; // std dev put on a degenerate direction (in), so main_ekf_ ignores it
 constexpr double LIDAR_COV_FLOOR_XY_IN = 0.5; // smallest x and y std dev a LiDAR measurement is submitted with (in), tune with the NIS of LiDAR updates. the one LiDAR floor, FullEkf's ICP floor should be removed or kept below it

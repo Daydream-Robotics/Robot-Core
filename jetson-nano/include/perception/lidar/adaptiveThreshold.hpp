@@ -45,7 +45,7 @@ public:
     void widen(double rate = LIDAR_THRESHOLD_WIDEN);
 
     /**
-     * @brief Typical guess error. ICP's Geman–McClure scale is sigma() / 3.
+     * @brief Typical guess error. ICP's Geman–McClure scale is sigma() / 3, floored at LIDAR_ICP_KERNEL_MIN_IN.
      *
      * @return double sigma_t (in), tau() / 3.
      */

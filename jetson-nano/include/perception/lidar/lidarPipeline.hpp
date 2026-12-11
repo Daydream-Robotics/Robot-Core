@@ -234,7 +234,7 @@ private:
      * x, y and heading variances floored at LIDAR_COV_FLOOR_XY_IN² and LIDAR_COV_FLOOR_RAD².
      *
      * @param result ICP result, H and the residual come from it.
-     * @param sigma The σ ICP used (in), from #147, so H's 1/κ scale from the weights can be taken out.
+     * @param sigma The σ ICP used (in), from #147, so H's 1/κ scale (κ = Icp::kernelScale(σ)) can be taken out.
      * @param healthFlags DEGENERATE is set here if a direction was inflated.
      * @return std::optional<Eigen::Matrix3d> Nothing if H constrains no direction or isn't finite.
      */

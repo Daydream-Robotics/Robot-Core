@@ -171,8 +171,7 @@ IcpResult Icp::align(const std::vector<Eigen::Vector2d>& points,
             break;
         }
 
-        // cap the x, y move at a fraction of tau, scaling the whole step so its direction is kept, so one step can't
-        // carry every point past its match and change all the correspondences at once
+        // if the x, y move is over LIDAR_ICP_MAX_STEP_FRACTION of tau scale the whole step down to it
         const double stepIn = std::hypot(delta.x(), delta.y());
         const double maxStepIn = LIDAR_ICP_MAX_STEP_FRACTION * tau;
         if (stepIn > maxStepIn) {
@@ -201,7 +200,7 @@ IcpResult Icp::align(const std::vector<Eigen::Vector2d>& points,
 }
 
 double Icp::kernelScale(double sigma) {
-    // sigma / 3 as in KISS-ICP, but never narrower than the sensor's noise, or ordinary noise gets almost no weight
+    // sigma / 3, floored at LIDAR_ICP_KERNEL_MIN_IN
     const double width = std::max(sigma / 3.0, LIDAR_ICP_KERNEL_MIN_IN);
     return width * width;
 }

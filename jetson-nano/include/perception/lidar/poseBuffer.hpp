@@ -25,8 +25,9 @@ public:
     void push(int64_t tUs, const Pose& pose);
 
     /**
-     * @brief Pose at time t, linearly interpolated between the two samples around it. Past the newest sample, it is
-     * extrapolated at the velocity between the newest two (if they aren't LIDAR_POSE_GAP_US apart), otherwise held.
+     * @brief Pose at time t, linearly interpolated between the two samples around it. Past the newest sample it's
+     * extrapolated at the velocity between the newest two, or held if there's one sample or they're more than
+     * LIDAR_POSE_GAP_US apart.
      *
      * @param tUs Query time (us).
      * @return std::optional<Pose> Nothing if t is older than the buffer, or newer than the

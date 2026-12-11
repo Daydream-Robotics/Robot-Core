@@ -413,7 +413,7 @@ std::optional<Eigen::Matrix3d> LidarPipeline::covariance(const IcpResult& result
         return std::nullopt;
     }
 
-    // residual variance s² from the weighted RMS residual. the mean |e| squared would be about 2/π of the variance
+    // residual variance s² from the weighted RMS residual
     const double s2 = result.residualRms * result.residualRms;
 
     // Σ = s² · D · Hs⁻¹ · D / kappa, built one scaled direction at a time, weak directions inflated after

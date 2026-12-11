@@ -91,8 +91,8 @@ std::optional<Pose> PoseBuffer::poseAt(int64_t tUs) const {
             return std::nullopt;
         }
 
-        // carry on at the velocity between the newest two samples, so a moving robot's pose isn't held still. with
-        // one sample, or a stall between the two, hold the newest
+        // extrapolate at the velocity between the newest two samples, or hold the newest if there's one sample or a
+        // stall between the two
         if (tUs == latestSample.tUs || m_count < 2) {
             return latestSample.pose;
         }

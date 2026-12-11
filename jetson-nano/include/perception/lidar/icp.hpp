@@ -82,8 +82,8 @@ public:
     IcpResult align(const std::vector<Eigen::Vector2d>& points, const Pose& tInit, double tau, double sigma) const;
 
     /**
-     * @brief Geman–McClure kernel scale for a σ, (σ / 3)² floored at LIDAR_ICP_KERNEL_MIN_IN². The covariance uses the
-     * same one, since H carries its 1/κ.
+     * @brief Geman–McClure kernel scale for a σ, (σ / 3)² floored at LIDAR_ICP_KERNEL_MIN_IN². LidarPipeline::covariance()
+     * uses the same one.
      *
      * @param sigma Adaptive threshold σ_t (in).
      * @return double κ (in²).
