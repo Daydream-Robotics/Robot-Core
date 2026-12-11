@@ -10,6 +10,14 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # writes build/compile_commands.json for clangd
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# on when jetson-nano/ is the top-level project, off under DreamSim's add_subdirectory, the default for the options below
+# CMAKE_SOURCE_DIR check instead of PROJECT_IS_TOP_LEVEL, which needs cmake 3.21
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    set(_robotcore_top_level ON)
+else()
+    set(_robotcore_top_level OFF)
+endif()
+
 # matches the old Makefile (-O2, Eigen asserts still on) when no build type is given
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES AND NOT MSVC)
     add_compile_options(-O2)
@@ -41,6 +49,19 @@ if(TARGET qdldlobject)
     set_target_properties(qdldlobject PROPERTIES EXPORT_COMPILE_COMMANDS OFF)
 endif()
 
+# - - - - - - - - - - - - - - [YAML-CPP] - - - - - - - - - - - - - -
+# yaml-cpp from the pinned submodule, for StaticLayer and field_map_tool
+if(NOT EXISTS ${EXTERNAL}/yaml-cpp/CMakeLists.txt)
+    message(FATAL_ERROR "yaml-cpp submodule missing. Run: git submodule update --init --recursive")
+endif()
+set(YAML_CPP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(YAML_CPP_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(YAML_CPP_INSTALL OFF CACHE BOOL "" FORCE)
+# if the parent project already has a yaml-cpp target, use that one
+if(NOT TARGET yaml-cpp)
+    add_subdirectory(${EXTERNAL}/yaml-cpp ${CMAKE_CURRENT_BINARY_DIR}/yaml-cpp EXCLUDE_FROM_ALL)
+endif()
+
 # - - - - - - - - - - - - - - [MPC CORE] - - - - - - - - - - - - - -
 # portable: Eigen + OSQP + std only. This is what DreamSim links.
 add_library(robotcore_mpc STATIC
@@ -63,15 +84,47 @@ if(MSVC)
 endif()
 
 # - - - - - - - - - - - - - - [LIDAR CORE] - - - - - - - - - - - - - -
-# portable: Eigen + std only, so the simulator and tests can link it too
+# portable: Eigen, yaml-cpp (static map) and std, so the simulator and tests can link it too
 add_library(robotcore_lidar STATIC
     src/perception/lidar/adaptiveThreshold.cpp
+    src/perception/lidar/poseBuffer.cpp
+    src/perception/lidar/deskew.cpp
+    src/perception/lidar/voxelDownsample.cpp
+    src/perception/lidar/icp.cpp
+    src/perception/lidar/lidarPipeline.cpp
+    src/mapping/staticLayer.cpp
+    src/mapping/dynamicLayer.cpp
 )
 target_include_directories(robotcore_lidar PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/../shared/include
     ${CMAKE_CURRENT_SOURCE_DIR}/external/eigen/include
 )
+
+# - - - - - - - - - - - - - - [FIELD MAP TOOL] - - - - - - - - - - - - - -
+# host only: builds the 3D field map StaticLayer loads from the field CAD, see common-utils/field-map
+# off under DreamSim, and left out of a plain build, so only `--target field_map_tool` builds it
+option(ROBOTCORE_BUILD_FIELD_MAP_TOOL "Build field_map_tool, the host-only field CAD slicer" ${_robotcore_top_level})
+if(ROBOTCORE_BUILD_FIELD_MAP_TOOL)
+    set(FIELD_MAP_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../common-utils/field-map)
+
+    add_library(robotcore_field_map STATIC EXCLUDE_FROM_ALL
+        ${FIELD_MAP_DIR}/src/slicer.cpp
+        ${FIELD_MAP_DIR}/src/io.cpp
+    )
+    target_include_directories(robotcore_field_map PUBLIC
+        ${FIELD_MAP_DIR}/include
+    )
+    target_link_libraries(robotcore_field_map PRIVATE yaml-cpp)
+
+    add_executable(field_map_tool EXCLUDE_FROM_ALL
+        ${FIELD_MAP_DIR}/src/main.cpp
+    )
+    target_include_directories(field_map_tool PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../shared/include
+    )
+    target_link_libraries(field_map_tool PRIVATE robotcore_field_map)
+endif()
 
 # - - - - - - - - - - - - - - [EKF CORE] - - - - - - - - - - - - - -
 # portable: Eigen + std only, so the simulator and tests can link it too
@@ -80,6 +133,7 @@ add_library(robotcore_ekf STATIC
     src/localization/ekf/odomEkf.cpp
     src/localization/ekf/fullEkf.cpp
     src/localization/ekf/dualEkf.cpp
+    src/localization/ekf/mockEkf.cpp
 )
 # the EKF only runs on the Nano, and OdomInputs pulls in SerialLink::Sample
 target_compile_definitions(robotcore_ekf PRIVATE __jetson_nano__)
@@ -89,14 +143,12 @@ target_include_directories(robotcore_ekf PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/external/eigen/include
 )
 
+# deskew uses se2 from the EKF core
+target_link_libraries(robotcore_lidar PUBLIC robotcore_ekf)
+target_link_libraries(robotcore_lidar PRIVATE yaml-cpp)
+
 # - - - - - - - - - - - - - - [NANO EXECUTABLE] - - - - - - - - - - - - - -
 # only built when jetson-nano/ is the top-level project (DreamSim's add_subdirectory skips it)
-# CMAKE_SOURCE_DIR check instead of PROJECT_IS_TOP_LEVEL, which needs cmake 3.21
-if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    set(_robotcore_top_level ON)
-else()
-    set(_robotcore_top_level OFF)
-endif()
 option(ROBOTCORE_BUILD_NANO_EXE "Build the Nano's MPCController program (MPC over the brain link)" ${_robotcore_top_level})
 
 # serial link to the brain uses termios + /dev/ttyACM, so Linux (the Nano) only
@@ -117,4 +169,166 @@ if(ROBOTCORE_BUILD_NANO_EXE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     )
     target_compile_definitions(MPCController PRIVATE __jetson_nano__)
     target_link_libraries(MPCController PRIVATE robotcore_mpc robotcore_lidar robotcore_ekf Threads::Threads m)
+endif()
+
+# - - - - - - - - - - - - - - [LIDAR SDK DRIVER] - - - - - - - - - - - - - -
+# Default off when included by DreamSim, on for standalone Nano builds.
+option(ROBOTCORE_BUILD_LIDAR_DRIVER
+        "Build the Slamtec SDK LiDAR driver" ${_robotcore_top_level})
+
+# The SDK is needed only on supported host platforms when requested.
+# The original platform-independent lidar target remains unchanged.
+if((WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        AND ROBOTCORE_BUILD_LIDAR_DRIVER)
+
+    find_package(Threads REQUIRED)
+
+    set(SLAMTEC_SDK_ROOT
+            "${EXTERNAL}/rplidar_sdk"
+            CACHE PATH "Slamtec rplidar_sdk root"
+    )
+
+    if(NOT EXISTS "${SLAMTEC_SDK_ROOT}/sdk/include/sl_lidar.h")
+        message(FATAL_ERROR
+                "Slamtec SDK missing. Run: git submodule update --init --recursive"
+        )
+    endif()
+
+    # Apply the required SDK queue safety fix (also exposes the checksum error count).
+    # Safe to run on both fresh and previously configured builds.
+    find_package(Git REQUIRED)
+
+    set(SLAMTEC_SDK_PATCH
+            "${EXTERNAL}/patches/rplidar_sdk-empty-queue.patch"
+    )
+
+    if(NOT EXISTS "${SLAMTEC_SDK_PATCH}")
+        message(FATAL_ERROR
+                "Missing SDK patch: ${SLAMTEC_SDK_PATCH}")
+    endif()
+
+    # A successful reverse check means the patch is already applied.
+    execute_process(
+            COMMAND "${GIT_EXECUTABLE}" -C "${SLAMTEC_SDK_ROOT}"
+            apply --reverse --check "${SLAMTEC_SDK_PATCH}"
+            RESULT_VARIABLE SDK_ALREADY_PATCHED
+            OUTPUT_QUIET
+            ERROR_QUIET
+    )
+
+    if(SDK_ALREADY_PATCHED EQUAL 0)
+        message(STATUS "Slamtec SDK safety patch already applied")
+    else()
+        # Check compatibility before changing the SDK.
+        execute_process(
+                COMMAND "${GIT_EXECUTABLE}" -C "${SLAMTEC_SDK_ROOT}"
+                apply --check "${SLAMTEC_SDK_PATCH}"
+                RESULT_VARIABLE SDK_PATCH_CHECK
+                ERROR_VARIABLE SDK_PATCH_ERROR
+        )
+
+        if(NOT SDK_PATCH_CHECK EQUAL 0)
+            message(FATAL_ERROR
+                    "Slamtec SDK patch incompatible: ${SDK_PATCH_ERROR}")
+        endif()
+
+        execute_process(
+                COMMAND "${GIT_EXECUTABLE}" -C "${SLAMTEC_SDK_ROOT}"
+                apply "${SLAMTEC_SDK_PATCH}"
+                RESULT_VARIABLE SDK_PATCH_RESULT
+                ERROR_VARIABLE SDK_PATCH_ERROR
+        )
+
+        if(NOT SDK_PATCH_RESULT EQUAL 0)
+            message(FATAL_ERROR
+                    "Failed to patch Slamtec SDK: ${SDK_PATCH_ERROR}")
+        endif()
+
+        message(STATUS "Slamtec SDK safety patch applied")
+    endif()
+
+    set(SLAMTEC_SDK_SOURCES
+            "${SLAMTEC_SDK_ROOT}/sdk/src/sl_lidar_driver.cpp"
+            "${SLAMTEC_SDK_ROOT}/sdk/src/hal/thread.cpp"
+            "${SLAMTEC_SDK_ROOT}/sdk/src/sl_crc.cpp"
+            "${SLAMTEC_SDK_ROOT}/sdk/src/sl_serial_channel.cpp"
+            "${SLAMTEC_SDK_ROOT}/sdk/src/sl_lidarprotocol_codec.cpp"
+            "${SLAMTEC_SDK_ROOT}/sdk/src/sl_async_transceiver.cpp"
+            "${SLAMTEC_SDK_ROOT}/sdk/src/sl_tcp_channel.cpp"
+            "${SLAMTEC_SDK_ROOT}/sdk/src/sl_udp_channel.cpp"
+    )
+
+    file(GLOB_RECURSE SLAMTEC_SDK_UNPACKERS
+            CONFIGURE_DEPENDS
+            "${SLAMTEC_SDK_ROOT}/sdk/src/dataunpacker/*.cpp"
+    )
+
+    if(WIN32)
+        set(_slamtec_platform_dir
+                "${SLAMTEC_SDK_ROOT}/sdk/src/arch/win32"
+        )
+    else()
+        set(_slamtec_platform_dir
+                "${SLAMTEC_SDK_ROOT}/sdk/src/arch/linux"
+        )
+    endif()
+
+    set(SLAMTEC_SDK_PLATFORM_SOURCES
+            "${_slamtec_platform_dir}/net_serial.cpp"
+            "${_slamtec_platform_dir}/net_socket.cpp"
+            "${_slamtec_platform_dir}/timer.cpp"
+    )
+
+    add_library(slamtec_lidar_sdk STATIC
+            ${SLAMTEC_SDK_SOURCES}
+            ${SLAMTEC_SDK_UNPACKERS}
+            ${SLAMTEC_SDK_PLATFORM_SOURCES}
+    )
+
+    target_include_directories(slamtec_lidar_sdk PUBLIC
+            "${SLAMTEC_SDK_ROOT}/sdk/include"
+    )
+
+    target_include_directories(slamtec_lidar_sdk PRIVATE
+            "${SLAMTEC_SDK_ROOT}/sdk/src"
+            "${SLAMTEC_SDK_ROOT}/sdk/src/dataunpacker"
+            "${SLAMTEC_SDK_ROOT}/sdk/src/dataunpacker/unpacker"
+    )
+
+    target_link_libraries(slamtec_lidar_sdk PUBLIC
+            Threads::Threads
+    )
+
+    if(WIN32)
+        target_link_libraries(slamtec_lidar_sdk PUBLIC ws2_32)
+        target_compile_definitions(slamtec_lidar_sdk PRIVATE WIN32)
+    endif()
+
+    # Robot-frame transformation belongs to our driver/perception library,
+    # not to the third-party Slamtec SDK or a test executable.
+    add_library(robotcore_lidar_driver STATIC
+            src/perception/lidar/lidarDriver.cpp
+            src/perception/lidar/lidarExtrinsics.cpp
+    )
+
+    target_include_directories(robotcore_lidar_driver PUBLIC
+            "${CMAKE_CURRENT_SOURCE_DIR}/include"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../shared/include"
+    )
+
+    target_link_libraries(robotcore_lidar_driver PUBLIC
+            slamtec_lidar_sdk
+            Threads::Threads
+    )
+
+    # The Nano executable may call lidarMounts() / LidarTransform.
+    # Linking is harmless until those functions are called from main.cpp.
+    if(TARGET MPCController)
+        target_link_libraries(MPCController PRIVATE robotcore_lidar_driver)
+    endif()
+
+    # Nano-only code (UART counters, SCHED_FIFO) is guarded by __jetson_nano__
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_compile_definitions(robotcore_lidar_driver PRIVATE __jetson_nano__)
+    endif()
 endif()

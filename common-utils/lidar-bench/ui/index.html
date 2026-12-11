@@ -1,0 +1,1168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LiDAR bench</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --surface-0: #f4f4f2;
+  --surface-1: #ffffff;
+  --border: #dddddb;
+  --grid: #ececea;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --series-1: #257de0;   /* scan at the taped pose */
+  --series-2: #f47230;   /* scan at the ICP pose */
+  --map: #9a9a9a;        /* static field map, a reference, not a series */
+  --accent: #257de0;
+  --good: #008a17;
+  --critical: #d03b3c;
+  --warning-bg: #fff4d6;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --surface-0: #101010;
+    --surface-1: #191919;
+    --border: #333333;
+    --grid: #262626;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --map: #6b6b6b;
+    --accent: #338ced;
+    --good: #0aac23;
+    --critical: #eb6263;
+    --warning-bg: #3a3014;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --surface-0: #101010;
+  --surface-1: #191919;
+  --border: #333333;
+  --grid: #262626;
+  --text-primary: #efefef;
+  --text-secondary: #9c9c9c;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --map: #6b6b6b;
+  --accent: #338ced;
+  --good: #0aac23;
+  --critical: #eb6263;
+  --warning-bg: #3a3014;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--surface-0); color: var(--text-primary); }
+header { display: flex; align-items: center; gap: 20px; padding: 10px 20px; background: var(--surface-1); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5; }
+header h1 { font-size: 16px; margin: 0; }
+nav { display: flex; gap: 4px; }
+nav button { border: 0; background: none; padding: 6px 12px; border-radius: 6px; color: var(--text-secondary); font: inherit; cursor: pointer; }
+nav button.on { background: var(--surface-0); color: var(--text-primary); font-weight: 600; }
+#status { margin-left: auto; color: var(--text-secondary); font-size: 13px; }
+main { padding: 20px; max-width: 1400px; margin: 0 auto; }
+section { display: none; }
+section.on { display: block; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+.card h2 { font-size: 15px; margin: 0 0 12px; }
+.row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text-secondary); }
+label.inline { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; color: var(--text-primary); }
+input, select, textarea { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; }
+input[type=number] { width: 110px; }
+input[type=checkbox], input[type=radio] { padding: 0; }
+textarea { width: 100%; min-height: 54px; font-family: ui-monospace, monospace; font-size: 12px; }
+button.btn { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:disabled { opacity: .45; cursor: default; }
+.hint { color: var(--text-secondary); font-size: 13px; margin: 8px 0 0; }
+.note { background: var(--warning-bg); border-radius: 6px; padding: 8px 12px; font-size: 13px; margin: 8px 0; }
+pre.log { background: var(--surface-0); border: 1px solid var(--border); border-radius: 6px; padding: 10px; font: 12px/1.4 ui-monospace, monospace; max-height: 420px; overflow: auto; white-space: pre; margin: 10px 0 0; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th { text-align: left; font-weight: 600; color: var(--text-secondary); border-bottom: 1px solid var(--border); padding: 5px 8px; position: sticky; top: 0; background: var(--surface-1); }
+td { border-bottom: 1px solid var(--grid); padding: 4px 8px; font-variant-numeric: tabular-nums; }
+td.num, th.num { text-align: right; }
+tr.cur td { background: var(--surface-0); font-weight: 600; }
+tr.click { cursor: pointer; }
+.scroll { max-height: 300px; overflow: auto; }
+.tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--border); color: var(--text-secondary); }
+.ok { color: var(--good); }
+.bad { color: var(--critical); }
+.split { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; }
+@media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
+#canvasWrap { position: relative; height: 620px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: var(--surface-1); }
+canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+canvas.dragging { cursor: grabbing; }
+#tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: 6px 9px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.15); display: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; margin-top: 8px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.kv dt { color: var(--text-secondary); }
+.kv dd { margin: 0; text-align: right; }
+.sugg td:nth-child(3) { font-weight: 600; }
+.plan details { border-top: 1px solid var(--grid); padding: 8px 0; }
+.plan details:first-of-type { border-top: 0; }
+.plan summary { display: flex; align-items: baseline; gap: 10px; cursor: pointer; list-style: none; font-weight: 600; }
+.plan summary::-webkit-details-marker { display: none; }
+.plan summary input { flex: none; transform: translateY(2px); }
+.plan summary .tag { font-weight: 400; margin-left: auto; flex: none; }
+.plan .tag.ready { color: var(--good); border-color: var(--good); }
+.plan .tag.todo { color: var(--critical); border-color: var(--critical); }
+.plan details.done summary span.t { text-decoration: line-through; color: var(--text-secondary); }
+.plan .body { padding: 6px 0 4px 26px; font-size: 13px; }
+.plan .body p { margin: 4px 0; }
+.plan .body ol, .plan .body ul { margin: 4px 0; padding-left: 20px; }
+.plan .consts { color: var(--text-secondary); }
+.plan code { font: 12px ui-monospace, monospace; background: var(--surface-0); padding: 1px 4px; border-radius: 4px; }
+#planProgress { color: var(--text-secondary); font-size: 13px; font-weight: 400; margin-left: 8px; }
+</style>
+</head>
+<body class="viz-root">
+<header>
+  <h1>LiDAR bench</h1>
+  <nav>
+    <button data-tab="record" class="on">Record</button>
+    <button data-tab="analyze">Analyze</button>
+    <button data-tab="view">View</button>
+    <button data-tab="robot">Robot tests</button>
+  </nav>
+  <span id="status"></span>
+  <button class="btn" id="themeBtn" title="Light or dark">Theme</button>
+</header>
+<main>
+
+<!-- ============================== RECORD ============================== -->
+<section id="tab-record" class="on">
+  <div class="card">
+    <h2>Record a run</h2>
+    <div id="recordOff" class="note" style="display:none"></div>
+    <div class="row">
+      <label>Test
+        <select id="preset">
+          <option value="health">1. Health (sensor still)</option>
+          <option value="range">2. Range noise (wall at a taped distance)</option>
+          <option value="bearing">3. Bearing zero (wall at a known bearing)</option>
+          <option value="pose">4. ICP pose (taped field pose)</option>
+          <option value="robot">5. Robot pose (sensor on the robot)</option>
+          <option value="self">6. Self-filter (robot in open space)</option>
+          <option value="other">Other</option>
+        </select>
+      </label>
+      <label>Port
+        <select id="port"></select>
+      </label>
+      <button class="btn" id="portRefresh" title="Look for ports again">↻</button>
+      <label>Sensor
+        <select id="sensor"><option value="0">0</option><option value="1">1</option></select>
+      </label>
+      <label>Seconds <input type="number" id="seconds" min="1" step="1"></label>
+      <label class="inline"><input type="checkbox" id="healthOnly"> Health only (no sweeps.csv)</label>
+    </div>
+    <p class="hint" id="presetHint"></p>
+    <div class="row" id="presetFields" style="margin-top:12px"></div>
+    <div class="row" style="margin-top:12px">
+      <label style="flex:1">Run name (folder in the runs folder)
+        <input id="runName" style="width:100%">
+      </label>
+    </div>
+    <div style="margin-top:12px">
+      <label>Extra setup, key=value per line
+        <textarea id="extraSets" placeholder="height_in=1.5"></textarea>
+      </label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn primary" id="recStart">Start recording</button>
+      <button class="btn" id="recStop" disabled>Stop</button>
+      <span id="recState" class="hint" style="margin:0"></span>
+    </div>
+    <pre class="log" id="recLog" style="display:none"></pre>
+  </div>
+</section>
+
+<!-- ============================== ANALYZE ============================== -->
+<section id="tab-analyze">
+  <div class="card">
+    <h2>Runs</h2>
+    <div class="row" style="margin-bottom:8px">
+      <button class="btn" data-select="all">All</button>
+      <button class="btn" data-select="none">None</button>
+      <button class="btn" data-select="wall">Wall runs</button>
+      <button class="btn" data-select="pose">Pose runs</button>
+      <button class="btn" data-select="robot">Robot pose runs</button>
+      <button class="btn" data-select="self">Self-filter runs</button>
+      <button class="btn" data-select="bearing">Bearing runs</button>
+      <button class="btn" data-select="health">Health runs</button>
+      <button class="btn" id="runsRefresh">↻ Refresh</button>
+      <span class="hint" id="runsDir" style="margin:0"></span>
+    </div>
+    <div class="scroll">
+      <table id="runsTable">
+        <thead><tr><th></th><th>Run</th><th>Kind</th><th>Setup</th><th class="num">Sweeps</th><th>Recorded</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Analyze</h2>
+    <div class="row">
+      <label>Subcommand
+        <select id="cmd">
+          <option value="health">health</option>
+          <option value="range">range</option>
+          <option value="bearing">bearing</option>
+          <option value="icp">icp</option>
+          <option value="converge">converge</option>
+          <option value="timing">timing</option>
+          <option value="voxel">voxel</option>
+          <option value="mount">mount</option>
+          <option value="cross">cross</option>
+          <option value="height">height</option>
+          <option value="mask">mask</option>
+        </select>
+      </label>
+      <div class="row" id="cmdFlags"></div>
+    </div>
+    <p class="hint" id="cmdHint"></p>
+    <div class="row" style="margin-top:12px">
+      <button class="btn primary" id="benchRun">Run</button>
+      <button class="btn" id="benchStop" disabled>Stop</button>
+      <span id="benchState" class="hint" style="margin:0"></span>
+    </div>
+    <div id="psiOffer" class="note" style="display:none"></div>
+    <div id="suggWrap" style="display:none; margin-top:14px">
+      <h2>Suggested constants</h2>
+      <table class="sugg"><thead><tr><th>Constant</th><th class="num">Now</th><th class="num">Data says</th><th>Why</th></tr></thead><tbody></tbody></table>
+    </div>
+    <pre class="log" id="benchLog" style="display:none"></pre>
+  </div>
+</section>
+
+<!-- ============================== ROBOT TESTS ============================== -->
+<section id="tab-robot">
+  <div class="card">
+    <h2>On-robot tests, both C1s<span id="planProgress"></span></h2>
+    <p class="hint" style="margin-top:0">Do these in order once the C1s are on the robot. Ticks are saved in this browser. A green <span class="tag ready">ready</span> tag means the bench can already do it, a red <span class="tag todo">needs tool</span> tag means the bench or the full stack needs something new first.</p>
+    <div class="note"><b>From the bench so far (C1 #1, on its box):</b> health clean, range noise 0.045 in, a fixed −0.5 in range offset, C1 zero offset about 1.6° from the ICP psi sweep (bearing corner said 2.0–2.6°). ICP poses: 0.56 in, 1.1° rms. Suggested <code>LIDAR_COV_FLOOR_XY_IN</code> 0.6, <code>LIDAR_COV_FLOOR_RAD</code> 0.015. Full notes in <code>~/Desktop/lidar_results.md</code> on the desktop.</div>
+  </div>
+
+  <div class="card plan">
+    <h2>A. Second C1 and wiring</h2>
+
+    <details data-id="ident"><summary><input type="checkbox"><span class="t">1. Tell the two C1s apart</span><span class="tag ready">ready</span></summary><div class="body">
+      <p>The <code>/dev/ttyUSB0</code> and <code>ttyUSB1</code> names can swap on a reboot, so pin each sensor to its USB serial.</p>
+      <ol>
+        <li>Plug in one C1 alone and run <code>ls -l /dev/serial/by-id/</code>. Write down its name and stick a "0" label on that sensor. Repeat for the other as "1".</li>
+        <li>From now on pick the <code>/dev/serial/by-id/…</code> port in Record (listed first) and set Sensor to 0 or 1 to match the label.</li>
+        <li>Name runs with the sensor in them, like <code>s1_health</code>, <code>s0_bearing</code>.</li>
+      </ol>
+    </div></details>
+
+    <details data-id="health1"><summary><input type="checkbox"><span class="t">2. Health of C1 #2</span><span class="tag ready">ready</span></summary><div class="body">
+      <p>Same as the first bench test: 10 min still, then 3 short runs right after replugging it. Analyze with <code>health</code>.</p>
+      <p>Any dropped sweeps, read errors or restarts means its cable or adapter is bad. Its slowest start-to-first-sweep has to fit in <code>startupGraceUs</code> (6 s).</p>
+      <p class="consts">Checks: <code>LidarConfig::minPoints</code>, <code>timeoutUs</code>, <code>startupGraceUs</code> hold for both sensors.</p>
+    </div></details>
+
+    <details data-id="healthboth"><summary><input type="checkbox"><span class="t">3. Both C1s at once, on robot power</span><span class="tag ready">ready</span></summary><div class="body">
+      <p>Run two recorders at the same time, one per sensor, 5 min each, with both C1s powered the way they will be in a match. Open the page in two browser tabs and start one sensor in each, the server allows one recording per port.</p>
+      <p>Both health results should look like the single-sensor ones. Drops only when both run point at USB bandwidth, power, or the Nano's CPU.</p>
+      <p>Then drive the robot around for a minute while recording, and check again. Motor noise can show up as read errors.</p>
+    </div></details>
+
+    <details data-id="range1"><summary><input type="checkbox"><span class="t">4. Range offset of C1 #2</span><span class="tag ready">ready</span></summary><div class="body">
+      <p>One 30 s wall run at 48 in, squared, taped to the spin axis, before it goes on the robot. Analyze with <code>range</code>.</p>
+      <p>C1 #1 reads about 0.5 in short. If #2 has a different offset, the LiDAR code needs a per-sensor range offset, which it doesn't have yet.</p>
+    </div></details>
+  </div>
+
+  <div class="card plan">
+    <h2>B. Mounting</h2>
+
+    <details data-id="height"><summary><input type="checkbox"><span class="t">5. Scan height and level</span><span class="tag ready">ready</span></summary><div class="body">
+      <ol>
+        <li>Measure from the floor to the middle of each C1's window. Both must be the same, the code refuses to build otherwise.</li>
+        <li>Check each one is level: record 30 s squared to a wall about 130 in away. Over 90% returned means level. Under half means it's tilted, shim it.</li>
+        <li>Load the map at that height. If it warns the height is near a slice edge, a small tilt can see the next slice (wall top or a goal part).</li>
+        <li>Once there are robot pose runs (test 8), run <code>height</code> on them. The runs' own slice should land closest to the tape. If another slice does, remeasure the height or level the C1.</li>
+      </ol>
+      <p class="consts">Sets: <code>LIDAR_0_HEIGHT_IN</code>, <code>LIDAR_1_HEIGHT_IN</code>. Checks: <code>LIDAR_STATIC_EDGE_WARN_IN</code>.</p>
+    </div></details>
+
+    <details data-id="mountxy"><summary><input type="checkbox"><span class="t">6. Mount position, by tape</span><span class="tag ready">ready</span></summary><div class="body">
+      <p>Robot frame: x to the right, y forward, measured from the EKF origin (ask the EKF team which point on the robot that is, it has to match the footprint and odometry).</p>
+      <ol>
+        <li>For each C1, measure from the EKF origin to the spin axis, sideways (x) and forward (y), to 1/16 in.</li>
+        <li>Measure both twice from different reference edges. They should agree within 1/16 in.</li>
+      </ol>
+      <p class="consts">Sets: <code>LIDAR_0_X_IN</code>, <code>LIDAR_0_Y_IN</code>, <code>LIDAR_1_X_IN</code>, <code>LIDAR_1_Y_IN</code>.</p>
+    </div></details>
+
+    <details data-id="psi"><summary><input type="checkbox"><span class="t">7. Mount yaw plus C1 zero (psi), bearing test</span><span class="tag ready">ready</span></summary><div class="body">
+      <p>On the robot, the bearing test gives the full psi in one go: mount yaw plus the C1's own zero offset.</p>
+      <ol>
+        <li>Square the robot (not the sensor) in a field corner, with a wall on its left and one in front. Square it against the wall with two measurements per side.</li>
+        <li>For each C1, record 30 s with <code>wall_bearing_deg</code> −90, <code>wall2_bearing_deg</code> 0 and the taped <code>wall_in</code> from that C1's spin axis.</li>
+        <li>Re-square and record 2 more. Analyze with <code>bearing</code>, the runs should agree within half a degree.</li>
+        <li>Sign check: a target on the robot's left reads about −90°.</li>
+        <li>If the corner reads far from 90°, don't trust it: use test 8 to settle psi.</li>
+      </ol>
+      <p class="consts">Sets: <code>LIDAR_0_PSI_RAD</code>, <code>LIDAR_1_PSI_RAD</code> (deg × π/180).</p>
+    </div></details>
+
+    <details data-id="psiicp"><summary><input type="checkbox"><span class="t">8. Mount check with ICP at taped robot poses</span><span class="tag ready">ready</span></summary><div class="body">
+      <p>Same idea as the bench ICP poses and the psi sweep, but the robot is taped, not the sensor. About 8 poses per sensor, 10 s each, across the field, a few headings, one along a wall.</p>
+      <ol>
+        <li>Do tests 10 and 11 first so the self-filter is set, robot pose runs drop the robot's own returns the same way.</li>
+        <li>Record with the "5. Robot pose" preset. Tape the robot's EKF origin and heading, not the sensor.</li>
+        <li>Run <code>mount</code> on them. Each run's dx, dy, dpsi should be within 0.5 in and 0.5°, with no warnings.</li>
+        <li>Put the suggested values in, then run <code>icp</code> on the same runs: bias near 0, rms close to the bench numbers.</li>
+      </ol>
+      <p class="consts">Refines: <code>LIDAR_n_X_IN</code>, <code>_Y_IN</code>, <code>_PSI_RAD</code>. Also redo <code>LIDAR_COV_FLOOR_XY_IN</code> and <code>_RAD</code> from these runs.</p>
+    </div></details>
+
+    <details data-id="cross"><summary><input type="checkbox"><span class="t">9. The two C1s agree</span><span class="tag ready">ready</span></summary><div class="body">
+      <p>With test 8's mounts in, ICP on each sensor alone at the same robot pose should give the same robot pose, within about the floors (0.6 in, 1°). A steady gap means one sensor's mount is off.</p>
+      <ol>
+        <li>At 3 or more taped robot poses, record a robot pose run from each sensor without moving the robot. The taped pose must be typed the same for both.</li>
+        <li>Run <code>cross</code> on all of them. The gap columns are sensor 1's robot pose seen from sensor 0's, in the robot frame.</li>
+        <li>If it warns, run <code>mount</code> again for the sensor it names.</li>
+      </ol>
+      <p>Both scans merged, which is how the robot runs, still needs the full stack.</p>
+    </div></details>
+  </div>
+
+  <div class="card plan">
+    <h2>C. Self-filter</h2>
+
+    <details data-id="mask"><summary><input type="checkbox"><span class="t">10. Mask angles (bearings the robot blocks)</span><span class="tag ready">ready</span></summary><div class="body">
+      <ol>
+        <li>Do test 11 first, the masks only need to cover what the footprint doesn't.</li>
+        <li>Put the robot in open space, nothing within 3 ft except the robot itself. Record 30 s per sensor with the "6. Self-filter" preset.</li>
+        <li>Move the cascade and any moving parts through their full range while recording. A mask has to cover where they can be, not just where they sit.</li>
+        <li>Run <code>mask</code> on the self-filter runs. It lists each bearing range with robot returns outside the footprint, with 2° of margin, and prints them as <code>blockedBearings</code> lines and a <code>--masks-deg</code> value.</li>
+        <li>If a range's robot frame box sits just outside the footprint, it's a part sticking out: grow the footprint instead of masking, or keep the mask.</li>
+        <li>Check in View, Sensor frame, with the masks typed in: shaded wedges are the masks, gray points are dropped.</li>
+        <li>Wedges with no returns at all are listed too. Nothing to mask there, but the robot can't see the field through them.</li>
+      </ol>
+      <p class="consts">Sets: <code>blockedBearings</code> per sensor in <code>LidarExtrinsics</code> (start and end, radians). Check: <code>LIDAR_MASK_EPSILON_RAD</code>.</p>
+    </div></details>
+
+    <details data-id="footprint"><summary><input type="checkbox"><span class="t">11. Footprint</span><span class="tag ready">ready</span></summary><div class="body">
+      <ol>
+        <li>Measure from the EKF origin to the robot's outermost point at scan height: front, rear, left, right. Include bumpers and anything that sticks out.</li>
+        <li>Type them into View's Footprint box and load a self-filter run (test 10): the dashed box is the footprint plus margin, and every robot return inside it should be gray. <code>mask</code> takes the same values with <code>--footprint</code>, so they can be tried before they go in.</li>
+        <li>If parts stick out past the box only at some bearings, mask those bearings in test 10 instead of growing the box.</li>
+      </ol>
+      <p class="consts">Sets: <code>LIDAR_FOOTPRINT_FRONT_IN</code>, <code>_REAR_IN</code>, <code>_LEFT_IN</code>, <code>_RIGHT_IN</code>, <code>_MARGIN_IN</code>.</p>
+    </div></details>
+
+    <details data-id="rmin"><summary><input type="checkbox"><span class="t">12. Minimum range</span><span class="tag ready">ready</span></summary><div class="body">
+      <p>With the mask and footprint set, find the closest real (not robot) return that's still accurate. The bench says the C1 gets sparse but accurate at 6 in. Set it just under the closest point the footprint allows the robot to be from a wall.</p>
+      <p><code>mask</code> prints the distance from each sensor to the nearest footprint edge and suggests the smaller one. Anything closer is inside the footprint anyway.</p>
+      <p class="consts">Sets: <code>LIDAR_R_MIN_IN</code>.</p>
+    </div></details>
+  </div>
+
+  <div class="card plan">
+    <h2>D. Timing</h2>
+
+    <details data-id="latency"><summary><input type="checkbox"><span class="t">13. Scan to odometry time offset</span><span class="tag todo">needs tool</span></summary><div class="body">
+      <p>A wrong time offset shows up as heading error that grows with turn speed.</p>
+      <ol>
+        <li>Spin the robot in place in the middle of the field at a steady speed, both ways, for 20 s each. Record the LiDAR and the odometry pose at the same time.</li>
+        <li>Shift the LiDAR timestamps until ICP's heading lines up with odometry's. That shift is the latency.</li>
+        <li>Check: after the fix, the heading error is the same spinning left, spinning right and standing still.</li>
+      </ol>
+      <p><b>Needs:</b> the recorder only records the LiDAR. This needs the full stack logging odometry poses with the same clock, and a bench subcommand for the shift.</p>
+      <p class="consts">Sets: <code>LidarConfig::latencyUs</code>. Checks: <code>LIDAR_POSE_EXTRAPOLATE_US</code>, <code>LIDAR_POSE_BUFFER_CAPACITY</code>.</p>
+    </div></details>
+
+    <details data-id="timing"><summary><input type="checkbox"><span class="t">14. Frame time with two sensors</span><span class="tag ready">ready</span></summary><div class="body">
+      <p>Run <code>timing</code> on the Nano on robot pose runs from both sensors. The whole frame, both scans, has to finish well inside one 100 ms sweep with the rest of the Nano's load (EKFs, MPC) running.</p>
+      <p class="consts">Decides: <code>LIDAR_ICP_MAX_ITERS</code>, <code>LIDAR_RELOC_ENABLED</code>, <code>LIDAR_MAX_SCAN_SAMPLES</code> (1024 is enough).</p>
+    </div></details>
+  </div>
+
+  <div class="card plan">
+    <h2>E. Driving</h2>
+
+    <details data-id="motion"><summary><input type="checkbox"><span class="t">15. Motion logs</span><span class="tag todo">needs tool</span></summary><div class="body">
+      <p>Drive a match-like path for 1–2 min, with game objects on the field and a robot or person moving near it. Record both sensors and odometry.</p>
+      <p>Replay it to tune what the static bench can't: voxel sizes on moving scans, the adaptive threshold, the dynamic map, re-localization after a bump.</p>
+      <p><b>Needs:</b> odometry logging (test 13) and a replay subcommand.</p>
+      <p class="consts">Tunes: <code>LIDAR_VOXEL_IN</code>, <code>_ALPHA</code>, <code>_BETA</code>, <code>LIDAR_TAU_0</code>, <code>LIDAR_THRESHOLD_DECAY</code>, <code>LIDAR_DYN_*</code>, <code>LIDAR_GATE_MAX_CORRECTION_*</code>, <code>LIDAR_WIDE_RETRY_*</code>, <code>LIDAR_RELOC_*</code>.</p>
+    </div></details>
+
+    <details data-id="venue"><summary><input type="checkbox"><span class="t">16. Venue wall offsets</span><span class="tag ready">ready</span></summary><div class="body">
+      <p>At each new field, a few taped robot poses (test 8). If every pose leans the same way, a wall sits off from the map. Put the offset in a venue file.</p>
+      <p class="consts">Sets: <code>config/field_overrides/&lt;venue&gt;.yaml</code>, <code>LIDAR_STATIC_VENUE_FILE</code>.</p>
+    </div></details>
+
+    <details data-id="ekf"><summary><input type="checkbox"><span class="t">17. Hand off to the EKF team</span><span class="tag ready">ready</span></summary><div class="body">
+      <p>Give them the floors from test 8 and the motion logs. The final floors come from the NIS of the LiDAR updates in their filter, not from the bench.</p>
+      <p class="consts">Theirs: <code>FULL_EKF_ICP_MIN_*</code> (kept at or below our floors).</p>
+    </div></details>
+  </div>
+</section>
+
+<!-- ============================== VIEW ============================== -->
+<section id="tab-view">
+  <div class="card">
+    <div class="row">
+      <label>Run <select id="viewRun"></select></label>
+      <label>C1 zero offset, psi (deg) <input type="number" id="viewPsi" step="0.01"></label>
+      <label>Masks (deg, on-robot runs) <input id="viewMasks" placeholder="start:end,…" style="width:160px"></label>
+      <label>Footprint (in) <input id="viewFootprint" placeholder="front,rear,left,right" style="width:150px"></label>
+      <button class="btn primary" id="viewLoad">Load</button>
+      <span class="hint" id="viewState" style="margin:0"></span>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn" id="play" disabled>▶ Play</button>
+      <label style="flex:1">Sweep <input type="range" id="sweep" min="0" max="0" value="0" disabled style="width:100%"></label>
+      <label class="inline"><input type="radio" name="frame" value="field" checked> Field</label>
+      <label class="inline"><input type="radio" name="frame" value="sensor"> Sensor</label>
+      <label class="inline"><input type="checkbox" id="layMap" checked> Map</label>
+      <label class="inline"><input type="checkbox" id="layTaped" checked> At taped pose</label>
+      <label class="inline"><input type="checkbox" id="layIcp" checked> At ICP pose</label>
+      <label class="inline"><input type="checkbox" id="layRobot" checked> Robot</label>
+      <button class="btn" id="fit">Fit</button>
+    </div>
+  </div>
+  <div class="split">
+    <div>
+      <div id="canvasWrap"><canvas id="cv"></canvas><div id="tip"></div></div>
+      <div class="legend" id="legend"></div>
+      <p class="hint">Drag to pan, scroll to zoom, double-click to fit. Field frame: +x away from the red driver station, +y to its left, heading 0 along +y and clockwise.</p>
+    </div>
+    <div>
+      <div class="card"><h2 id="infoTitle">Sweep</h2><dl class="kv" id="info"></dl></div>
+      <div class="card"><h2>All loaded sweeps</h2><dl class="kv" id="summary"></dl></div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>ICP per sweep (error is ICP minus the taped pose)</h2>
+    <div class="scroll">
+      <table id="sweepTable">
+        <thead><tr><th class="num">Sweep</th><th class="num">Points</th><th class="num">dx (in)</th><th class="num">dy (in)</th><th class="num">dθ (deg)</th><th>Converged</th><th class="num">Static / all matches</th><th class="num">Residual (in)</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+</main>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => Array.from(document.querySelectorAll(s));
+const DEG = 180 / Math.PI;
+let info = {}, runs = [], psiDeg = localStorage.getItem("psiDeg") || "";
+
+/* ---------------- shared ---------------- */
+
+function status(text, bad) {
+  const el = $("#status");
+  el.textContent = text || "";
+  el.className = bad ? "bad" : "";
+}
+
+async function api(path, body) {
+  const res = await fetch(path, body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const text = await res.text();
+  let data;
+  try { data = JSON.parse(text); } catch (e) { throw new Error(text.slice(0, 200)); }
+  if (!res.ok || (data && data.error)) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+// polls a job until it ends, calling onUpdate with its state each time
+function pollJob(id, onUpdate) {
+  return new Promise((resolve) => {
+    const tick = async () => {
+      try {
+        const st = await api("/api/job?id=" + id);
+        onUpdate(st);
+        if (st.running) setTimeout(tick, 500); else resolve(st);
+      } catch (e) { status(e.message, true); resolve(null); }
+    };
+    tick();
+  });
+}
+
+function setPsi(v) {
+  psiDeg = String(v);
+  localStorage.setItem("psiDeg", psiDeg);
+  $("#viewPsi").value = psiDeg;
+  const f = $("#flag-psi-deg");
+  if (f) f.value = psiDeg;
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+}
+
+function runKind(r) {
+  if (r.meta.health_only === "1") return "health";
+  if ("x_in" in r.meta) return r.meta.robot_pose === "1" ? "robot" : "pose";
+  if (r.meta.on_robot === "1") return "self";
+  // a second wall, or a wall that isn't straight ahead, is a bearing run
+  if ("wall2_bearing_deg" in r.meta || ("wall_bearing_deg" in r.meta && Number(r.meta.wall_bearing_deg) !== 0)) return "bearing";
+  if ("wall_in" in r.meta || "wall_bearing_deg" in r.meta) return "wall";
+  return "";
+}
+
+function runSetup(r) {
+  const m = r.meta, parts = [];
+  if ("x_in" in m) parts.push(`${m.robot_pose === "1" ? "robot " : ""}(${m.x_in}, ${m.y_in}) at ${m.theta_deg}°`);
+  if ("sensor" in m && m.sensor !== "0") parts.push(`sensor ${m.sensor}`);
+  if ("wall_in" in m) parts.push(`wall ${m.wall_in} in`);
+  if ("wall_bearing_deg" in m) parts.push(`at ${m.wall_bearing_deg}°`);
+  if ("aim_deg" in m) parts.push(`aim ${m.aim_deg}°`);
+  if ("wall2_bearing_deg" in m) parts.push(`2nd ${m.wall2_bearing_deg}°`);
+  if ("height_in" in m) parts.push(`h ${m.height_in} in`);
+  return parts.join(", ");
+}
+
+/* ---------------- tabs and theme ---------------- */
+
+$$("nav button").forEach((b) => b.addEventListener("click", () => {
+  $$("nav button").forEach((x) => x.classList.toggle("on", x === b));
+  $$("section").forEach((s) => s.classList.toggle("on", s.id === "tab-" + b.dataset.tab));
+  if (b.dataset.tab === "view") requestAnimationFrame(resizeCanvas);
+}));
+
+/* ---------------- robot test checklist ---------------- */
+
+const planChecks = JSON.parse(localStorage.getItem("robotChecks") || "{}");
+function planProgress() {
+  const all = $$(".plan details");
+  const done = all.filter((d) => planChecks[d.dataset.id]).length;
+  $("#planProgress").textContent = `${done} of ${all.length} done`;
+}
+$$(".plan details").forEach((d) => {
+  const box = d.querySelector("summary input");
+  box.checked = !!planChecks[d.dataset.id];
+  d.classList.toggle("done", box.checked);
+  // a click on the box ticks it without opening or closing the test
+  box.addEventListener("click", (e) => e.stopPropagation());
+  box.addEventListener("change", () => {
+    planChecks[d.dataset.id] = box.checked;
+    localStorage.setItem("robotChecks", JSON.stringify(planChecks));
+    d.classList.toggle("done", box.checked);
+    planProgress();
+  });
+});
+planProgress();
+
+const savedTheme = localStorage.getItem("theme");
+if (savedTheme) document.documentElement.dataset.theme = savedTheme;
+$("#themeBtn").addEventListener("click", () => {
+  const dark = getComputedStyle(document.body).colorScheme === "dark";
+  document.documentElement.dataset.theme = dark ? "light" : "dark";
+  localStorage.setItem("theme", document.documentElement.dataset.theme);
+  draw();
+});
+
+/* ---------------- record ---------------- */
+
+const PRESETS = {
+  health: {
+    seconds: 600, healthOnly: true, fields: [],
+    hint: "Sensor still anywhere. 10 minutes of health counters. Also record a few short runs right after power-on, so the startup grace covers a cold start.",
+    name: () => "health",
+  },
+  range: {
+    seconds: 30, healthOnly: false,
+    fields: [["wall_in", "Wall distance (in)", "24"], ["wall_bearing_deg", "Square-on bearing (deg)", "0"], ["aim_deg", "Window center (deg, blank = square-on)", ""]],
+    hint: "Square the sensor to a wall face, tape the perpendicular distance from its center. One run each at about 6, 12, 24, 48, 96 and 130 in. For slants keep it square and set the window center to 30 or 60.",
+    name: (v) => "wall_" + v.wall_in + (v.aim_deg ? "_aim" + v.aim_deg : ""),
+  },
+  bearing: {
+    seconds: 30, healthOnly: false,
+    fields: [["wall_bearing_deg", "Wall bearing (deg, −90 = left)", "-90"], ["wall_in", "Wall distance (in)", "24"], ["wall2_bearing_deg", "Second wall (deg, blank = none)", "0"]],
+    hint: "Square the forward mark to the field, a wall straight on the left and ideally one in front (a corner).",
+    name: () => "bearing",
+  },
+  pose: {
+    seconds: 10, healthOnly: false,
+    fields: [["x_in", "Field x (in)", "0"], ["y_in", "Field y (in)", "0"], ["theta_deg", "Heading (deg, 90 = away from red)", "90"], ["height_in", "Scan height (in, blank = 1.5)", ""]],
+    hint: "Tape the sensor's center and heading on the field, measured from two walls. About 10 poses: center, near each corner, the middle of a long wall facing along it, next to a fixed goal, odd headings.",
+    name: (v) => `pose_${v.x_in}_${v.y_in}_${v.theta_deg}`.replace(/-/g, "m"),
+  },
+  robot: {
+    seconds: 10, healthOnly: false, fixed: {robot_pose: "1"},
+    fields: [["x_in", "Robot field x (in)", "0"], ["y_in", "Robot field y (in)", "0"], ["theta_deg", "Robot heading (deg, 90 = away from red)", "90"], ["height_in", "Scan height (in, blank = 1.5)", ""]],
+    hint: "Tape the robot's EKF origin and heading on the field, square to the walls, not the sensor. About 8 poses across the field at 2 or more headings, one along a wall. Set Sensor to match the C1. Then run mount.",
+    name: (v) => `robot_${v.x_in}_${v.y_in}_${v.theta_deg}`.replace(/-/g, "m"),
+  },
+  self: {
+    seconds: 30, healthOnly: false, fixed: {on_robot: "1"}, fields: [],
+    hint: "Robot in open space, nothing but the robot within 3 ft of either C1. Move every mechanism through its full range while it records. One run per sensor, set Sensor to match. Then run mask.",
+    name: () => "self",
+  },
+  other: {seconds: 30, healthOnly: false, fields: [], hint: "Any setup, add its keys below.", name: () => "run"},
+};
+
+function presetValues() {
+  const v = {};
+  $$("#presetFields input").forEach((i) => { v[i.dataset.key] = i.value.trim(); });
+  return v;
+}
+
+function suggestName() {
+  const p = PRESETS[$("#preset").value];
+  let base = p.name(presetValues()).replace(/[^A-Za-z0-9_.\-]/g, "_");
+  let name = base, n = 2;
+  const taken = new Set(runs.map((r) => r.name));
+  while (taken.has(name)) name = base + "_" + n++;
+  $("#runName").value = name;
+}
+
+function showPreset() {
+  const p = PRESETS[$("#preset").value];
+  $("#seconds").value = p.seconds;
+  $("#healthOnly").checked = p.healthOnly;
+  $("#presetHint").textContent = p.hint;
+  $("#presetFields").innerHTML = p.fields.map(([k, label, def]) =>
+    `<label>${esc(label)}<input type="number" step="any" data-key="${k}" value="${esc(def)}"></label>`).join("");
+  $$("#presetFields input").forEach((i) => i.addEventListener("input", suggestName));
+  suggestName();
+}
+$("#preset").addEventListener("change", showPreset);
+
+async function loadPorts() {
+  try {
+    const ports = await api("/api/ports");
+    $("#port").innerHTML = ports.length ? ports.map((p) => `<option>${esc(p)}</option>`).join("") : `<option value="">no ports found</option>`;
+  } catch (e) { status(e.message, true); }
+}
+$("#portRefresh").addEventListener("click", loadPorts);
+
+let recJob = null;
+$("#recStart").addEventListener("click", async () => {
+  const sets = Object.assign({}, PRESETS[$("#preset").value].fixed || {}, presetValues());
+  sets.label = $("#runName").value.trim();
+  for (const line of $("#extraSets").value.split("\n")) {
+    const eq = line.indexOf("=");
+    if (eq > 0) sets[line.slice(0, eq).trim()] = line.slice(eq + 1).trim();
+  }
+  try {
+    const st = await api("/api/record", {dev: $("#port").value, sensor: $("#sensor").value, name: $("#runName").value.trim(), seconds: $("#seconds").value, healthOnly: $("#healthOnly").checked, sets});
+    recJob = st.id;
+    $("#recStart").disabled = true;
+    $("#recStop").disabled = false;
+    $("#recLog").style.display = "block";
+    const end = await pollJob(st.id, (s) => {
+      $("#recLog").textContent = s.output;
+      $("#recLog").scrollTop = 1e9;
+      $("#recState").textContent = s.running ? `recording, ${s.seconds} s` : "";
+    });
+    $("#recState").innerHTML = end && end.code === 0 ? `<span class="ok">saved</span>` : `<span class="bad">ended with code ${end ? end.code : "?"}</span>`;
+    await loadRuns();
+    suggestName();
+  } catch (e) { status(e.message, true); }
+  recJob = null;
+  $("#recStart").disabled = !info.record;
+  $("#recStop").disabled = true;
+});
+$("#recStop").addEventListener("click", () => recJob && api("/api/stop", {id: recJob}));
+
+/* ---------------- analyze ---------------- */
+
+const FLAGS = {
+  "psi-deg": ["C1 zero offset (deg)", ""],
+  "window-deg": ["Window half width (deg)", ""],
+  "gate-in": ["Wall gate (in)", "3 or 5%"],
+  "rmin": ["Min range (in)", ""],
+  "rmax": ["Max range (in)", ""],
+  "map": ["Map file", "checkout's field_3d"],
+  "venue": ["Venue offsets file", ""],
+  "height": ["Scan height (in)", "from each run"],
+  "tau": ["ICP tau (in)", "LIDAR_TAU_MIN"],
+  "every": ["Every Nth sweep", "1"],
+  "sweeps-per-run": ["Sweeps per run", ""],
+  "max-in": ["Max offset (in)", "18"],
+  "max-deg": ["Max offset (deg)", "30"],
+  "tol-in": ["Tolerance (in)", "1"],
+  "tol-deg": ["Tolerance (deg)", "1"],
+  "offset-in": ["Guess offset (in)", "2"],
+  "offset-deg": ["Guess offset (deg)", "2"],
+  "mount-x": ["Mount x (in, robot runs)", "LIDAR_n_X_IN"],
+  "mount-y": ["Mount y (in, robot runs)", "LIDAR_n_Y_IN"],
+  "mount-psi-deg": ["Mount psi (deg, robot runs)", "LIDAR_n_PSI_RAD"],
+  "passes": ["Passes", "2"],
+  "masks-deg": ["Masks (deg, start:end,…)", "none"],
+  "footprint": ["Footprint (in, front,rear,left,right)", "LIDAR_FOOTPRINT_*"],
+  "footprint-margin": ["Footprint margin (in)", "LIDAR_FOOTPRINT_MARGIN_IN"],
+  "near-in": ["Robot within (in)", "30"],
+  "margin-deg": ["Mask margin (deg)", "2"],
+  "bin-deg": ["Bin width (deg)", "1"],
+  "min-share": ["Min share of sweeps", "0.05"],
+  "from": ["From height (in)", "0.25"],
+  "to": ["To height (in)", "11.25"],
+  "step": ["Height step (in)", "0.5"],
+};
+const TEXT_FLAGS = new Set(["map", "venue", "masks-deg", "footprint"]);
+const SELF = ["masks-deg", "footprint", "footprint-margin"];
+const COMMANDS = {
+  health: {flags: [], kind: "", hint: "Sweep rate, jitter, returns per sweep and link errors. Any run works, a long health run is best."},
+  range: {flags: ["window-deg", "gate-in", "rmin", "rmax"], kind: "wall", hint: "Range bias and noise from wall runs with wall_in. Only returns near the taped wall are fitted. near = hit something in front of the wall, past = went through or over it."},
+  bearing: {flags: ["window-deg"], kind: "bearing", hint: "The C1's bearing zero from the bearing run(s) only. Range runs measure how square the sensor was placed, not the C1."},
+  icp: {flags: ["psi-deg", "mount-x", "mount-y", "mount-psi-deg", ...SELF, "height", "venue", "map", "tau", "every"], kind: "pose", hint: "ICP against the field map from taped poses: error, covariance floors and scale, gates. Robot pose runs use the mount instead of psi, and their errors are the sensor's."},
+  converge: {flags: ["psi-deg", "mount-x", "mount-y", "mount-psi-deg", ...SELF, "sweeps-per-run", "max-in", "max-deg", "tol-in", "tol-deg", "height", "map"], kind: "pose", hint: "Which wrong starting guesses ICP still pulls in from. Slow, about 10 s per sweep, keep sweeps per run at 2–3.", defaults: {"sweeps-per-run": "3"}},
+  timing: {flags: ["psi-deg", "mount-x", "mount-y", "mount-psi-deg", ...SELF, "sweeps-per-run", "height", "map"], kind: "pose", hint: "Time per frame for each step and peak memory. Run the UI on the Nano for the real numbers."},
+  voxel: {flags: ["psi-deg", "mount-x", "mount-y", "mount-psi-deg", ...SELF, "sweeps-per-run", "offset-in", "offset-deg", "height", "map"], kind: "pose", hint: "Ranks voxel settings by failures, error and time. Static scans only, a starting point."},
+  mount: {flags: ["mount-x", "mount-y", "mount-psi-deg", ...SELF, "sweeps-per-run", "passes", "tau", "height", "venue", "map"], kind: "robot", hint: "The sensor's mount x, y and psi from robot pose runs, one answer per sensor id. Starts from the mount flags or LIDAR_n_*, a few inches and degrees off is fine. Needs 3+ runs at 2+ headings."},
+  cross: {flags: ["mount-x", "mount-y", "mount-psi-deg", ...SELF, "sweeps-per-run", "tau", "height", "venue", "map"], kind: "robot", hint: "Both sensors at the same taped robot pose should put the robot in the same place. Pick robot pose runs from both sensors, one per sensor at each pose. A steady gap means a mount is off. The mount flags apply to both sensors."},
+  height: {flags: ["psi-deg", "mount-x", "mount-y", "mount-psi-deg", ...SELF, "from", "to", "step", "sweeps-per-run", "tau", "venue", "map"], kind: "pose", hint: "Fits pose or robot pose runs against every map slice. The slice the runs are set to should land closest to the tape. If another does, the height is wrong or the C1 is tilted."},
+  mask: {flags: ["mount-x", "mount-y", "mount-psi-deg", ...SELF, "near-in", "margin-deg", "bin-deg", "min-share"], kind: "self", hint: "Bearing masks for returns within reach of the robot that the footprint doesn't drop, wedges with no returns, and the min range. Uses self-filter runs. Pass masks you already have to see what's still needed."},
+};
+
+function showCmd() {
+  const c = COMMANDS[$("#cmd").value];
+  $("#cmdHint").textContent = c.hint;
+  $("#cmdFlags").innerHTML = c.flags.map((k) => {
+    const [label, ph] = FLAGS[k];
+    const val = k === "psi-deg" ? psiDeg : ((c.defaults || {})[k] || "");
+    const type = TEXT_FLAGS.has(k) ? "text" : "number";
+    return `<label>${esc(label)}<input id="flag-${k}" data-flag="${k}" type="${type}" step="any" placeholder="${esc(ph)}" value="${esc(val)}"${type === "text" ? ' style="width:220px"' : ""}></label>`;
+  }).join("");
+  $$("#cmdFlags input").forEach((i) => i.addEventListener("change", () => { if (i.dataset.flag === "psi-deg") setPsi(i.value); }));
+}
+$("#cmd").addEventListener("change", () => { showCmd(); selectKind(COMMANDS[$("#cmd").value].kind); });
+
+function renderRuns() {
+  const keep = new Set(selectedRuns());
+  $("#runsTable tbody").innerHTML = runs.map((r) => `<tr>
+    <td><input type="checkbox" data-run="${esc(r.name)}"${keep.has(r.name) ? " checked" : ""}></td>
+    <td>${esc(r.name)}</td><td>${runKind(r) ? `<span class="tag">${runKind(r)}</span>` : ""}</td>
+    <td>${esc(runSetup(r))}</td><td class="num">${r.sweeps}</td>
+    <td>${new Date(r.mtime * 1000).toLocaleString()}</td></tr>`).join("") ||
+    `<tr><td colspan="6" class="hint">No runs yet in ${esc(info.runsDir || "")}</td></tr>`;
+  const sel = $("#viewRun"), cur = sel.value;
+  const posed = (r) => ["pose", "robot", "self"].includes(runKind(r));
+  const ordered = runs.filter((r) => r.meta.health_only !== "1").sort((a, b) => posed(b) - posed(a));
+  sel.innerHTML = ordered.map((r) => `<option value="${esc(r.name)}">${esc(r.name)}${runKind(r) ? " (" + runKind(r) + ")" : ""}</option>`).join("");
+  if (cur) sel.value = cur;
+}
+
+function selectedRuns() {
+  return $$("#runsTable tbody input:checked").map((i) => i.dataset.run);
+}
+
+function selectKind(kind) {
+  if (!kind) return;
+  $$("#runsTable tbody input").forEach((i) => { const r = runs.find((x) => x.name === i.dataset.run); i.checked = r && runKind(r) === kind; });
+}
+
+$$("[data-select]").forEach((b) => b.addEventListener("click", () => {
+  const k = b.dataset.select;
+  if (k === "all" || k === "none") $$("#runsTable tbody input").forEach((i) => { i.checked = k === "all"; });
+  else selectKind(k);
+}));
+
+async function loadRuns() {
+  try {
+    runs = await api("/api/runs");
+    renderRuns();
+  } catch (e) { status(e.message, true); }
+}
+$("#runsRefresh").addEventListener("click", loadRuns);
+
+// "  NAME   now X   data says Y   why" lines from suggest()
+function parseSuggestions(text) {
+  const out = [];
+  for (const line of text.split("\n")) {
+    const m = line.match(/^\s+(\S+)\s+now\s+(\S+)\s+data says\s+(\S+)\s+(.*)$/);
+    if (m) out.push(m.slice(1));
+  }
+  return out;
+}
+
+let benchJob = null;
+$("#benchRun").addEventListener("click", async () => {
+  const flags = {};
+  $$("#cmdFlags input").forEach((i) => { if (i.value.trim()) flags[i.dataset.flag] = i.value.trim(); });
+  const cmd = $("#cmd").value;
+  try {
+    const st = await api("/api/bench", {cmd, flags, runs: selectedRuns()});
+    benchJob = st.id;
+    $("#benchRun").disabled = true;
+    $("#benchStop").disabled = false;
+    $("#benchLog").style.display = "block";
+    $("#suggWrap").style.display = "none";
+    $("#psiOffer").style.display = "none";
+    const end = await pollJob(st.id, (s) => {
+      $("#benchLog").textContent = s.output;
+      $("#benchState").textContent = s.running ? `running, ${s.seconds} s` : "";
+    });
+    if (end) {
+      $("#benchState").innerHTML = end.code === 0 ? `<span class="ok">done in ${end.seconds} s</span>` : `<span class="bad">ended with code ${end.code}</span>`;
+      const sugg = parseSuggestions(end.output);
+      if (sugg.length) {
+        $(".sugg tbody").innerHTML = sugg.map((s) => `<tr><td><code>${esc(s[0])}</code></td><td class="num">${esc(s[1])}</td><td class="num">${esc(s[2])}</td><td>${esc(s[3])}</td></tr>`).join("");
+        $("#suggWrap").style.display = "block";
+      }
+      // if the runs disagree don't offer the offset
+      const psi = /runs disagree/.test(end.output) ? null : end.output.match(/pass --psi-deg (-?[\d.]+)/);
+      if (psi) {
+        $("#psiOffer").innerHTML = `C1 zero offset is <b>${esc(psi[1])}°</b>. <button class="btn" id="usePsi">Use it for icp, converge, timing, voxel and View</button>`;
+        $("#psiOffer").style.display = "block";
+        $("#usePsi").addEventListener("click", () => { setPsi(psi[1]); $("#psiOffer").textContent = "Saved, psi = " + psi[1] + "°"; });
+      }
+    }
+  } catch (e) { status(e.message, true); }
+  benchJob = null;
+  $("#benchRun").disabled = !info.bench;
+  $("#benchStop").disabled = true;
+});
+$("#benchStop").addEventListener("click", () => benchJob && api("/api/stop", {id: benchJob}));
+
+/* ---------------- view ---------------- */
+
+const cv = $("#cv"), ctx = cv.getContext("2d");
+let data = null, cur = 0, frame = "field", cam = {x: 0, y: 0, scale: 3}, playTimer = null, drawn = [];
+
+function css(name) { return getComputedStyle(document.body).getPropertyValue(name).trim(); }
+
+function resizeCanvas() {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  if (!r.width) return;
+  cv.width = r.width * dpr;
+  cv.height = r.height * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  draw();
+}
+window.addEventListener("resize", resizeCanvas);
+
+function size() { const r = cv.getBoundingClientRect(); return [r.width, r.height]; }
+function toScreen(x, y) { const [w, h] = size(); return [w / 2 + (x - cam.x) * cam.scale, h / 2 - (y - cam.y) * cam.scale]; }
+function toWorld(sx, sy) { const [w, h] = size(); return [cam.x + (sx - w / 2) / cam.scale, cam.y - (sy - h / 2) / cam.scale]; }
+
+// robot-frame point to the field at a pose, the same rotation as Icp
+function place(p, pose) {
+  const c = Math.cos(pose.th), s = Math.sin(pose.th);
+  return [pose.x + c * p[0] + s * p[1], pose.y - s * p[0] + c * p[1]];
+}
+
+function fit() {
+  const [w, h] = size();
+  if (frame === "field" && data && data.truth) {
+    cam = {x: 0, y: 0, scale: Math.min(w, h) / 160};
+  }
+  else {
+    let r = 24;
+    if (data) for (const p of data.sweeps[cur].pts) r = Math.max(r, Math.hypot(p[0], p[1]));
+    cam = {x: 0, y: 0, scale: Math.min(w, h) / (2.2 * r)};
+  }
+  draw();
+}
+$("#fit").addEventListener("click", fit);
+
+function poseMarker(pose, color) {
+  const [x, y] = toScreen(pose.x, pose.y);
+  const L = 14, dx = Math.sin(pose.th), dy = -Math.cos(pose.th);
+  ctx.beginPath();
+  ctx.moveTo(x + dx * L, y + dy * L);
+  ctx.lineTo(x - dx * L * 0.5 - dy * L * 0.55, y - dy * L * 0.5 + dx * L * 0.55);
+  ctx.lineTo(x - dx * L * 0.5 + dy * L * 0.55, y - dy * L * 0.5 - dx * L * 0.55);
+  ctx.closePath();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = css("--surface-1");
+  ctx.stroke();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = color;
+  ctx.stroke();
+}
+
+// colorOf(i) gives point i its own color, or null for the default
+function dots(points, color, r, kind, colorOf) {
+  points.forEach((p, i) => {
+    const [x, y] = toScreen(p[0], p[1]);
+    ctx.fillStyle = (colorOf && colorOf(i)) || color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, 2 * Math.PI);
+    ctx.fill();
+    if (kind) drawn.push({x, y, kind, w: p});
+  });
+}
+
+// self-filtered returns of the current sweep in the muted color
+function selfColor(sw) {
+  const self = new Set(sw.self || []), muted = css("--text-secondary");
+  return (i) => (self.has(i) ? muted : null);
+}
+
+// the footprint plus margin, dashed, placed at a pose
+function outline(pose) {
+  const pts = data.outline.map((p) => toScreen(...place(p, pose)));
+  ctx.save();
+  ctx.setLineDash([5, 4]);
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = css("--text-secondary");
+  ctx.beginPath();
+  pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  ctx.closePath();
+  ctx.stroke();
+  ctx.restore();
+}
+
+// mask wedges around the sensor, sensor frame, clockwise from start to end
+function maskWedges() {
+  const [ox, oy] = toScreen(0, 0), R = 150 * cam.scale;
+  ctx.save();
+  ctx.fillStyle = css("--text-secondary");
+  ctx.globalAlpha = 0.15;
+  for (const [s, e] of data.masks) {
+    ctx.beginPath();
+    ctx.moveTo(ox, oy);
+    ctx.arc(ox, oy, R, s - Math.PI / 2, (e < s ? e + 2 * Math.PI : e) - Math.PI / 2);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function draw() {
+  const [w, h] = size();
+  if (!w) return;
+  ctx.fillStyle = css("--surface-1");
+  ctx.fillRect(0, 0, w, h);
+  drawn = [];
+  ctx.font = "11px system-ui, sans-serif";
+  ctx.fillStyle = css("--text-secondary");
+  if (!data) { ctx.fillText("Pick a run and press Load", 16, 24); return; }
+  const sw = data.sweeps[cur];
+  const fieldMode = frame === "field" && data.truth;
+  ctx.strokeStyle = css("--grid");
+  ctx.lineWidth = 1;
+
+  if (fieldMode) {
+    // 24 in tiles, recessive
+    for (let g = -72; g <= 72; g += 24) {
+      let [a, b] = toScreen(g, -72), [c, d] = toScreen(g, 72);
+      ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke();
+      [a, b] = toScreen(-72, g); [c, d] = toScreen(72, g);
+      ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke();
+    }
+    const [lx, ly] = toScreen(72, -72);
+    ctx.fillText("+x →", lx - 30, ly + 14);
+    if ($("#layMap").checked) dots(data.map, css("--map"), 1.2, null);
+    // if the run is a robot pose run draw the footprint and the robot origin at the taped robot pose
+    if ($("#layRobot").checked && data.robot) {
+      outline(data.robot);
+      poseMarker(data.robot, css("--text-secondary"));
+    }
+    // ICP scan bigger underneath, so the taped scan still shows where they agree
+    if ($("#layIcp").checked && sw.icp) dots(sw.pts.map((p) => place(p, sw.icp)), css("--series-2"), 2.6, "icp", selfColor(sw));
+    if ($("#layTaped").checked) dots(sw.pts.map((p) => place(p, data.truth)), css("--series-1"), 1.4, "taped", selfColor(sw));
+    if ($("#layTaped").checked) poseMarker(data.truth, css("--series-1"));
+    if ($("#layIcp").checked && sw.icp) poseMarker(sw.icp, css("--series-2"));
+  }
+  else {
+    // range rings and bearing spokes around the sensor
+    const [ox, oy] = toScreen(0, 0);
+    for (const r of [12, 24, 48, 96, 144]) {
+      ctx.beginPath(); ctx.arc(ox, oy, r * cam.scale, 0, 2 * Math.PI); ctx.stroke();
+      ctx.fillText(r + " in", ox + 3, oy - r * cam.scale - 3);
+    }
+    for (let b = 0; b < 360; b += 30) {
+      const rad = b / DEG, R = 150 * cam.scale;
+      ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox + Math.sin(rad) * R, oy - Math.cos(rad) * R); ctx.stroke();
+    }
+    ctx.textAlign = "right";
+    ctx.fillText("0° forward", ox - 4, oy - 150 * cam.scale + 12);
+    ctx.textAlign = "left";
+    ctx.fillText("−90° left", ox - 150 * cam.scale + 4, oy - 4);
+    // if the sensor was on the robot draw the masks, the footprint and the robot origin around the sensor
+    if ($("#layRobot").checked && data.mountInv) {
+      maskWedges();
+      outline(data.mountInv);
+      poseMarker(data.mountInv, css("--text-secondary"));
+    }
+    dots(sw.pts, css("--series-1"), 1.8, "sensor", selfColor(sw));
+    poseMarker({x: 0, y: 0, th: 0}, css("--series-1"));
+  }
+  renderLegend(fieldMode);
+}
+
+function renderLegend(fieldMode) {
+  const sw = data.sweeps[cur], robot = $("#layRobot").checked && data.outline;
+  const items = fieldMode
+    ? [[$("#layMap").checked, "--map", "Field map"], [$("#layTaped").checked, "--series-1", "Scan at the taped pose ▲"], [$("#layIcp").checked && sw.icp, "--series-2", "Scan at the ICP pose ▲"]]
+    : [[true, "--series-1", "Scan, sensor frame"]];
+  items.push([sw.self && sw.self.length, "--text-secondary", "Dropped by the self-filter"]);
+  items.push([robot && (fieldMode ? data.robot : true), "--text-secondary", "Footprint + margin (dashed), robot origin ▲" + (fieldMode ? "" : ", masks (shaded)")]);
+  $("#legend").innerHTML = items.filter((i) => i[0]).map((i) => `<span><i class="sw" style="background:var(${i[1]})"></i>${i[2]}</span>`).join("");
+}
+
+function fmt(v, d) { return (v >= 0 ? "+" : "") + v.toFixed(d); }
+
+function showSweep(k) {
+  if (!data) return;
+  cur = Math.max(0, Math.min(data.sweeps.length - 1, k));
+  $("#sweep").value = cur;
+  const sw = data.sweeps[cur];
+  $("#infoTitle").textContent = `Sweep ${sw.i} (${cur + 1} of ${data.sweeps.length} loaded)`;
+  const rows = [["Returns", sw.pts.length]];
+  if (data.outline) rows.push(["Self-filtered", (sw.self || []).length]);
+  if (data.truth) rows.push(["Taped pose", `${data.truth.x.toFixed(1)}, ${data.truth.y.toFixed(1)}, ${(data.truth.th * DEG).toFixed(1)}°`]);
+  if (sw.icp) {
+    const e = icpError(sw);
+    rows.push(["ICP pose", `${sw.icp.x.toFixed(2)}, ${sw.icp.y.toFixed(2)}, ${(sw.icp.th * DEG).toFixed(2)}°`],
+      ["Error dx, dy", `${fmt(e[0], 3)}, ${fmt(e[1], 3)} in`], ["Error dθ", `${fmt(e[2] * DEG, 3)}°`],
+      ["Converged", sw.icp.conv ? `<span class="ok">yes</span>` : `<span class="bad">no</span>`],
+      ["Static / all matches", `${sw.icp.stat} / ${sw.icp.corr}`], ["Mean residual", `${sw.icp.res.toFixed(3)} in`]);
+  }
+  else rows.push(["ICP", data.truth ? "map didn't load" : "no taped pose (x_in, y_in, theta_deg)"]);
+  $("#info").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+  $$("#sweepTable tbody tr").forEach((tr, i) => tr.classList.toggle("cur", i === cur));
+  draw();
+}
+
+function icpError(sw) {
+  let dth = sw.icp.th - data.truth.th;
+  dth = Math.atan2(Math.sin(dth), Math.cos(dth));
+  return [sw.icp.x - data.truth.x, sw.icp.y - data.truth.y, dth];
+}
+
+function stats(v) {
+  const n = v.length, m = v.reduce((a, b) => a + b, 0) / n;
+  const sd = n > 1 ? Math.sqrt(v.reduce((a, b) => a + (b - m) * (b - m), 0) / (n - 1)) : 0;
+  return [m, sd];
+}
+
+function renderSweepTable() {
+  const fitted = data.sweeps.filter((s) => s.icp);
+  $("#sweepTable tbody").innerHTML = data.sweeps.map((s, k) => {
+    if (!s.icp) return `<tr class="click" data-k="${k}"><td class="num">${s.i}</td><td class="num">${s.pts.length}</td><td colspan="6" class="hint">no ICP</td></tr>`;
+    const e = icpError(s);
+    return `<tr class="click" data-k="${k}"><td class="num">${s.i}</td><td class="num">${s.pts.length}</td><td class="num">${fmt(e[0], 3)}</td><td class="num">${fmt(e[1], 3)}</td><td class="num">${fmt(e[2] * DEG, 3)}</td><td>${s.icp.conv ? "yes" : '<span class="bad">no</span>'}</td><td class="num">${s.icp.stat} / ${s.icp.corr}</td><td class="num">${s.icp.res.toFixed(3)}</td></tr>`;
+  }).join("");
+  $$("#sweepTable tbody tr").forEach((tr) => tr.addEventListener("click", () => showSweep(+tr.dataset.k)));
+  const rows = [["Sweeps loaded", `${data.sweeps.length} of ${data.totalSweeps}`], ["Returns per sweep", stats(data.sweeps.map((s) => s.pts.length))[0].toFixed(0)]];
+  if (fitted.length) {
+    const errs = fitted.map(icpError);
+    const [mx, sx] = stats(errs.map((e) => e[0])), [my, sy] = stats(errs.map((e) => e[1])), [mt, st] = stats(errs.map((e) => e[2] * DEG));
+    rows.push(["Bias dx, dy", `${fmt(mx, 3)}, ${fmt(my, 3)} in`], ["Bias dθ", `${fmt(mt, 3)}°`], ["Spread x, y", `${sx.toFixed(3)}, ${sy.toFixed(3)} in`],
+      ["Spread θ", `${st.toFixed(3)}°`], ["Converged", `${fitted.filter((s) => s.icp.conv).length} of ${fitted.length}`]);
+  }
+  $("#summary").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+}
+
+$("#viewLoad").addEventListener("click", async () => {
+  const run = $("#viewRun").value;
+  if (!run) return;
+  setPsi($("#viewPsi").value);
+  $("#viewState").textContent = "loading, fitting ICP on each sweep…";
+  stopPlay();
+  try {
+    localStorage.setItem("viewMasks", $("#viewMasks").value);
+    localStorage.setItem("viewFootprint", $("#viewFootprint").value);
+    const q = new URLSearchParams({run, psi: psiDeg, maxSweeps: 300, masks: $("#viewMasks").value, footprint: $("#viewFootprint").value});
+    const res = await fetch("/api/view?" + q);
+    const d = await res.json();
+    if (d.error) throw new Error(d.error);
+    data = d;
+    $("#viewState").textContent = data.truth ? "" : "no taped pose, showing the sensor frame";
+    $("#sweep").max = data.sweeps.length - 1;
+    $("#sweep").disabled = $("#play").disabled = data.sweeps.length === 0;
+    if (!data.truth) { frame = "sensor"; $$("[name=frame]").forEach((r) => { r.checked = r.value === "sensor"; }); }
+    renderSweepTable();
+    cur = 0;
+    fit();
+    showSweep(0);
+  } catch (e) { $("#viewState").innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
+});
+
+$("#sweep").addEventListener("input", (e) => showSweep(+e.target.value));
+$$("[name=frame]").forEach((r) => r.addEventListener("change", () => { frame = r.value; fit(); }));
+["#layMap", "#layTaped", "#layIcp", "#layRobot"].forEach((s) => $(s).addEventListener("change", draw));
+
+function stopPlay() { clearInterval(playTimer); playTimer = null; $("#play").textContent = "▶ Play"; }
+$("#play").addEventListener("click", () => {
+  if (playTimer) { stopPlay(); return; }
+  $("#play").textContent = "❚❚ Pause";
+  playTimer = setInterval(() => showSweep(cur + 1 >= data.sweeps.length ? 0 : cur + 1), 100);
+});
+
+// pan and zoom
+let drag = null;
+cv.addEventListener("mousedown", (e) => { drag = {x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y}; cv.classList.add("dragging"); });
+window.addEventListener("mouseup", () => { drag = null; cv.classList.remove("dragging"); });
+window.addEventListener("mousemove", (e) => {
+  if (!drag) return;
+  cam.x = drag.cx - (e.clientX - drag.x) / cam.scale;
+  cam.y = drag.cy + (e.clientY - drag.y) / cam.scale;
+  draw();
+});
+cv.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const r = cv.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
+  const [wx, wy] = toWorld(sx, sy);
+  cam.scale *= Math.exp(-e.deltaY * 0.0015);
+  const [nx, ny] = toWorld(sx, sy);
+  cam.x += wx - nx;
+  cam.y += wy - ny;
+  draw();
+}, {passive: false});
+cv.addEventListener("dblclick", fit);
+
+// hover: nearest scan point within 10 px
+cv.addEventListener("mousemove", (e) => {
+  const tip = $("#tip");
+  if (drag || !data) { tip.style.display = "none"; return; }
+  const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  let best = null, bd = 100;
+  for (const d of drawn) { const dd = (d.x - mx) ** 2 + (d.y - my) ** 2; if (dd < bd) { bd = dd; best = d; } }
+  if (!best) { tip.style.display = "none"; return; }
+  const sw = data.sweeps[cur];
+  const idx = drawn.filter((d) => d.kind === best.kind).indexOf(best);
+  const p = sw.pts[idx] || [0, 0];
+  const range = Math.hypot(p[0], p[1]), bearing = Math.atan2(p[0], p[1]) * DEG;
+  const where = {taped: "at the taped pose", icp: "at the ICP pose", sensor: "sensor frame"}[best.kind];
+  let html = `<b>Return ${idx}</b> (${where})<br>range ${range.toFixed(2)} in, bearing ${bearing.toFixed(1)}°`;
+  if (best.kind !== "sensor") html += `<br>field ${best.w[0].toFixed(2)}, ${best.w[1].toFixed(2)} in`;
+  if ((sw.self || []).includes(idx)) html += `<br>dropped by the self-filter`;
+  tip.innerHTML = html;
+  tip.style.display = "block";
+  tip.style.left = Math.min(mx + 14, r.width - tip.offsetWidth - 4) + "px";
+  tip.style.top = Math.max(4, my - tip.offsetHeight - 10) + "px";
+});
+cv.addEventListener("mouseleave", () => { $("#tip").style.display = "none"; });
+
+/* ---------------- start ---------------- */
+
+(async () => {
+  showPreset();
+  showCmd();
+  try {
+    info = await api("/api/info");
+    $("#runsDir").textContent = "runs folder: " + info.runsDir;
+    if (!info.record) {
+      $("#recordOff").textContent = "lidar_record isn't built here (" + info.recordPath + "). Run the UI on the Nano with the recorder built to record.";
+      $("#recordOff").style.display = "block";
+    }
+    $("#recStart").disabled = !info.record;
+    $("#benchRun").disabled = !info.bench;
+    if (!info.bench) status("lidar_bench isn't built at " + info.benchPath, true);
+  } catch (e) { status("can't reach the server: " + e.message, true); }
+  $("#viewPsi").value = psiDeg;
+  $("#viewMasks").value = localStorage.getItem("viewMasks") || "";
+  $("#viewFootprint").value = localStorage.getItem("viewFootprint") || "";
+  await Promise.all([loadRuns(), loadPorts()]);
+  suggestName();
+  resizeCanvas();
+  // ?tab=view&run=NAME opens a run straight away
+  const q = new URLSearchParams(location.search);
+  if (q.get("tab")) $(`nav button[data-tab="${q.get("tab")}"]`).click();
+  if (q.get("run")) { $("#viewRun").value = q.get("run"); $("#viewLoad").click(); }
+})();
+</script>
+</body>
+</html>
