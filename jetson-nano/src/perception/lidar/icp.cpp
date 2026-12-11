@@ -212,7 +212,8 @@ std::optional<MapPoint> Icp::match(const Eigen::Vector2d& source, double tau) co
         if (!layer) {
             return;
         }
-        auto candidate = layer->nearest(source, tau);
+        // once a nearer layer has a match, search only as far as it, a point further away can't win
+        auto candidate = layer->nearest(source, best ? bestDistance : tau);
         if (!candidate || !candidate->p.allFinite()) {
             return;
         }

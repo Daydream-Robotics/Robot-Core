@@ -6,8 +6,6 @@
 #include <string_view>
 #include <vector>
 #include <cstdint>
-#include <functional>
-#include <unordered_map>
 
 #include <Eigen/Dense>
 
@@ -15,10 +13,11 @@
 
 /**
  * @class StaticLayer
- * @brief Static field map: the walls and fixed elements from the field YAML, sampled into points on a hash grid.
+ * @brief Static field map: the walls and fixed elements from the field YAML, sampled into points on a dense grid.
  *
  * Loaded once from the file field_map_tool slice writes, plus an optional per-venue offsets file.
- * Doesn't change while the robot runs.
+ * Doesn't change while the robot runs, so load() also builds a table of each cell's distance to its nearest point,
+ * which lets nearest() skip queries with no point in reach and search only as far as the nearest point can be.
  */
 class StaticLayer : public MapLayer {
 public:
@@ -45,7 +44,8 @@ public:
     bool load(double scanHeightIn);
 
     /**
-     * @brief Nearest map point to q within maxDist, searching the cells around q.
+     * @brief Nearest map point to q within maxDist, searching the cells around q out to where the nearest point can be,
+     * from the nearest-distance table. If two points are at exactly the same distance, either may be returned.
      *
      * @param q Query point, field frame (in).
      * @param maxDist Search radius (in).
@@ -109,7 +109,7 @@ private:
     void samplePolygon(const std::vector<Eigen::Vector2d>& vertices, double spacing, const std::string& sourceName);
 
     /**
-     * @brief A cell of the hash grid.
+     * @brief A cell of the grid.
      */
     struct CellKey {
         int64_t x; ///< cell column
@@ -118,18 +118,13 @@ private:
         bool operator==(const CellKey& other) const { return x == other.x && y == other.y; }
     };
 
-    /**
-     * @brief Hash for CellKey.
-     */
-    struct CellKeyHash {
-        size_t operator()(const CellKey& key) const {
-            const size_t h1 = std::hash<int64_t>{}(key.x);
-            const size_t h2 = std::hash<int64_t>{}(key.y);
-            return h1 ^ (h2 + 0x9e3779b9 + (h1 << 6) + (h1 >> 2));
-        }
-    };
-
-    std::unordered_map<CellKey, std::vector<size_t>, CellKeyHash> m_grid; ///< indices into m_points per cell
+    CellKey m_gridOrigin{0, 0}; ///< first cell of the dense grid, the points' bounding box minus the margin and a cell
+    int64_t m_gridWidth = 0; ///< grid columns
+    int64_t m_gridHeight = 0; ///< grid rows
+    double m_gridMarginIn = 0.0; ///< distance past which m_cellNearestIn isn't known, a whole number of cells past the widest search radius (in)
+    std::vector<uint32_t> m_cellStart; ///< start of each cell's points in m_cellPoints, row by row, plus one past the last
+    std::vector<uint32_t> m_cellPoints; ///< indices into m_points, grouped by cell
+    std::vector<float> m_cellNearestIn; ///< distance from each cell's center to its nearest point (in), infinity past m_gridMarginIn
 
     /**
      * @brief Grid cell that holds a point.
@@ -140,7 +135,24 @@ private:
     CellKey cellForPoint(const Eigen::Vector2d& point) const;
 
     /**
-     * @brief Rebuilds m_grid from m_points.
+     * @brief Index of a cell in the dense grid.
+     *
+     * @param cell Grid cell.
+     * @return std::optional<size_t> Its index, nothing if it's outside the grid.
+     */
+    std::optional<size_t> cellIndex(const CellKey& cell) const;
+
+    /**
+     * @brief Rebuilds the dense grid and m_cellNearestIn from m_points.
      */
     void buildGrid();
+
+    /**
+     * @brief nearest() by checking every point, for a query past the table's margin.
+     *
+     * @param q Query point, field frame (in).
+     * @param maxDist Search radius (in).
+     * @return std::optional<MapPoint> Nothing if no point is within maxDist.
+     */
+    std::optional<MapPoint> nearestBruteForce(const Eigen::Vector2d& q, double maxDist) const;
 };
