@@ -355,11 +355,12 @@ canvas.dragging { cursor: grabbing; }
   <div class="card plan">
     <h2>D. Timing</h2>
 
-    <details data-id="latency"><summary><input type="checkbox"><span class="t">13. Scan to odometry time offset</span><span class="tag ready">ready</span></summary><div class="body">
+    <details data-id="latency"><summary><input type="checkbox"><span class="t">13. Scan to odometry time offset</span><span class="tag todo">needs tool</span></summary><div class="body">
       <p>A wrong time offset shows up as heading error that grows with turn speed and flips sign with the turn direction.</p>
+      <div class="note">Needs an EKF log, which <code>dev/integration</code> can't give yet: the logger (<code>feat/ekf-replay</code>, PR #256) isn't merged, and in driver control the brain stops sending STATE, so <code>odom_ekf_</code> doesn't run. Until the brain keeps sending STATE in driver control, record during an autonomous run with the Nano driving. See the README, "Recording with an EKF log".</div>
       <ol>
-        <li>Start <code>MPCController</code> on the Nano so it writes an EKF log (<code>logs/ekf/ekf_&lt;date&gt;_&lt;time&gt;</code> under where it runs), and enable the brain. The log only fills while the brain is enabled.</li>
-        <li>Tape the robot's pose in an open part of the field. Record a robot pose run (preset 5) of about 30 s: still for 1 s, spin one way at over 60°/s, stop, spin the other way, stop.</li>
+        <li>Start <code>MPCController</code> on the Nano with the EKF logger, so it writes an EKF log (<code>logs/ekf/ekf_&lt;date&gt;_&lt;time&gt;</code> under where it runs).</li>
+        <li>Tape the robot's pose in an open part of the field. Record a robot pose run (preset 5) of about 30 s: still for 1 s, spin one way at over 60°/s, stop, spin the other way, stop. The spin has to happen while the Nano gets STATE, so in autonomous for now.</li>
         <li>Copy the EKF log folder next to the runs and run <code>latency</code> with it as the EKF log folder.</li>
         <li>Check: the rms has a clear low point with no warnings. A positive best shift goes in <code>LidarConfig::latencyUs</code>. A negative one means odometry's stamps are late, that goes to the EKF team.</li>
       </ol>
@@ -375,8 +376,8 @@ canvas.dragging { cursor: grabbing; }
   <div class="card plan">
     <h2>E. Driving</h2>
 
-    <details data-id="motion"><summary><input type="checkbox"><span class="t">15. Motion logs</span><span class="tag ready">ready</span></summary><div class="body">
-      <p>Drive a match-like path for 1–2 min, with game objects on the field and a robot or person moving near it. Record both sensors (robot pose runs started together) while <code>MPCController</code> writes its EKF log, as in test 13.</p>
+    <details data-id="motion"><summary><input type="checkbox"><span class="t">15. Motion logs</span><span class="tag todo">needs tool</span></summary><div class="body">
+      <p>Drive a match-like path for 1–2 min, with game objects on the field and a robot or person moving near it. Record both sensors (robot pose runs started together) while <code>MPCController</code> writes its EKF log, as in test 13. Same limit as test 13: until the brain sends STATE in driver control, run the path as an autonomous with the Nano driving.</p>
       <ol>
         <li>Tape the start pose, and the end pose if you can.</li>
         <li>Run <code>replay</code> on both runs with the EKF log folder, the start and end poses, and test 13's latency.</li>

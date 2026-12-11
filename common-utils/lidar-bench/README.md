@@ -27,7 +27,9 @@ Clear the field of game objects first if you can. Only the walls and fixed eleme
 | 12. `latency` (on the robot, with an EKF log) | `LidarConfig::latencyUs` |
 | 13. `replay` (on the robot, with an EKF log) | the pipeline on moving scans: `LIDAR_VOXEL_*`, `LIDAR_TAU_0`, `LIDAR_THRESHOLD_DECAY`, `LIDAR_DYN_*`, `LIDAR_GATE_MAX_CORRECTION_*`, `LIDAR_WIDE_RETRY_*`, `LIDAR_RELOC_*` |
 
-**Still needs more than the bench:** the NIS of LiDAR updates in the real `main_ekf_` (the floors and `FULL_EKF_ICP_MIN_*`), which comes after the pipeline is integrated into `MPCController`.
+**Still needs more than the bench:**
+- An EKF log for tests 12 and 13. See "Recording with an EKF log" for what's missing on `dev/integration`.
+- The NIS of LiDAR updates in the real `main_ekf_` (the floors and `FULL_EKF_ICP_MIN_*`), which comes after the pipeline is integrated into `MPCController`.
 
 ## Setup
 
@@ -249,7 +251,13 @@ Pass masks you already have with `--masks-deg`, and it lists only the ones still
 
 ### Recording with an EKF log (tests 12 and 13)
 
-`MPCController` writes an EKF log folder each time it runs, `logs/ekf/ekf_<date>_<time>/` under the folder it runs from, but only while the brain is enabled. Its `odom.csv` has `odom_ekf_`'s pose on the Nano's `steady_clock`, the same clock `lidar_record` stamps with. So start `MPCController`, enable the brain, and record with `lidar_record` (robot pose preset) while it runs. Copy the EKF log folder off the Nano with the runs, and pass it as `--ekf-log`.
+With the EKF logger (`feat/ekf-replay`, PR #256), `MPCController` writes an EKF log folder each time it runs, `logs/ekf/ekf_<date>_<time>/` under the folder it runs from. Its `odom.csv` has `odom_ekf_`'s pose on the Nano's `steady_clock`, the same clock `lidar_record` stamps with. Start `MPCController`, record with `lidar_record` (robot pose preset) while it runs, then copy the EKF log folder off the Nano with the runs and pass it as `--ekf-log`.
+
+Two things on `dev/integration` stop this working yet:
+- **No logger.** `feat/ekf-replay` isn't merged into `dev/integration`, so `MPCController` there writes no log.
+- **No odometry in driver control.** In `opcontrol()` the brain turns Nano control off, and then `SerialLink::linkQuiet()` stops sending STATE. With no samples the Nano's `odom_ekf_` doesn't step and the log has nothing to write. While the brain is disabled STATE is sent but the log pauses. So odometry and the log only run during autonomous.
+
+Until the brain keeps sending STATE in driver control (it already ignores the Nano's motor commands then), record these tests during an autonomous run with the Nano driving.
 
 ### 12. Latency (a spin in place, about 30 s)
 
