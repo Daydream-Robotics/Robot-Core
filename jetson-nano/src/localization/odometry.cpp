@@ -104,23 +104,23 @@ void Odometry::updatePose(const OdomInputs &inputs) {
             m_config.driveTrackWidth;
     }
 
-    double headingChange = 0.0; // CCW positive, in radians
-    if (inputs.imuValid) {
-        headingChange = -inputs.dTheta; // IMU heading change is CW positive, so negate it
-        m_usingEncoderHeading = false;
-    } else if (encoderHeadingAvailable) {
-        headingChange = encoderHeading;
-        m_usingEncoderHeading = true;
-    } else {
-        m_lastOdomError = OdomError::IMU_COMMUNICATION_ERROR;
-        return;
-    }
+        double headingChange = 0.0; // CCW positive, in radians
+        if (inputs.imuValid) {
+            headingChange = -inputs.dTheta; // IMU heading change is CW positive, so negate it
+            m_usingEncoderHeading = false;
+        } else if (encoderHeadingAvailable) {
+            headingChange = encoderHeading;
+            m_usingEncoderHeading = true;
+        } else {
+            m_lastOdomError = OdomError::IMU_COMMUNICATION_ERROR;
+            return;
+        }
 
-    double theta_rad = utils::wrapAngle(m_prevTheta + headingChange);
+        double theta_rad = utils::wrapAngle(m_prevTheta + headingChange);
 
-    if (!m_initialized) {
-        m_initialized = true;
-    }
+        if (!m_initialized) {
+            m_initialized = true;
+        }
 
     // Calculate distance travelled by the drive encoders or tracking
     // wheels, per axis
@@ -206,26 +206,26 @@ void Odometry::setPose(Pose pose) {
     // !m_mutex.give();
 }
 
-Position Odometry::getPosition() {
-    // ! m_mutex.take();
-    Position pos = {m_currentPose.x, m_currentPose.y};
-    // ! m_mutex.give();
-    return pos;
-}
+    Position Odometry::getPosition() {
+        // ! m_mutex.take();
+        Position pos = {m_currentPose.x, m_currentPose.y};
+        // ! m_mutex.give();
+        return pos;
+    }
 
-double Odometry::getPosX() {
-    // ! m_mutex.take();
-    double x = m_currentPose.x;
-    // ! m_mutex.give();
-    return x;
-}
+    double Odometry::getPosX() {
+        // ! m_mutex.take();
+        double x = m_currentPose.x;
+        // ! m_mutex.give();
+        return x;
+    }
 
-double Odometry::getPosY() {
-    // ! m_mutex.take();
-    double y = m_currentPose.y;
-    // ! m_mutex.give();
-    return y;
-}
+    double Odometry::getPosY() {
+        // ! m_mutex.take();
+        double y = m_currentPose.y;
+        // ! m_mutex.give();
+        return y;
+    }
 
 OdomError Odometry::getOdomError() { return m_lastOdomError.load(); }
 
@@ -242,20 +242,20 @@ YawResult Odometry::getYaw(void) {
             return imuResult;
         }
 
-        // ! m_mutex.take();
-        const double offset = m_headingOffset;
-        // ! m_mutex.give();
+            // ! m_mutex.take();
+            const double offset = m_headingOffset;
+            // ! m_mutex.give();
 
         // raw yaw + offset is the math angle, convert it to a field heading
         // like Pose::theta
         return {mathToHeading(imuResult.yaw + offset), OdomError::NONE};
     }
 
-    // updatePose() is on encoder heading (IMU down, or just back and not
-    // rebased yet)
-    // ! m_mutex.take();
-    const double heading = mathToHeading(m_lastRawTheta + m_headingOffset);
-    // ! m_mutex.give();
+        // updatePose() is on encoder heading (IMU down, or just back and not
+        // rebased yet)
+        // ! m_mutex.take();
+        const double heading = mathToHeading(m_lastRawTheta + m_headingOffset);
+        // ! m_mutex.give();
 
     return {heading, OdomError::NONE};
 }
@@ -307,13 +307,13 @@ WheelTravelResult Odometry::getOdomWheelTravel(const OdomInputs &inputs) {
         return result;
     }
 
-    // get perpendicular value if valid
-    if (inputs.perpValid) {
-        result.travel.perpendicular = -inputs.dsPerp;
-    } else {
-        result.error = OdomError::PERPENDICULAR_WHEEL_ERROR;
-        return result;
-    }
+        // get perpendicular value if valid
+        if (inputs.perpValid) {
+            result.travel.perpendicular = -inputs.dsPerp;
+        } else {
+            result.error = OdomError::PERPENDICULAR_WHEEL_ERROR;
+            return result;
+        }
 
     return result;
 }
