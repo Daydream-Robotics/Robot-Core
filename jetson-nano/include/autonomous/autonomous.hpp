@@ -1,6 +1,9 @@
 #pragma once
+
 #include <cstddef>
+#include <functional>
 #include <vector>
+
 #include "motion/control/motionController.hpp"
 #include "motion/pathFollower.hpp"
 #include "motion/pathing/arclengthSplining.hpp"
@@ -13,13 +16,17 @@
  */
 class Autonomous {
     public:
+        /// @brief called once at the start of each autonomous period
+        using StartCallback = std::function<void()>;
+
         /**
          * @param pathFollower follower to drive the paths with
          * @param link brain link, read for the competition state
          * @param paths paths to run in order, every autonomous period
          * @param flags direction of each path, same order as paths
+         * @param onStart called when each autonomous period starts, before the first path
          */
-        Autonomous(PathFollower& pathFollower, const SerialLink& link, const std::vector<ALS_Path>& paths, const std::vector<PathFlag>& flags);
+        Autonomous(PathFollower& pathFollower, const SerialLink& link, const std::vector<ALS_Path>& paths, const std::vector<PathFlag>& flags, StartCallback onStart = {});
 
         /**
          * @brief runs until shutdown is requested: waits for autonomous, runs every path, holds still until it ends
@@ -58,6 +65,7 @@ class Autonomous {
 
         PathFollower& m_pathFollower; /**< drives the paths */
         const SerialLink& m_link; /**< competition state */
+        StartCallback m_onStart; /**< called when autonomous starts */
         const std::vector<ALS_Path>& m_paths; /**< paths, in run order */
         const std::vector<PathFlag>& m_flags; /**< direction of each path */
         Ticker m_ticker; /**< one tick per MPC_SAMPLE_PERIOD */

@@ -170,6 +170,8 @@ public:
         std::vector<double> wheelRad; ///< per tracking wheel: position since the config was applied, radians
         std::vector<double> imeStepRad; ///< per group: change since the previous Sample, radians
         std::vector<double> wheelStepRad; ///< per tracking wheel: change since the previous Sample, radians
+        bool positionsKnown = true; ///< false when the delta base wasn't found, the steps are then 0
+        uint32_t positionEpoch = 0; ///< goes up each time the positions restart from 0 (brain reboot or config change), compare imeRad and wheelRad only within one epoch
         std::vector<float> omegaRadS; ///< per group: output shaft speed, rad/s
         std::vector<uint8_t> groupFlags; ///< per group: packets::fault bits
         std::vector<uint8_t> wheelFlags; ///< per tracking wheel: packets::fault bits
@@ -484,7 +486,7 @@ private:
     #ifdef __jetson_nano__
     using Clock = std::chrono::steady_clock;
 
-    static constexpr size_t POS_HISTORY_SIZE = 16; ///< received positions kept, by stateSeq
+    static constexpr size_t POS_HISTORY_SIZE = 128; ///< received positions kept, by stateSeq, covers a gap up to ODOM_INPUT_STALL_DT
     static constexpr size_t CMD_TIMES_SIZE = 64; ///< command send times kept, by cmdSeq
     static constexpr int CONFIG_RETRY_TICKS = 20; ///< ticks between config resends
     static constexpr int LINK_DOWN_PERIODS = 5; ///< state periods without state before the link is down
@@ -575,6 +577,7 @@ private:
     // reader thread only
     std::array<PosEntry, POS_HISTORY_SIZE> m_posHistory; ///< rebuilt positions by stateSeq % POS_HISTORY_SIZE
     std::vector<double> m_lastPos; ///< positions at the previous Sample. empty = none yet
+    uint32_t m_positionEpoch = 0; ///< bumped by resetPositions(), copied into each Sample
     std::deque<SyncSample> m_syncWindow; ///< time-sync samples from the last SYNC_WINDOW_US
     int64_t m_bestOffset = 0; ///< offset of the best recent sample
     bool m_haveOffset = false; ///< m_bestOffset is valid

@@ -40,7 +40,14 @@ set(OSQP_BUILD_DEMO_EXE   OFF CACHE BOOL "" FORCE)
 set(OSQP_BUILD_UNITTESTS  OFF CACHE BOOL "" FORCE)
 set(OSQP_USE_FLOAT        OFF CACHE BOOL "" FORCE)
 set(OSQP_USE_LONG         ON  CACHE BOOL "" FORCE)
+# OSQP's C sources stay out of compile_commands.json, so clangd infers flags for our headers from our C++ files only
+set(CMAKE_EXPORT_COMPILE_COMMANDS OFF)
 add_subdirectory(${EXTERNAL}/osqp ${CMAKE_CURRENT_BINARY_DIR}/osqp EXCLUDE_FROM_ALL)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+# QDLDL's CMakeLists forces export back on, so turn it off on its target, otherwise our headers infer flags from qdldl.c
+if(TARGET qdldlobject)
+    set_target_properties(qdldlobject PROPERTIES EXPORT_COMPILE_COMMANDS OFF)
+endif()
 
 # - - - - - - - - - - - - - - [YAML-CPP] - - - - - - - - - - - - - -
 # yaml-cpp from the pinned submodule, for StaticLayer and field_map_tool
@@ -123,8 +130,13 @@ endif()
 # portable: Eigen + std only, so the simulator and tests can link it too
 add_library(robotcore_ekf STATIC
     src/localization/ekf/se2.cpp
+    src/localization/ekf/odomEkf.cpp
+    src/localization/ekf/fullEkf.cpp
+    src/localization/ekf/dualEkf.cpp
     src/localization/ekf/mockEkf.cpp
 )
+# the EKF only runs on the Nano, and OdomInputs pulls in SerialLink::Sample
+target_compile_definitions(robotcore_ekf PRIVATE __jetson_nano__)
 target_include_directories(robotcore_ekf PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/../shared/include
@@ -149,10 +161,14 @@ if(ROBOTCORE_BUILD_NANO_EXE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         src/utils/helpers.cpp
         src/link/serial.cpp
         src/link/serialProtocol.cpp
+        src/localization/imu/bno085.cpp
+        src/localization/imu/imuClockSync.cpp
+        src/localization/ekf/odomInputs.cpp
+        src/localization/ekf/ekfLoop.cpp
         ../shared/src/protocol/serialProtocol.cpp
     )
     target_compile_definitions(MPCController PRIVATE __jetson_nano__)
-    target_link_libraries(MPCController PRIVATE robotcore_mpc robotcore_lidar Threads::Threads m)
+    target_link_libraries(MPCController PRIVATE robotcore_mpc robotcore_lidar robotcore_ekf Threads::Threads m)
 endif()
 
 # - - - - - - - - - - - - - - [LIDAR SDK DRIVER] - - - - - - - - - - - - - -
