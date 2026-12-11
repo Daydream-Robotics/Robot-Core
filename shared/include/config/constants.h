@@ -313,7 +313,8 @@ constexpr double LIDAR_POSE_MIN_HZ = 50.0; // odom rate below this gets logged o
 // static field map limits, StaticLayer::load rejects a file past them
 constexpr double LIDAR_STATIC_MAX_COORD_IN = 10000.0; // largest |x| or |y| a map coordinate can have (in)
 constexpr double LIDAR_STATIC_MAX_SAMPLES = 100000.0; // most points one wall or element can sample to
-constexpr double LIDAR_STATIC_VOXEL_IN = 1.0; // static map grid cell size (in)
+constexpr double LIDAR_STATIC_VOXEL_IN = 1.0; // static map grid cell size (in), its nearest-distance table reaches max(LIDAR_TAU_MAX, LIDAR_RELOC_TAU_IN) plus a cell
+constexpr int64_t LIDAR_STATIC_MAX_GRID_CELLS = 1000000; // most cells the static map grid can have, load fails past it. the field is about 30000 at 1 in cells
 constexpr double LIDAR_STATIC_SPACING_IN = 0.5; // largest gap between static map samples (in)
 constexpr double LIDAR_STATIC_EDGE_WARN_IN = 1.0; // load warns if the scan height is this close to its slice's edge (in), tilt may see the next slice
 constexpr const char* LIDAR_STATIC_MAP_FILE = "config/field_3d_2026_2027.yaml"; // 3D static field map, loaded as the slice at the LiDAR height, relative to where the program runs
