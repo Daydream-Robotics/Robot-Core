@@ -43,9 +43,9 @@ enum class FrameOutcome : uint8_t {
     NO_GUESS, ///< no main_ekf_ pose at t_ref, even reconstructed
     TOO_FEW_STATIC, ///< fewer than LIDAR_GATE_MIN_STATIC correspondences on the static layer
     CORRECTION_TOO_LARGE, ///< ICP moved the guess more than LIDAR_GATE_MAX_CORRECTION_IN or _RAD
-    SINGULAR, ///< H was too close to singular to give a covariance
-    AMBIGUOUS, ///< another 90 deg rotation of the guess fits about as well, so the heading can't be trusted
-    HEADING_WRONG, ///< another 90 deg rotation clearly fit better since the last pose reset, nothing is published until the next one
+    SINGULAR, ///< H constrained nothing or wasn't finite, so there's no covariance
+    AMBIGUOUS, ///< another 90 deg rotation fits about as well, or clearly better but not yet LIDAR_HEADING_WRONG_CHECKS times in a row, so the heading can't be trusted
+    HEADING_WRONG, ///< another 90 deg rotation clearly fit better LIDAR_HEADING_WRONG_CHECKS checks in a row since the last pose reset, nothing is published until the next one
     POOR_FIT, ///< under LIDAR_GATE_MIN_INLIER_RATIO of the points matched, or ICP never took a step from the guess
     RECOVERED, ///< LIDAR_RECOVERY_FRAMES CORRECTION_TOO_LARGE frames in a row agreed on a pose, the next frames track from it
     RELOCALIZED ///< the guess was rejected repeatedly and a seed search found the pose, the next frames track from it. keep last, FRAME_OUTCOME_COUNT's static_assert uses it
@@ -130,8 +130,10 @@ struct FrameDiagnostics {
  * on the EKF thread and are applied at the start of the next step().
  *
  * After startup, after a pose reset, and every LIDAR_AMBIGUITY_EVERY_FRAMES frames, a frame that passes the
- * gates is also aligned from the guess rotated 90, 180 and 270 deg. It is only published if the guessed
- * heading fits clearly best, which catches a heading that is 90 or 180 deg wrong.
+ * gates is also aligned from the guess rotated 90, 180 and 270 deg, each scored the same static-only way as the fitted
+ * heading (see checkHeading()). It is only published if the fitted heading fits clearly best, which catches a heading
+ * that is 90 or 180 deg wrong. A rotation must fit clearly better LIDAR_HEADING_WRONG_CHECKS checks in a row before
+ * the heading is latched wrong, since one check alone can be noise or the field's point symmetry.
  *
  * Each guess-off rejection widens the adaptive threshold. Once LIDAR_RECOVERY_FRAMES CORRECTION_TOO_LARGE frames in a
  * row agree on a pose (moved by odom, within LIDAR_RECOVERY_AGREE_IN and _RAD) with a good fit, a track starts from it,
@@ -255,19 +257,22 @@ private:
     static double fitScore(const IcpResult& result);
 
     /**
-     * @brief Compares the guessed heading's fit with the guess rotated 90, 180 and 270 deg.
+     * @brief Compares the fitted heading with the guess rotated 90, 180 and 270 deg.
      *
-     * Runs ICP three more times on the same points with the same tau and sigma.
+     * Every hypothesis is aligned the same way, on the static layer only with this frame's tau and sigma, since the
+     * local map was built at the current heading and would favor it. The fitted heading is re-scored from the fitted
+     * pose. The rotations are seeded at the guess, not the fit, and aligned without a wide pull-in, which keeps them
+     * near the guessed position (tested: rotating the fit, or a wide pull-in, let real 90 deg errors pass as UNIQUE
+     * and let the 180 deg rotation reach the field's point-symmetric twin). Four ICP runs.
      *
-     * @param icp ICP to align the rotations with, the frame's or the static-only one.
      * @param points Downsampled scan points, robot frame (in).
-     * @param tInit Initial guess the main ICP run started from.
-     * @param result The main ICP run's result.
-     * @param sigma The σ the main ICP run used (in).
-     * @return HeadingCheck UNIQUE if the guess leads every other rotation by LIDAR_AMBIGUITY_MARGIN, WRONG if another
-     * rotation leads the guess by more than that, AMBIGUOUS otherwise.
+     * @param tInit The guess the frame's ICP started from, the rotations are seeded from it.
+     * @param pose The fitted pose to check, the frame's ICP result.
+     * @param sigma The σ the frame's ICP run used (in).
+     * @return HeadingCheck UNIQUE if the fitted heading leads every other rotation by LIDAR_AMBIGUITY_MARGIN, WRONG if
+     * another rotation leads it by more than that, AMBIGUOUS otherwise.
      */
-    HeadingCheck checkHeading(const Icp& icp, const std::vector<Eigen::Vector2d>& points, const Pose& tInit, const IcpResult& result, double sigma) const;
+    HeadingCheck checkHeading(const std::vector<Eigen::Vector2d>& points, const Pose& tInit, const Pose& pose, double sigma) const;
 
     /**
      * @brief Aligns from seeds around tInit and returns the best fit, if it's good and unique.
@@ -355,7 +360,8 @@ private:
     bool m_checkPending = true; ///< true if the next frame that passes the gates must run the heading check, registration thread only
     int m_framesSinceCheck = 0; ///< frames since the heading check last passed, registration thread only
     int m_rejectsSinceSearch = 0; ///< guess-off rejections since the last seed search or passing frame, registration thread only
-    bool m_headingWrong = false; ///< true once the heading check found WRONG, cleared by the next pose reset, registration thread only
+    bool m_headingWrong = false; ///< true once the heading check found WRONG LIDAR_HEADING_WRONG_CHECKS times in a row, cleared by the next pose reset, registration thread only
+    int m_wrongChecks = 0; ///< heading checks in a row that found WRONG, registration thread only
     std::optional<Pose> m_trackPose; ///< last re-localized or tracked ICP pose, nothing when not tracking, registration thread only
     Pose m_trackOdom{0.0, 0.0, 0.0}; ///< odom_ekf_ pose at m_trackPose's t_ref, registration thread only
     int m_trackFrames = 0; ///< tracked frames since the last seed search, passing or not, registration thread only

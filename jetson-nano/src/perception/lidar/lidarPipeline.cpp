@@ -151,7 +151,6 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
             m_frame.wideRetryKept = true;
         }
     }
-    const Icp& icp = warmingUp ? m_relocIcp : m_icp;
     m_frame.icpUs = microsSince(icpStart);
     m_frame.warmingUp = warmingUp;
     m_frame.result = result;
@@ -223,20 +222,28 @@ FrameOutcome LidarPipeline::step(int64_t nowUs) {
         return record(FrameOutcome::HEADING_WRONG);
     }
 
-    // if the heading check is due, compare the guess with its 90 deg rotations
+    // if the heading check is due, compare the fitted pose with its 90 deg rotations
     ++m_framesSinceCheck;
     if (m_checkPending || m_framesSinceCheck >= LIDAR_AMBIGUITY_EVERY_FRAMES) {
         const auto checkStart = std::chrono::steady_clock::now();
-        const HeadingCheck heading = checkHeading(icp, points, *tInit, result, sigma);
+        const HeadingCheck heading = checkHeading(points, *tInit, result.pose, sigma);
         m_frame.headingChecked = true;
         m_frame.heading = heading;
         m_frame.headingCheckUs = microsSince(checkStart);
 
-        // if another rotation clearly fits better, latch the heading as wrong until the next pose reset
+        // if another rotation clearly fits better LIDAR_HEADING_WRONG_CHECKS times in a row, latch the heading as wrong
+        // until the next pose reset. one WRONG alone can be noise or the field's symmetry, so until then it's handled
+        // like AMBIGUOUS: nothing is published and the next passing frame checks again
         if (heading == HeadingCheck::WRONG) {
-            m_headingWrong = true;
-            return record(FrameOutcome::HEADING_WRONG);
+            ++m_wrongChecks;
+            if (m_wrongChecks >= LIDAR_HEADING_WRONG_CHECKS) {
+                m_headingWrong = true;
+                return record(FrameOutcome::HEADING_WRONG);
+            }
+            m_checkPending = true;
+            return record(FrameOutcome::AMBIGUOUS);
         }
+        m_wrongChecks = 0;
 
         // if another rotation fits about as well, check again next frame
         if (heading == HeadingCheck::AMBIGUOUS) {
@@ -453,14 +460,18 @@ double LidarPipeline::fitScore(const IcpResult& result) {
     return result.inlierRatio - LIDAR_AMBIGUITY_RESIDUAL_WEIGHT * result.meanResidual;
 }
 
-HeadingCheck LidarPipeline::checkHeading(const Icp& icp, const std::vector<Eigen::Vector2d>& points, const Pose& tInit, const IcpResult& result, double sigma) const {
-    const double own = fitScore(result);
+HeadingCheck LidarPipeline::checkHeading(const std::vector<Eigen::Vector2d>& points, const Pose& tInit, const Pose& pose, double sigma) const {
+    // every hypothesis is aligned the same way, static layer only with this frame's tau and sigma, so the local map
+    // (built at the current heading) can't favor the current heading. the fitted heading is re-scored from its pose
+    const double own = fitScore(m_relocIcp.align(points, pose, m_threshold.tau(), sigma));
 
-    // best fit score of the guess rotated 90, 180 and 270 deg, aligned with the same tau and sigma
+    // best fit score of the guess rotated 90, 180 and 270 deg. rotating the guess rather than the fit, and aligning
+    // narrow rather than wide, keeps each rotation near the guessed position: a wide pull-in or a fit stuck in the
+    // wrong place let real wrong headings pass, and let the 180 deg rotation reach the field's point-symmetric twin
     double bestOther = -1e9;
     for (int quarter = 1; quarter <= 3; ++quarter) {
         const Pose rotated{tInit.x, tInit.y, utils::wrapAngle(tInit.theta + quarter * M_PI / 2.0)};
-        bestOther = std::max(bestOther, fitScore(icp.align(points, rotated, m_threshold.tau(), sigma)));
+        bestOther = std::max(bestOther, fitScore(m_relocIcp.align(points, rotated, m_threshold.tau(), sigma)));
     }
 
     // if another rotation leads the guess by more than the margin, the heading is wrong
@@ -515,7 +526,7 @@ std::optional<IcpResult> LidarPipeline::relocalize(const std::vector<Eigen::Vect
     }
 
     // if a 90, 180 or 270 deg rotation of the found pose fits about as well or better, return nothing
-    if (checkHeading(m_relocIcp, points, best->pose, *best, sigma) != HeadingCheck::UNIQUE) {
+    if (checkHeading(points, best->pose, best->pose, sigma) != HeadingCheck::UNIQUE) {
         return std::nullopt;
     }
     return *best;
@@ -608,6 +619,7 @@ void LidarPipeline::applyPendingReset() {
     if (m_resetPending->exchange(false)) {
         m_threshold.reset();
         m_headingWrong = false;
+        m_wrongChecks = 0;
         m_trackPose.reset();
         m_rejectsSinceSearch = 0;
         m_recoveryPose.reset();
