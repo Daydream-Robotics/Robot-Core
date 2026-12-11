@@ -3,6 +3,20 @@
 #include <cstdint>
 #include <vector>
 
+struct LidarPoint {
+    double rangeIn = 0.0;    // inches
+    double bearingRad = 0.0; // sensor frame, clockwise positive, (-pi, pi]
+    uint64_t stampUs = 0;    // monotonic microseconds (CLOCK_MONOTONIC on Linux)
+    uint8_t quality = 0;      // optional, keeps diagnostic strength from SDK
+};
+
+struct Scan {
+    uint8_t sensorId = 0;
+    uint64_t tStartUs = 0;
+    uint64_t tEndUs = 0;
+    std::vector<LidarPoint> points;
+};
+
 /**
  * @brief One point in the robot frame.
  */
