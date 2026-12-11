@@ -205,7 +205,9 @@ bool StaticLayer::load(const std::string& fieldFile, const std::string& override
             }
         }
 
-        newMap.buildGrid();
+        if (!newMap.buildGrid()) {
+            return false;
+        }
         *this = std::move(newMap);
         return true;
     }
@@ -292,14 +294,14 @@ StaticLayer::CellKey StaticLayer::cellForPoint(const Eigen::Vector2d& point) con
 /**
  * @brief Builds the dense grid and the nearest-point distance of each cell from the sampled points.
  */
-void StaticLayer::buildGrid() {
+bool StaticLayer::buildGrid() {
     m_cellStart.clear();
     m_cellPoints.clear();
     m_cellNearestIn.clear();
     m_gridWidth = 0;
     m_gridHeight = 0;
     if (m_points.empty()) {
-        return;
+        return true;
     }
 
     // the nearest-distance table is exact out to the margin, a whole number of cells past the widest search radius
@@ -318,6 +320,16 @@ void StaticLayer::buildGrid() {
     const CellKey last = cellForPoint(hi + margin);
     m_gridWidth = last.x - m_gridOrigin.x + 1;
     m_gridHeight = last.y - m_gridOrigin.y + 1;
+
+    // if the points spread too far for the grid, fail the load instead of allocating it
+    if (m_gridWidth * m_gridHeight > LIDAR_STATIC_MAX_GRID_CELLS) {
+        std::cerr << "Static map: points span " << (hi - lo).x() << " by " << (hi - lo).y() << " in, a " << m_gridWidth << " by "
+                  << m_gridHeight << " cell grid is over LIDAR_STATIC_MAX_GRID_CELLS (" << LIDAR_STATIC_MAX_GRID_CELLS
+                  << "). Check the map and venue file for a point far off the field\n";
+        m_gridWidth = 0;
+        m_gridHeight = 0;
+        return false;
+    }
     const size_t cellCount = static_cast<size_t>(m_gridWidth * m_gridHeight);
 
     // point indices grouped by cell: count each cell's points, turn the counts into start offsets, then fill
@@ -357,6 +369,7 @@ void StaticLayer::buildGrid() {
             d = std::numeric_limits<float>::infinity();
         }
     }
+    return true;
 }
 
 /**

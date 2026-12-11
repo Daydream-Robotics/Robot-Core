@@ -144,8 +144,10 @@ private:
 
     /**
      * @brief Rebuilds the dense grid and m_cellNearestIn from m_points.
+     *
+     * @return bool false if the grid would have more than LIDAR_STATIC_MAX_GRID_CELLS cells.
      */
-    void buildGrid();
+    bool buildGrid();
 
     /**
      * @brief nearest() by checking every point, for a query past the table's margin.
