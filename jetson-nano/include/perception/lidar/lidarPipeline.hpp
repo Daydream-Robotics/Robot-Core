@@ -2,6 +2,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -71,6 +72,49 @@ struct PipelineStats {
     int64_t lastSearchUs = 0; ///< how long the last seed search took (us)
     int64_t maxSearchUs = 0; ///< longest seed search so far (us)
     int64_t wideRetries = 0; ///< frames whose static share was below LIDAR_WIDE_RETRY_STATIC_SHARE and were aligned again wide, kept or not
+};
+
+/**
+ * @brief What the last registration frame saw and did, for logging and tuning. Fields past the step a frame
+ * stopped at keep their defaults (e.g. a NO_CLOUD frame has only outcome and totalUs).
+ */
+struct FrameDiagnostics {
+    FrameOutcome outcome = FrameOutcome::NO_CLOUD; ///< how the frame ended
+    int64_t tRefUs = 0; ///< reference time of the cloud (us), 0 if there was none
+
+    // cloud
+    std::size_t cloudPoints = 0; ///< deskewed points, both sensors merged
+    uint64_t droppedPoints = 0; ///< points deskew dropped for having no odom pose
+    bool singleSensor = false; ///< one sensor was stale or missing
+    std::size_t mergePoints = 0; ///< P_merge, the downsampled cloud the local map takes
+    std::size_t icpPoints = 0; ///< P_hat, the downsampled cloud ICP registers
+
+    // guess
+    bool tracking = false; ///< the guess came from a re-localization track, not main_ekf_
+    std::optional<Pose> guess; ///< T_init, the initial guess, nothing if there was none (NO_GUESS)
+    int warmupFramesLeft = 0; ///< passing frames left in the warm-up when the frame started
+
+    // ICP
+    double sigmaIn = 0.0; ///< adaptive threshold σ_t the frame used (in)
+    double tauIn = 0.0; ///< adaptive threshold τ_t, the max correspondence distance (in)
+    bool warmingUp = false; ///< the result came from the static-only ICP, during the warm-up or after a kept wide retry
+    bool wideRetry = false; ///< the static share was low, so it was aligned again wide on the static layer
+    bool wideRetryKept = false; ///< the wide retry's static fit replaced the frame's fit
+    std::optional<IcpResult> result; ///< the ICP result the gates saw (or the re-localized one), nothing before ICP
+    double staticShare = 0.0; ///< staticShare() of result
+    double fitScore = 0.0; ///< fitScore() of result
+    int64_t icpUs = 0; ///< time spent in ICP, the wide retry included (us)
+
+    // re-localization
+    bool relocSearched = false; ///< a seed search ran this frame, found or not
+    int64_t searchUs = 0; ///< time the seed search took (us)
+
+    // heading check
+    bool headingChecked = false; ///< the 90 deg heading check ran this frame
+    HeadingCheck heading = HeadingCheck::UNIQUE; ///< its result, if it ran
+    int64_t headingCheckUs = 0; ///< time it took (us)
+
+    int64_t totalUs = 0; ///< step() start to its outcome, a published frame's track update isn't counted (us)
 };
 
 /**
@@ -147,6 +191,13 @@ public:
      * @return PipelineStats A copy.
      */
     PipelineStats stats() const;
+
+    /**
+     * @brief What the last step() saw and did (thread-safe).
+     *
+     * @return FrameDiagnostics A copy.
+     */
+    FrameDiagnostics lastFrame() const;
 
 private:
     /**
@@ -278,4 +329,7 @@ private:
     int m_warmupFrames = LIDAR_WARMUP_FRAMES; ///< passing frames left that align wide then static-only and skip the local map, registration thread only
     mutable std::mutex m_statsMutex; ///< guards m_stats
     PipelineStats m_stats; ///< counters since construction
+    FrameDiagnostics m_frame; ///< the frame being run, registration thread only
+    std::chrono::steady_clock::time_point m_frameStart; ///< when the frame being run started, registration thread only
+    FrameDiagnostics m_lastFrame; ///< the last finished frame, guarded by m_statsMutex
 };
