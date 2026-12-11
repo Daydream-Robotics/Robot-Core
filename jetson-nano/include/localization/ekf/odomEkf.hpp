@@ -10,7 +10,7 @@
 #include <Eigen/Dense>
 
 #include "localization/ekf/se2.hpp"
-#include "localization/odometry.hpp"
+#include "localization/pose.hpp"
 
 // one cycle of odometry increments, defined by the odometry input adapter
 struct OdomInputs;
@@ -87,6 +87,19 @@ public:
      * @param pose New pose in the odometry frame.
      */
     void reset(const Pose& pose);
+
+    /**
+     * @brief Sets the whole state, covariance and time, for starting a replay segment from a logged step.
+     *
+     * Clears the increment history so increment() doesn't span the jump. Doesn't call any subscriber.
+     * Ignored if the state or covariance has a NaN or infinity.
+     *
+     * @param state State (x, y, theta, v_x, v_y, omega) from odom.csv.
+     * @param cov 6x6 covariance from odom.csv.
+     * @param tUs Time of that step (us), the next step()'s dt is measured from it.
+     * @param accelY |forward acceleration| over that step (in/s^2), for the next step's IME noise.
+     */
+    void restore(const State& state, const Cov& cov, int64_t tUs, double accelY);
 
     using PoseCallback = std::function<void(const StampedPose&)>;
     using IncrementCallback = std::function<void(const PoseIncrement&)>;

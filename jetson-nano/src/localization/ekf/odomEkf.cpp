@@ -82,6 +82,29 @@ OdomEkf::Cov OdomEkf::covariance() const {
     return m_P;
 }
 
+void OdomEkf::restore(const State& state, const Cov& cov, int64_t tUs, double accelY) {
+    // if the state or covariance has a NaN or infinity skip it
+    if (!state.allFinite() || !cov.allFinite()) {
+        return;
+    }
+
+    std::lock_guard<std::mutex> lock(m_mutex);
+
+    // the logged state, covariance and time
+    m_s = state;
+    m_P = cov;
+    m_tUs = tUs;
+
+    // no increment can be composed across this point, same as reset()
+    m_Pstep.setZero();
+    m_incrementHead = 0;
+    m_incrementCount = 0;
+
+    // what step() left for the next step's IME noise
+    m_prevVy = state[4];
+    m_accelY = accelY;
+}
+
 void OdomEkf::reset(const Pose& pose) {
     if (!std::isfinite(pose.x) || !std::isfinite(pose.y) || !std::isfinite(pose.theta)) {
         return;

@@ -77,10 +77,15 @@ void FullEkf::onPoseReset(PoseCallback cb) {
     m_resetCallbacks.push_back(std::move(cb));
 }
 
+void FullEkf::onUpdate(UpdateCallback cb) {
+    // keep every subscriber, each gets every record
+    std::lock_guard<std::mutex> lock(m_callbackMutex);
+    m_updateCallbacks.push_back(std::move(cb));
+}
 
 void FullEkf::predict(const PoseIncrement& inc) {
-    // apply queued measurements first
-    drainQueue();
+    // apply queued measurements first, tagged with this cycle for the log
+    drainQueue(inc.t1Us);
 
     // skip an increment with a NaN or infinity
     if (!(std::isfinite(inc.delta.x) && std::isfinite(inc.delta.y) && std::isfinite(inc.delta.theta) && inc.cov.allFinite())) {
@@ -218,7 +223,7 @@ UpdateResult FullEkf::update(const PoseMeasurement& m, bool& raisedP) {
     return result;
 }
 
-void FullEkf::drainQueue() {
+void FullEkf::drainQueue(int64_t cycleUs) {
     // take every queued measurement, m_pending is left empty
     std::vector<PoseMeasurement> batch;
     {
@@ -236,11 +241,37 @@ void FullEkf::drainQueue() {
         return a.tUs < b.tUs;
     });
 
-    // apply each one and keep the latest result
-    std::lock_guard<std::mutex> lock(m_stateMutex);
-    for (const PoseMeasurement& m : batch) {
-        // a measurement from the past is applied at its own time
-        m_lastUpdate = (m.tUs <= m_tUs) ? applyLate(m) : applyLive(m);
+    // what the filter did with each measurement, handed to subscribers after the state lock is released
+    std::vector<UpdateRecord> records;
+
+    {
+        // apply each one and keep the latest result
+        std::lock_guard<std::mutex> lock(m_stateMutex);
+        for (const PoseMeasurement& m : batch) {
+            // this source's too-old count before applying it
+            const uint32_t tooOldBefore = m_sourceStats[sourceIndex(m.source)].tooOld;
+
+            // a measurement from the past is applied at its own time, a newer one to the live state
+            m_lastUpdate = (m.tUs <= m_tUs) ? applyLate(m) : applyLive(m);
+
+            // record what the filter did with it, tooOld if applyLate() raised the count
+            const bool tooOld = m_sourceStats[sourceIndex(m.source)].tooOld != tooOldBefore;
+            records.push_back(UpdateRecord{cycleUs, m, m_lastUpdate, tooOld});
+        }
+    }
+
+    // copy the subscribers under the lock so a callback can call onUpdate()
+    std::vector<UpdateCallback> callbacks;
+    {
+        std::lock_guard<std::mutex> lock(m_callbackMutex);
+        callbacks = m_updateCallbacks;
+    }
+
+    // give every record to every subscriber after both locks are released
+    for (const UpdateRecord& record : records) {
+        for (const UpdateCallback& cb : callbacks) {
+            cb(record);
+        }
     }
 }
 
