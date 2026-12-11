@@ -49,7 +49,8 @@ struct IcpResult {
     int correspondences = 0; ///< matched points, both layers
     int staticCorrespondences = 0; ///< matched points against the static layer only
     double inlierRatio = 0.0; ///< correspondences over source points
-    double meanResidual = 0.0; ///< weighted mean residual of the final iteration (in)
+    double meanResidual = 0.0; ///< weighted mean |residual| of the final iteration (in), for the fit score
+    double residualRms = 0.0; ///< weighted RMS residual of the final iteration (in), for the covariance
     int iterations = 0; ///< Gauss–Newton iterations run
     bool converged = false; ///< true if ‖Δ‖ < LIDAR_ICP_CONVERGENCE before LIDAR_ICP_MAX_ITERS
     bool degenerate = false; ///< true if a direction of H was too weak to solve, e.g. along a single wall
@@ -75,10 +76,19 @@ public:
      * @param points Downsampled scan points P̂, robot frame (in).
      * @param tInit Initial field pose from the EKF.
      * @param tau Max correspondence distance τ_t (in), from #147.
-     * @param sigma Adaptive threshold σ_t (in), from #147, kappa = (sigma / 3)^2.
+     * @param sigma Adaptive threshold σ_t (in), from #147, the kernel scale is kernelScale(sigma).
      * @return IcpResult Absolute field pose and health outputs.
      */
     IcpResult align(const std::vector<Eigen::Vector2d>& points, const Pose& tInit, double tau, double sigma) const;
+
+    /**
+     * @brief Geman–McClure kernel scale for a σ, (σ / 3)² floored at LIDAR_ICP_KERNEL_MIN_IN². The covariance uses the
+     * same one, since H carries its 1/κ.
+     *
+     * @param sigma Adaptive threshold σ_t (in).
+     * @return double κ (in²).
+     */
+    static double kernelScale(double sigma);
 
 private:
     /**

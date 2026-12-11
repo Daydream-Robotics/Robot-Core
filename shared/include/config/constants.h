@@ -264,7 +264,9 @@ constexpr double LIDAR_TAU_MAX = 12.0;    // ceiling on the ICP max match distan
 constexpr double LIDAR_R_MAX = 204.0;     // max range considered, ~ diagonal of a 12 ft field (in)
 
 constexpr int LIDAR_ICP_MIN_CORRESPONDENCES = 3; // fewer matches than this and the 3×3 system isn't solved
-constexpr double LIDAR_ICP_MIN_RELATIVE_PIVOT = 1e-9; // eigenvalues of the scaled H below this fraction of the largest are left out as degenerate
+constexpr double LIDAR_ICP_MIN_RELATIVE_PIVOT = 1e-3; // eigenvalues of the scaled H below this fraction of the largest are left out as degenerate, so ICP doesn't slide along a direction it barely sees. must match LIDAR_DEGENERATE_EIGEN_RATIO
+constexpr double LIDAR_ICP_KERNEL_MIN_IN = 0.75; // floor on the Geman-McClure kernel width sigma / 3 (in), so a narrow tau doesn't down-weight ordinary C1 noise. 1.0 was more accurate but made the heading check AMBIGUOUS on ~20% of frames near the field center (vs ~4% here)
+constexpr double LIDAR_ICP_MAX_STEP_FRACTION = 0.5; // largest x, y move per ICP iteration, as a fraction of tau, so one step can't jump past every match
 constexpr int LIDAR_ICP_MAX_ITERS = 30; // ICP iteration cap for real-time safety
 constexpr double LIDAR_ICP_CONVERGENCE = 1e-4; // stop when |delta| is below this (in, rad)
 
@@ -303,7 +305,7 @@ static_assert(LIDAR_0_HEIGHT_IN == LIDAR_1_HEIGHT_IN, "both LiDARs must be at th
 
 // odom_ekf_ pose buffer
 constexpr int LIDAR_POSE_BUFFER_CAPACITY = 200; // poses kept, 1 s at 200 Hz
-constexpr int64_t LIDAR_POSE_EXTRAPOLATE_US = 5000; // poseAt() returns the newest pose up to this far past it (us)
+constexpr int64_t LIDAR_POSE_EXTRAPOLATE_US = 5000; // poseAt() extrapolates at constant velocity up to this far past the newest pose (us)
 constexpr int64_t LIDAR_POSE_GAP_US = 30000; // gap between odom poses that gets logged (us)
 constexpr int64_t LIDAR_POSE_GAP_LOG_US = 1000000; // at most one odom gap log per this long (us)
 constexpr double LIDAR_POSE_MIN_HZ = 50.0; // odom rate below this gets logged once (Hz)
@@ -348,6 +350,8 @@ constexpr int LIDAR_RECOVERY_FRAMES = 5; // consecutive agreeing CORRECTION_TOO_
 constexpr double LIDAR_RECOVERY_AGREE_IN = 2.0; // a too-large frame agrees with the last one if their poses, moved by odom, are this close (in)
 constexpr double LIDAR_RECOVERY_AGREE_RAD = 0.035; // same for heading (rad), about 2 deg
 constexpr double LIDAR_DEGENERATE_EIGEN_RATIO = 1e-3; // inflate the covariance along eigenvectors of H weaker than this fraction of the largest
+// ICP leaves out exactly the directions the covariance inflates, so a direction is either solved and trusted, or held at the guess and inflated
+static_assert(LIDAR_ICP_MIN_RELATIVE_PIVOT == LIDAR_DEGENERATE_EIGEN_RATIO, "ICP's degenerate cutoff must match the covariance's");
 constexpr double LIDAR_DEGENERATE_SIGMA_IN = 24.0; // std dev put on a degenerate direction (in), so main_ekf_ ignores it
 constexpr double LIDAR_COV_FLOOR_XY_IN = 0.5; // smallest x and y std dev a LiDAR measurement is submitted with (in), tune with the NIS of LiDAR updates. the one LiDAR floor, FullEkf's ICP floor should be removed or kept below it
 constexpr double LIDAR_COV_FLOOR_RAD = 0.01; // smallest heading std dev a LiDAR measurement is submitted with (rad), about 0.6 deg

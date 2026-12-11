@@ -3,6 +3,7 @@
 #include "config/constants.h"
 #include "utils/mathHelpers.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -12,6 +13,7 @@ struct LinearSystem {
     Eigen::Vector3d gradient = Eigen::Vector3d::Zero();
     double weightSum = 0.0;
     double weightedResidualSum = 0.0;
+    double weightedSquaredResidualSum = 0.0;
     int correspondences = 0;
     int staticCorrespondences = 0;
 };
@@ -91,7 +93,7 @@ IcpResult Icp::align(const std::vector<Eigen::Vector2d>& points,
     IcpResult result;
     result.pose = tInit;
     // kernel scale (in²), so kappa + e^2 adds two squared lengths
-    const double kappa = (sigma / 3.0) * (sigma / 3.0);
+    const double kappa = kernelScale(sigma);
     if (points.size() < LIDAR_ICP_MIN_CORRESPONDENCES ||
         !std::isfinite(tInit.x) || !std::isfinite(tInit.y) || !std::isfinite(tInit.theta) ||
         !std::isfinite(tau) || tau <= 0.0 ||
@@ -145,6 +147,7 @@ IcpResult Icp::align(const std::vector<Eigen::Vector2d>& points,
             }
             system.weightSum += w;
             system.weightedResidualSum += w * std::abs(error);
+            system.weightedSquaredResidualSum += w * error * error;
             ++system.correspondences;
             if (target->isStatic) {
                 ++system.staticCorrespondences;
@@ -168,6 +171,14 @@ IcpResult Icp::align(const std::vector<Eigen::Vector2d>& points,
             break;
         }
 
+        // cap the x, y move at a fraction of tau, scaling the whole step so its direction is kept, so one step can't
+        // carry every point past its match and change all the correspondences at once
+        const double stepIn = std::hypot(delta.x(), delta.y());
+        const double maxStepIn = LIDAR_ICP_MAX_STEP_FRACTION * tau;
+        if (stepIn > maxStepIn) {
+            delta *= maxStepIn / stepIn;
+        }
+
         const Pose updated = applyIncrement(result.pose, delta);
         if (!std::isfinite(updated.x) || !std::isfinite(updated.y) ||
             !std::isfinite(updated.theta)) {
@@ -184,8 +195,15 @@ IcpResult Icp::align(const std::vector<Eigen::Vector2d>& points,
     result.inlierRatio = system.correspondences / static_cast<double>(points.size());
     if (system.weightSum > 0.0) {
         result.meanResidual = system.weightedResidualSum / system.weightSum;
+        result.residualRms = std::sqrt(system.weightedSquaredResidualSum / system.weightSum);
     }
     return result;
+}
+
+double Icp::kernelScale(double sigma) {
+    // sigma / 3 as in KISS-ICP, but never narrower than the sensor's noise, or ordinary noise gets almost no weight
+    const double width = std::max(sigma / 3.0, LIDAR_ICP_KERNEL_MIN_IN);
+    return width * width;
 }
 
 std::optional<MapPoint> Icp::match(const Eigen::Vector2d& source, double tau) const {
