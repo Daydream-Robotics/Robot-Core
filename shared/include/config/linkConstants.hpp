@@ -19,5 +19,5 @@ constexpr int PERPENDICULAR_TRACKING_WHEEL_PORT = 6;
 #define HDRIVE_STRAFE_PORTS {11}
 
 #define CASCADE_PORTS {-11, -12, 13, 14} // cascade motors, negative reverses one
-constexpr int TOGGLE_PORT = 21; // toggle spinner motor, negative reverses it
-constexpr int CLAW_PORT = 15; // claw motor, negative reverses it
+constexpr int TOGGLE_PORT = 15; // toggle spinner motor, negative reverses it
+constexpr int CLAW_PORT = 18; // claw motor, negative reverses it
