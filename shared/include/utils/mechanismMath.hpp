@@ -63,11 +63,13 @@ inline int cascadeMoveRpm(double distanceDeg) {
  *
  * @param heightDeg Current height (motor deg).
  * @param command Speed or voltage, positive raises.
- * @return bool true if CASCADE_LIMITS_ENABLED is true and the cascade should stop instead.
+ * @return bool true if CASCADE_LIMITS_ENABLED is true and the cascade should stop instead. The max only counts if
+ * CASCADE_MAX_LIMIT_ENABLED is true.
  */
 inline bool cascadeAtLimit(double heightDeg, int command) {
     return CASCADE_LIMITS_ENABLED &&
-           ((command > 0 && heightDeg >= CASCADE_MAX_DEG) || (command < 0 && heightDeg <= CASCADE_MIN_DEG));
+           ((CASCADE_MAX_LIMIT_ENABLED && command > 0 && heightDeg >= CASCADE_MAX_DEG) ||
+            (command < 0 && heightDeg <= CASCADE_MIN_DEG));
 }
 
 /**

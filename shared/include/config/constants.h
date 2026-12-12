@@ -47,10 +47,12 @@ constexpr int DRIVE_CURRENT_LIMIT_MA = 1500;
 
 constexpr double CASCADE_MIN_DEG = 0.0; // lowest height, motor degrees from where it sat at startup
 constexpr double CASCADE_MAX_DEG = 950.0; // highest height (motor deg)
+// constexpr double CASCADE_MAX_DEG = 1490.0; // highest height on the 24" bot (motor deg)
 constexpr bool CASCADE_MIXED_CARTRIDGES = false; // if true the CASCADE_RED_PORTS motors are red cartridges, if false every cascade motor is green
 constexpr int CASCADE_RPM = CASCADE_MIXED_CARTRIDGES ? 100 : 200; // speed of every cascade motor going up, held or moving to a height (rpm), the red max if mixed so the greens don't outrun the reds
 constexpr double CASCADE_DOWN_SCALE = 0.75; // speed going down as a share of going up, for holds, double taps and auton moves
 constexpr bool CASCADE_LIMITS_ENABLED = true; // if true holding a button stops at CASCADE_MIN_DEG and CASCADE_MAX_DEG
+constexpr bool CASCADE_MAX_LIMIT_ENABLED = true; // if false holding up doesn't stop at CASCADE_MAX_DEG, a double tap still goes to it
 constexpr bool CASCADE_TAP_ENABLED = true; // if true a double tap goes to max or min, if false it just moves while held
 constexpr int CASCADE_TAP_MS = 180; // a press released before this is a tap (ms)
 constexpr int CASCADE_DOUBLE_TAP_MS = 300; // a tap that starts this soon after the last tap ended is a double tap (ms)
