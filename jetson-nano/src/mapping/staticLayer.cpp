@@ -74,11 +74,23 @@ YAML::Node sliceAt(const YAML::Node& file, double scanHeightIn) {
         const double zMin = slice["z_min"].as<double>();
         const double zMax = slice["z_max"].as<double>();
         if (zMin <= scanHeightIn && scanHeightIn < zMax) {
-            // if the height is within LIDAR_STATIC_EDGE_WARN_IN of an edge, warn since mount tilt may see the next slice
-            const double edgeIn = std::min(scanHeightIn - zMin, zMax - scanHeightIn);
+            // the bottom edge only counts if there is a slice below it, under z = 0 is the floor
+            const double edgeIn = zMin > 0.0 ? std::min(scanHeightIn - zMin, zMax - scanHeightIn) : zMax - scanHeightIn;
+
+            // if the height is within LIDAR_STATIC_EDGE_WARN_IN of an edge warn that mount height error may see the
+            // next slice
             if (edgeIn < LIDAR_STATIC_EDGE_WARN_IN) {
                 std::cerr << "Static map: scan height " << scanHeightIn << " in is " << edgeIn << " in from its slice edge ("
-                          << zMin << " to " << zMax << " in), mount tilt may see the next slice\n";
+                          << zMin << " to " << zMax << " in), mount height error may see the next slice\n";
+            }
+
+            // if a scan plane tilted by LIDAR_STATIC_TILT_WARN_DEG leaves the slice within LIDAR_R_MAX warn with the
+            // range where it does
+            const double tiltRangeIn = edgeIn / std::tan(LIDAR_STATIC_TILT_WARN_DEG * M_PI / 180.0);
+            if (tiltRangeIn < LIDAR_R_MAX) {
+                std::cerr << "Static map: a scan plane tilted " << LIDAR_STATIC_TILT_WARN_DEG << " deg leaves its slice ("
+                          << zMin << " to " << zMax << " in) past " << tiltRangeIn << " in, farther returns may hit "
+                          << "shapes the map doesn't have at this height\n";
             }
             return slice;
         }
@@ -127,6 +139,8 @@ bool StaticLayer::load(const std::string& fieldFile, const std::string& override
     // if the grid or spacing is bad, return false so the current map is kept
     if (!std::isfinite(voxelSizeIn) || voxelSizeIn <= 0.0 || !std::isfinite(spacingIn) || spacingIn <= 0.0 ||
         spacingIn > voxelSizeIn / 2.0) {
+        std::cerr << "Static map: voxel size " << voxelSizeIn << " in and spacing " << spacingIn
+                  << " in need 0 < spacing <= voxel / 2\n";
         return false;
     }
 
@@ -134,20 +148,12 @@ bool StaticLayer::load(const std::string& fieldFile, const std::string& override
         const YAML::Node config = sliceAt(YAML::LoadFile(fieldFile), scanHeightIn);
         const YAML::Node walls = config["walls"];
         if (!walls || !walls.IsSequence()) {
-            return false;
+            throw std::invalid_argument("no walls list");
         }
 
-        const auto offsets = overrideFile.empty() ? std::unordered_map<std::string, Eigen::Vector2d>{}
-                                                  : readOffsets(overrideFile);
-
-        // shifts a point by its shape's venue offset, if it has one
-        auto applyOffset = [&](Eigen::Vector2d point, const std::string& name) {
-            const auto it = offsets.find(name);
-            if (it != offsets.end()) {
-                point += it->second;
-            }
-            return point;
-        };
+        // venue offsets move walls only, element names change between slices
+        auto offsets = overrideFile.empty() ? std::unordered_map<std::string, Eigen::Vector2d>{}
+                                            : readOffsets(overrideFile);
 
         // fills a separate map so a failed load leaves this one as it was
         StaticLayer newMap;
@@ -157,18 +163,30 @@ bool StaticLayer::load(const std::string& fieldFile, const std::string& override
         for (const auto& wall : walls) {
             const std::string name = wall["name"].as<std::string>();
             if (wall["type"].as<std::string>() != "segment") {
-                return false;
+                throw std::invalid_argument("wall " + name + " isn't a segment");
             }
-            const Eigen::Vector2d start = applyOffset(readPoint(wall["from"]), name);
-            const Eigen::Vector2d end = applyOffset(readPoint(wall["to"]), name);
+            Eigen::Vector2d start = readPoint(wall["from"]);
+            Eigen::Vector2d end = readPoint(wall["to"]);
+            const auto offset = offsets.find(name);
+            if (offset != offsets.end()) {
+                start += offset->second;
+                end += offset->second;
+                offsets.erase(offset);
+            }
             checkSampleCount((end - start).norm(), spacingIn);
             newMap.sampleSegment(start, end, spacingIn, name);
+        }
+
+        // if a venue offset names no wall of this slice fail so a typo doesn't go unnoticed
+        if (!offsets.empty()) {
+            throw std::invalid_argument("venue offset " + offsets.begin()->first + " in " + overrideFile +
+                                        " matches no wall (south_wall, east_wall, north_wall, west_wall)");
         }
 
         // elements are optional, each a circle or a polygon
         const YAML::Node elements = config["elements"];
         if (elements && !elements.IsSequence()) {
-            return false;
+            throw std::invalid_argument("elements isn't a list");
         }
         for (const auto& element : elements) {
             const std::string name = element["name"].as<std::string>();
@@ -177,20 +195,20 @@ bool StaticLayer::load(const std::string& fieldFile, const std::string& override
             if (type == "circle") {
                 const double radius = element["radius"].as<double>();
                 if (!std::isfinite(radius) || radius <= 0.0 || radius > LIDAR_STATIC_MAX_COORD_IN) {
-                    return false;
+                    throw std::invalid_argument("element " + name + " has a bad radius");
                 }
                 checkSampleCount(TWO_PI * radius, spacingIn);
-                newMap.sampleCircle(applyOffset(readPoint(element["center"]), name), radius, spacingIn, name);
+                newMap.sampleCircle(readPoint(element["center"]), radius, spacingIn, name);
             }
             else if (type == "polygon") {
                 const YAML::Node points = element["points"];
                 if (!points || !points.IsSequence() || points.size() < 3) {
-                    return false;
+                    throw std::invalid_argument("element " + name + " needs at least 3 points");
                 }
                 std::vector<Eigen::Vector2d> vertices;
                 vertices.reserve(points.size());
                 for (const auto& coordinate : points) {
-                    vertices.push_back(applyOffset(readPoint(coordinate), name));
+                    vertices.push_back(readPoint(coordinate));
                 }
 
                 double perimeter = 0.0;
@@ -201,18 +219,19 @@ bool StaticLayer::load(const std::string& fieldFile, const std::string& override
                 newMap.samplePolygon(vertices, spacingIn, name);
             }
             else {
-                return false;
+                throw std::invalid_argument("element " + name + " has unknown type " + type);
             }
         }
 
         if (!newMap.buildGrid()) {
-            return false;
+            return false; // buildGrid logs why
         }
         *this = std::move(newMap);
         return true;
     }
-    catch (const std::exception&) {
-        // if the YAML is malformed or a shape is bad, return false so the current map is kept
+    catch (const std::exception& e) {
+        // if the YAML is malformed or a shape is bad log why and return false so the current map is kept
+        std::cerr << "Static map: can't load " << fieldFile << " at z = " << scanHeightIn << " in: " << e.what() << '\n';
         return false;
     }
 }

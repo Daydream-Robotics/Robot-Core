@@ -47,7 +47,9 @@ struct MeshTransform {
 };
 
 /**
- * @brief Triangles of one OBJ `o`/`g` group, or a whole STL (empty name).
+ * @brief Triangles of one OBJ `o` object, or a whole STL (empty name).
+ *
+ * A `g` inside an `o` is a sub-group and stays in that object. A `g` before any `o` is its own group.
  */
 struct MeshGroup {
     std::string name;
@@ -62,7 +64,8 @@ struct MeshGroup {
 std::vector<MeshGroup> loadMeshGroups(const std::string& path, const MeshTransform& transform);
 
 /**
- * @brief The groups matching an include glob (all if none) and no exclude glob, one triangle list per group.
+ * @brief The non-empty groups matching an include glob (all if none) and no exclude glob, one triangle list per
+ * group.
  */
 std::vector<std::vector<Triangle>> selectParts(
     const std::vector<MeshGroup>& groups,
@@ -122,6 +125,7 @@ struct FieldShape {
 struct FieldSection {
     std::vector<FieldShape> walls; ///< all segments
     std::vector<FieldShape> elements; ///< circles and polygons
+    size_t openChains = 0; ///< cut outlines that didn't close and were dropped (not written to YAML)
 };
 
 /**
@@ -150,11 +154,20 @@ struct SlicerOptions {
 
 /**
  * @brief Raw closed loops of a mesh cut by the plane z = zIn, simplified and with slivers dropped.
+ *
+ * Repeated triangles are cut once. A face shared by two touching solids is removed, so they give one loop.
+ *
+ * @param triangles The mesh.
+ * @param zIn Cut height (in).
+ * @param options Slicer tuning.
+ * @param openChains If not null the number of outlines that didn't close is added to it.
+ * @return The closed loops.
  */
 std::vector<std::vector<Vec2>> sectionLoops(
     const std::vector<Triangle>& triangles,
     double zIn,
-    const SlicerOptions& options
+    const SlicerOptions& options,
+    size_t* openChains = nullptr
 );
 
 /**
@@ -177,7 +190,8 @@ std::vector<FieldBand> buildBands(const FieldModel& model, const SlicerOptions& 
 
 /**
  * @brief Loads a field sources file (field_sources_<season>.yaml): the perimeter block and the allowlisted
- * element meshes. Mesh paths are relative to the sources file. Throws std::runtime_error on a bad file.
+ * element meshes. Relative mesh paths are from the sources file, absolute ones are used as is. Throws
+ * std::runtime_error on a bad file or a source that matches no triangles.
  */
 FieldModel loadFieldModel(const std::string& sourcesFile);
 

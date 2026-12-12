@@ -69,7 +69,7 @@ Copy `jetson-nano/config/field_sources_2026_2027.yaml` for a new season and edit
 | `transform.rotate_deg` | turn about up so +X points away from the red driver station |
 | `transform.translate_in` | shift so the tile top is z = 0 and the center is x = y = 0 |
 | `adjust` | optional. Moves parts matching `objects` (minus `exclude`) by `dz_in` to fix CAD seating. An entry matching nothing is an error |
-| `sources` | one entry per element type: `name`, `file` (OBJ path), `objects` and `exclude` globs on part paths |
+| `sources` | one entry per element type: `name`, `file` (OBJ path, relative to the sources file or absolute), `objects` and `exclude` globs on part paths. Each OBJ `o` is one part and is cut on its own, a `g` inside an `o` stays in it. A source matching no triangles is an error |
 
 Then, in `jetson-nano/config/`:
 
@@ -84,7 +84,10 @@ field_map_tool build field_sources_<season>.yaml -o field_3d_<season>.yaml
 | `--min-slice` | 0.5 in | thinnest slice allowed |
 | `--ray` | 12 in | visibility ray length. An element is kept only if a ray this long from its outline (straight out or at ±30°/±60°) reaches open field |
 
-It prints each slice's height range and element count.
+It prints each slice's height range and element count, plus how many cut outlines didn't close and
+were dropped (a mesh that isn't watertight). Solids touching inside one `o` are kept, as one outline
+around both if the shared face matches exactly, or one outline each.
+Elements are numbered by position (x, then y), so a rebuild keeps their names.
 
 ## 3. Slice at the LiDAR height (optional)
 
@@ -100,13 +103,16 @@ height (the second-LiDAR check is skipped then).
 
 It warns:
 
-- if the height is within 0.5 in of a slice edge. Mount tolerance or tilt may see the next slice.
+- if the height is within `LIDAR_STATIC_EDGE_WARN_IN` (1 in) of a slice edge. Mount tolerance or tilt may
+  see the next slice. The z = 0 edge doesn't count, below it is the floor.
 - if `LIDAR_1_HEIGHT_IN` falls in another slice than `LIDAR_0_HEIGHT_IN`. `StaticLayer` holds one map.
 
 It fails if no slice holds the height, for example above the wall top.
 
 When a LiDAR mount height changes, the robot picks the new slice on its own. Rerun this to check the
-warnings. A rebuild isn't needed.
+warnings. A rebuild isn't needed. At startup `StaticLayer::load` gives the same edge warning, and also
+gives the range past which a scan plane tilted `LIDAR_STATIC_TILT_WARN_DEG` leaves its slice. If the
+map doesn't load it logs why.
 
 ## 4. Probe (debug)
 
@@ -141,8 +147,9 @@ overrides:
     dy: 0.1
 ```
 
-`name` matches a wall in the override file (`south_wall`, `east_wall`, `north_wall`, `west_wall`),
-`dx`/`dy` are inches. Don't edit the generated YAMLs by hand.
+`name` is one of the walls (`south_wall`, `east_wall`, `north_wall`, `west_wall`), `dx`/`dy` are
+inches. Elements can't be offset. Any other name fails the map load. Set the file in
+`LIDAR_STATIC_VENUE_FILE`. Don't edit the generated YAMLs by hand.
 
 ## Code
 

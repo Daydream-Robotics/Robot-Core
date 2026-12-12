@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <sstream>
@@ -84,6 +85,7 @@ std::vector<MeshGroup> loadObj(const std::string& data, const MeshTransform& t) 
     std::vector<Vec3> vertices;
     std::vector<MeshGroup> groups{{"", {}}};
     std::vector<size_t> face;
+    bool inObject = false;
 
     const char* p = data.c_str();
     const char* const end = p + data.size();
@@ -119,7 +121,12 @@ std::vector<MeshGroup> loadObj(const std::string& data, const MeshTransform& t) 
             while (!name.empty() && name.back() == ' ') {
                 name.pop_back();
             }
-            groups.push_back({name, {}});
+
+            // a g inside an o is a sub-group, its faces stay in the o
+            if (tag == 'o' || !inObject) {
+                groups.push_back({name, {}});
+            }
+            inObject = inObject || tag == 'o';
         } else if (tag == 'f' && tagEnds) {
             // "i", "i/t", "i//n" or "i/t/n", 1-based or negative (relative)
             ++p;
@@ -246,7 +253,7 @@ std::vector<std::vector<Triangle>> selectParts(
 ) {
     std::vector<std::vector<Triangle>> out;
     for (const auto& group : groups) {
-        if (groupSelected(group.name, include, exclude)) {
+        if (!group.triangles.empty() && groupSelected(group.name, include, exclude)) {
             out.push_back(group.triangles);
         }
     }
@@ -359,11 +366,6 @@ void writeFile(const std::string& path, const std::string& header, const YAML::E
     file << '\n' << out.c_str() << '\n';
 }
 
-std::string directoryOf(const std::string& path) {
-    const size_t slash = path.find_last_of("/\\");
-    return slash == std::string::npos ? "" : path.substr(0, slash + 1);
-}
-
 } // namespace
 
 FieldModel loadFieldModel(const std::string& sourcesFile) {
@@ -435,14 +437,21 @@ FieldModel loadFieldModel(const std::string& sourcesFile) {
         FieldSource source;
         source.name = node["name"].as<std::string>();
 
-        const std::string path = directoryOf(sourcesFile) + node["file"].as<std::string>();
+        // relative mesh paths are from the sources file, absolute ones are kept
+        const std::filesystem::path file = node["file"].as<std::string>();
+        const std::string path =
+            file.is_absolute() ? file.string() : (std::filesystem::path(sourcesFile).parent_path() / file).string();
         if (!meshes.count(path)) {
             meshes[path] = loadMeshGroups(path, transform);
             applyAdjust(meshes[path]);
         }
         source.parts = selectParts(meshes[path], node["objects"].as<std::vector<std::string>>(none),
                                    node["exclude"].as<std::vector<std::string>>(none));
-        if (source.parts.empty()) {
+        size_t triangles = 0;
+        for (const auto& part : source.parts) {
+            triangles += part.size();
+        }
+        if (triangles == 0) {
             throw std::runtime_error("no triangles matched for source: " + source.name);
         }
         model.elements.push_back(std::move(source));

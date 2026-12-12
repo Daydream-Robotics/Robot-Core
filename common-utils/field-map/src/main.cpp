@@ -20,8 +20,6 @@
 
 namespace {
 
-constexpr double EDGE_WARN_IN = 0.5; // scan heights this close to a band edge may see the other band
-
 int usage() {
     std::cerr << "usage:\n"
                  "  field_map_tool build <field_sources.yaml> -o <field_3d.yaml> [--tol in] [--max-step in] [--min-slice in] [--ray in]\n"
@@ -65,12 +63,13 @@ int probe(const std::string& in, const std::string& out, const std::map<std::str
     FieldSection raw;
     for (const auto& source : model.elements) {
         std::vector<std::vector<Vec2>> loops;
+        size_t openChains = 0;
         for (const auto& part : source.parts) {
-            const auto partLoops = sectionLoops(part, height, options);
+            const auto partLoops = sectionLoops(part, height, options, &openChains);
             loops.insert(loops.end(), partLoops.begin(), partLoops.end());
         }
         std::cout << "  " << source.name << ": " << source.parts.size() << " parts, " << loops.size()
-                  << " loops\n";
+                  << " loops, " << openChains << " open chains dropped\n";
         for (size_t i = 0; i < loops.size(); ++i) {
             FieldShape shape;
             shape.name = source.name + "_" + std::to_string(i);
@@ -103,7 +102,11 @@ int build(const std::string& in, const std::string& out, const std::map<std::str
     const std::vector<FieldBand> bands = buildBands(model, options);
     for (const auto& band : bands) {
         std::cout << "  z " << band.zMinIn << " .. " << band.zMaxIn << " in: " << band.section.walls.size()
-                  << " wall segments, " << band.section.elements.size() << " elements\n";
+                  << " wall segments, " << band.section.elements.size() << " elements";
+        if (band.section.openChains > 0) {
+            std::cout << ", " << band.section.openChains << " open chains dropped";
+        }
+        std::cout << '\n';
     }
     writeField3d(bands, fileName(in), out);
     std::cout << "wrote " << bands.size() << " slices to " << out << '\n';
@@ -124,9 +127,12 @@ int slice(const std::string& in, const std::string& out, const std::map<std::str
         return 1;
     }
 
-    if (height - band->zMinIn < EDGE_WARN_IN || band->zMaxIn - height < EDGE_WARN_IN) {
-        std::cerr << "warning: z = " << height << " in is within " << EDGE_WARN_IN << " in of the slice edge ["
-                  << band->zMinIn << ", " << band->zMaxIn << "), mount tolerance or tilt may see the next slice\n";
+    // the bottom edge only counts if there is a slice below it, under z = 0 is the floor
+    const bool nearBottom = band->zMinIn > 0.0 && height - band->zMinIn < LIDAR_STATIC_EDGE_WARN_IN;
+    if (nearBottom || band->zMaxIn - height < LIDAR_STATIC_EDGE_WARN_IN) {
+        std::cerr << "warning: z = " << height << " in is within LIDAR_STATIC_EDGE_WARN_IN (" << LIDAR_STATIC_EDGE_WARN_IN
+                  << " in) of the slice edge [" << band->zMinIn << ", " << band->zMaxIn
+                  << "), mount tolerance or tilt may see the next slice\n";
     }
     if (!opts.count("--height") && bandAt(bands, LIDAR_1_HEIGHT_IN) != band) {
         std::cerr << "warning: LIDAR_1_HEIGHT_IN (" << LIDAR_1_HEIGHT_IN << " in) is in a different slice than "
