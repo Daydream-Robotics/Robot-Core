@@ -1,6 +1,7 @@
 #pragma once
 
 #include "subsystems/subsystem.hpp"
+#include "utils/tapHoldButton.hpp"
 
 #include "api.h"
 
@@ -66,21 +67,20 @@ public:
 
 private:
     /**
-     * @brief Spins while a button is held. When it's let go a short press does a tap turn and a long one stops.
+     * @brief Acts on one button's event. Held spins, a tap does a tap turn and letting go of a hold stops.
      *
-     * @param button Button to read.
-     * @param pressStartMs When the press started (ms), 0 while the button is up. Updated here.
+     * @param event What the button did this loop.
      * @param direction Which way this button spins.
      */
-    void handleButton(pros::controller_digital_e_t button, uint32_t& pressStartMs, Direction direction);
+    void handleButton(TapHoldButton::Event event, Direction direction);
 
     pros::Controller& m_controller; ///< driver controller
     pros::Motor& m_motor; ///< toggle motor
-    pros::controller_digital_e_t m_forwardButton; ///< forward button
-    pros::controller_digital_e_t m_reverseButton; ///< reverse button
+    pros::controller_digital_e_t m_forwardButtonId; ///< forward button
+    pros::controller_digital_e_t m_reverseButtonId; ///< reverse button
     Direction m_direction = Direction::Stopped; ///< which way it was last told to spin
-    uint32_t m_forwardPressMs = 0; ///< when the forward button was pressed (ms), 0 while it's up
-    uint32_t m_reversePressMs = 0; ///< when the reverse button was pressed (ms), 0 while it's up
+    TapHoldButton m_forwardButton; ///< tap or hold on the forward button
+    TapHoldButton m_reverseButton; ///< tap or hold on the reverse button
 };
 
 }

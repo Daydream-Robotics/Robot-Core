@@ -1,6 +1,7 @@
 #pragma once
 
 #include "subsystems/subsystem.hpp"
+#include "utils/tapHoldButton.hpp"
 
 #include <vector>
 
@@ -70,23 +71,23 @@ public:
 
 private:
     /**
-     * @brief Handles one button. Held moves the cascade. If taps are on a tap sends it to a limit.
+     * @brief Acts on one button's event. Held moves the cascade. If taps are on a tap sends it to a limit, otherwise
+     * letting go stops it.
      *
-     * @param button The button.
-     * @param pressStartMs When the button was pressed (ms), 0 while it's up.
+     * @param event What the button did this loop.
      * @param mv Voltage while held (mV).
      * @param limitDeg Height a tap goes to (motor deg).
      */
-    void handleButton(pros::controller_digital_e_t button, uint32_t& pressStartMs, int mv, double limitDeg);
+    void handleButton(TapHoldButton::Event event, int mv, double limitDeg);
 
     pros::Controller& m_controller; ///< driver controller
     pros::MotorGroup& m_motors; ///< cascade motors, only read for their ports
     std::vector<pros::Motor> m_motorList; ///< one motor per port in m_motors, made in initialize()
     mutable double m_lastHeightDeg = 0.0; ///< last height read, kept while no motor is plugged in (motor deg)
-    pros::controller_digital_e_t m_upButton; ///< raise button
-    pros::controller_digital_e_t m_downButton; ///< lower button
-    uint32_t m_upPressMs = 0; ///< when the up button was pressed (ms), 0 while it's up
-    uint32_t m_downPressMs = 0; ///< when the down button was pressed (ms), 0 while it's up
+    pros::controller_digital_e_t m_upButtonId; ///< raise button
+    pros::controller_digital_e_t m_downButtonId; ///< lower button
+    TapHoldButton m_upButton; ///< tap or hold on the raise button
+    TapHoldButton m_downButton; ///< tap or hold on the lower button
 };
 
 }

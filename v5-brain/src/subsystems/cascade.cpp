@@ -1,43 +1,11 @@
 #include "subsystems/cascade.hpp"
 
-#include <algorithm>
 #include <cmath>
 
 #include "config/constants.h"
+#include "utils/mechanismMath.hpp"
 
 namespace daydream {
-
-namespace {
-
-/**
- * @brief Averages encoder readings, dropping the one farthest from the rest when there are 3 or more.
- *
- * @param values Readings (motor deg), not empty.
- * @return double The average of the n-1 readings that agree most, or of all of them if there are fewer than 3.
- */
-double closestAverage(std::vector<double> values) {
-    std::sort(values.begin(), values.end());
-
-    // if there are 3 or more drop the lowest or highest, whichever leaves the smaller spread
-    if (values.size() >= 3) {
-        const double spreadWithoutLowest = values.back() - values[1];
-        const double spreadWithoutHighest = values[values.size() - 2] - values.front();
-        if (spreadWithoutLowest < spreadWithoutHighest) {
-            values.erase(values.begin());
-        }
-        else {
-            values.pop_back();
-        }
-    }
-
-    double sum = 0.0;
-    for (double value : values) {
-        sum += value;
-    }
-    return sum / static_cast<double>(values.size());
-}
-
-}
 
 Cascade::Cascade(
     pros::Controller& controller,
@@ -46,8 +14,8 @@ Cascade::Cascade(
     pros::controller_digital_e_t downButton)
     : m_controller(controller),
       m_motors(motors),
-      m_upButton(upButton),
-      m_downButton(downButton) {}
+      m_upButtonId(upButton),
+      m_downButtonId(downButton) {}
 
 void Cascade::initialize() {
     // one motor per port so an unplugged one doesn't stop the others
@@ -66,22 +34,23 @@ void Cascade::initialize() {
 }
 
 void Cascade::control() {
-    m_upPressMs = 0;
-    m_downPressMs = 0;
+    m_upButton.reset();
+    m_downButton.reset();
 
     while (!pros::competition::is_disabled() && !pros::competition::is_autonomous()) {
-        const bool upHeld = m_controller.get_digital(m_upButton);
-        const bool downHeld = m_controller.get_digital(m_downButton);
+        const bool upHeld = m_controller.get_digital(m_upButtonId);
+        const bool downHeld = m_controller.get_digital(m_downButtonId);
 
-        // if both are held don't fight, stop
+        // if both are held stop
         if (upHeld && downHeld) {
-            m_upPressMs = 0;
-            m_downPressMs = 0;
+            m_upButton.reset();
+            m_downButton.reset();
             stop();
         }
         else {
-            handleButton(m_upButton, m_upPressMs, CASCADE_MANUAL_MV, CASCADE_MAX_DEG);
-            handleButton(m_downButton, m_downPressMs, -CASCADE_MANUAL_MV, CASCADE_MIN_DEG);
+            const uint32_t nowMs = pros::millis();
+            handleButton(m_upButton.update(upHeld, nowMs, CASCADE_TAP_MS), CASCADE_MANUAL_MV, CASCADE_MAX_DEG);
+            handleButton(m_downButton.update(downHeld, nowMs, CASCADE_TAP_MS), -CASCADE_MANUAL_MV, CASCADE_MIN_DEG);
         }
 
         pros::lcd::print(CASCADE_LCD_LINE, "Cascade: %.0f deg", height());
@@ -91,33 +60,30 @@ void Cascade::control() {
     stop();
 }
 
-void Cascade::handleButton(pros::controller_digital_e_t button, uint32_t& pressStartMs, int mv, double limitDeg) {
-    // if it's held move, and note when the press started
-    if (m_controller.get_digital(button)) {
-        if (pressStartMs == 0) {
-            pressStartMs = std::max<uint32_t>(pros::millis(), 1);
-        }
-        setVoltage(mv);
-        return;
-    }
-
-    // if it was just released a short press goes to the limit when taps are on, otherwise it stops where it is
-    if (pressStartMs != 0) {
-        const uint32_t heldMs = pros::millis() - pressStartMs;
-        pressStartMs = 0;
-        if (CASCADE_TAP_ENABLED && heldMs < static_cast<uint32_t>(CASCADE_TAP_MS)) {
-            moveTo(limitDeg);
-        }
-        else {
+void Cascade::handleButton(TapHoldButton::Event event, int mv, double limitDeg) {
+    switch (event) {
+        case TapHoldButton::Event::Held:
+            setVoltage(mv);
+            break;
+        case TapHoldButton::Event::Tapped:
+            // if taps are on go to the limit, otherwise stop where it is
+            if (CASCADE_TAP_ENABLED) {
+                moveTo(limitDeg);
+            }
+            else {
+                stop();
+            }
+            break;
+        case TapHoldButton::Event::Released:
             stop();
-        }
+            break;
+        case TapHoldButton::Event::Up:
+            break;
     }
 }
 
 void Cascade::setVoltage(int mv) {
-    // if limits are on and it's at one don't drive further past it
-    const double h = height();
-    if (CASCADE_LIMITS_ENABLED && ((mv > 0 && h >= CASCADE_MAX_DEG) || (mv < 0 && h <= CASCADE_MIN_DEG))) {
+    if (mechanisms::cascadeAtLimit(height(), mv)) {
         stop();
         return;
     }
@@ -127,8 +93,8 @@ void Cascade::setVoltage(int mv) {
 }
 
 void Cascade::moveTo(double deg) {
-    const double distanceDeg = std::clamp(deg, CASCADE_MIN_DEG, CASCADE_MAX_DEG) - height();
-    // move each plugged in motor the same distance from where it is, an unplugged one reads infinity
+    const double distanceDeg = mechanisms::clampCascadeDeg(deg) - height();
+    // move each plugged in motor the same distance from where it is
     for (pros::Motor& motor : m_motorList) {
         const double positionDeg = motor.get_position();
         if (std::isfinite(positionDeg)) {
@@ -144,7 +110,7 @@ void Cascade::stop() {
 }
 
 double Cascade::height() const {
-    // read every plugged in motor, an unplugged one reads infinity
+    // read every plugged in motor
     std::vector<double> positions;
     for (const pros::Motor& motor : m_motorList) {
         const double positionDeg = motor.get_position();
@@ -155,7 +121,7 @@ double Cascade::height() const {
 
     // if none are plugged in keep the last height
     if (!positions.empty()) {
-        m_lastHeightDeg = closestAverage(positions);
+        m_lastHeightDeg = mechanisms::agreeingAverage(positions);
     }
     return m_lastHeightDeg;
 }

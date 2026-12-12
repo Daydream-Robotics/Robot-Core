@@ -6,7 +6,6 @@ void initialize() {
     pros::lcd::initialize();
 
     drivetrain.initialize();
-    pneumatics.initialize();
     cascade.initialize();
     toggle.initialize();
     claw.initialize();
@@ -17,10 +16,10 @@ void initialize() {
 
     // the brain keeps the drive until autonomous hands it to the Nano.
     // started after the last printf: over USB the link sends its frames on stdout
-    // nanoLink.setNanoControl(false);
-    // if (!nanoLink.start()) {
-    //     pros::lcd::print(3, "Nano link failed to open");
-    // }
+    nanoLink.setNanoControl(false);
+    if (!nanoLink.start()) {
+        pros::lcd::print(3, "Nano link failed to open");
+    }
 }
 
 void disabled() {
@@ -43,11 +42,6 @@ void opcontrol() {
         TASK_PRIORITY_DEFAULT + 4,
         TASK_STACK_DEPTH_DEFAULT,
         "Drivetrain");
-    pros::Task pneumaticsTask(
-        [] { pneumatics.control(); },
-        TASK_PRIORITY_DEFAULT + 2,
-        TASK_STACK_DEPTH_DEFAULT,
-        "Pneumatics");
     pros::Task cascadeTask(
         [] { cascade.control(); },
         TASK_PRIORITY_DEFAULT + 2,

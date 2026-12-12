@@ -1,39 +1,9 @@
 #include "subsystems/toggle.hpp"
 
-#include <algorithm>
-#include <cmath>
-
 #include "config/constants.h"
+#include "utils/mechanismMath.hpp"
 
 namespace daydream {
-
-namespace {
-
-/**
- * @brief Finds the next end angle (TOGGLE_START_DEG or TOGGLE_END_DEG plus any number of turns) one way from a mech angle.
- *
- * @param mechDeg Mech angle to start from (deg, not wrapped).
- * @param forward true to look forward, false to look backward.
- * @return double The next end angle (deg, not wrapped).
- */
-double nextEndAngle(double mechDeg, bool forward) {
-    double best = forward ? INFINITY : -INFINITY;
-    for (double endDeg : {TOGGLE_START_DEG, TOGGLE_END_DEG}) {
-        // if forward take the first copy of this angle ahead, otherwise the first one behind
-        // an angle within the tolerance counts as where it already is, so it's skipped
-        if (forward) {
-            const double turns = std::floor((mechDeg + TOGGLE_STOP_TOLERANCE_DEG - endDeg) / 360.0) + 1.0;
-            best = std::min(best, endDeg + turns * 360.0);
-        }
-        else {
-            const double turns = std::ceil((mechDeg - TOGGLE_STOP_TOLERANCE_DEG - endDeg) / 360.0) - 1.0;
-            best = std::max(best, endDeg + turns * 360.0);
-        }
-    }
-    return best;
-}
-
-}
 
 Toggle::Toggle(
     pros::Controller& controller,
@@ -42,8 +12,8 @@ Toggle::Toggle(
     pros::controller_digital_e_t reverseButton)
     : m_controller(controller),
       m_motor(motor),
-      m_forwardButton(forwardButton),
-      m_reverseButton(reverseButton) {}
+      m_forwardButtonId(forwardButton),
+      m_reverseButtonId(reverseButton) {}
 
 void Toggle::initialize() {
     // mech angles count from wherever the mech sits now
@@ -54,22 +24,23 @@ void Toggle::initialize() {
 }
 
 void Toggle::control() {
-    m_forwardPressMs = 0;
-    m_reversePressMs = 0;
+    m_forwardButton.reset();
+    m_reverseButton.reset();
 
     while (!pros::competition::is_disabled() && !pros::competition::is_autonomous()) {
-        const bool forwardHeld = m_controller.get_digital(m_forwardButton);
-        const bool reverseHeld = m_controller.get_digital(m_reverseButton);
+        const bool forwardHeld = m_controller.get_digital(m_forwardButtonId);
+        const bool reverseHeld = m_controller.get_digital(m_reverseButtonId);
 
-        // if both are held don't fight, stop
+        // if both are held stop
         if (forwardHeld && reverseHeld) {
-            m_forwardPressMs = 0;
-            m_reversePressMs = 0;
+            m_forwardButton.reset();
+            m_reverseButton.reset();
             set(Direction::Stopped);
         }
         else {
-            handleButton(m_forwardButton, m_forwardPressMs, Direction::Forward);
-            handleButton(m_reverseButton, m_reversePressMs, Direction::Reverse);
+            const uint32_t nowMs = pros::millis();
+            handleButton(m_forwardButton.update(forwardHeld, nowMs, TOGGLE_TAP_MS), Direction::Forward);
+            handleButton(m_reverseButton.update(reverseHeld, nowMs, TOGGLE_TAP_MS), Direction::Reverse);
         }
 
         pros::delay(TOGGLE_LOOP_MS);
@@ -78,26 +49,19 @@ void Toggle::control() {
     set(Direction::Stopped);
 }
 
-void Toggle::handleButton(pros::controller_digital_e_t button, uint32_t& pressStartMs, Direction direction) {
-    // if it's held spin, and note when the press started
-    if (m_controller.get_digital(button)) {
-        if (pressStartMs == 0) {
-            pressStartMs = std::max<uint32_t>(pros::millis(), 1);
-        }
-        set(direction);
-        return;
-    }
-
-    // if it was just released a short press does a tap turn, a long one stops where it is
-    if (pressStartMs != 0) {
-        const uint32_t heldMs = pros::millis() - pressStartMs;
-        pressStartMs = 0;
-        if (heldMs < static_cast<uint32_t>(TOGGLE_TAP_MS)) {
+void Toggle::handleButton(TapHoldButton::Event event, Direction direction) {
+    switch (event) {
+        case TapHoldButton::Event::Held:
+            set(direction);
+            break;
+        case TapHoldButton::Event::Tapped:
             tapTurn(direction);
-        }
-        else {
+            break;
+        case TapHoldButton::Event::Released:
             set(Direction::Stopped);
-        }
+            break;
+        case TapHoldButton::Event::Up:
+            break;
     }
 }
 
@@ -107,7 +71,7 @@ void Toggle::tapTurn(Direction direction) {
     }
     // the motor turns TOGGLE_GEAR_RATIO times per mech turn
     const double mechDeg = m_motor.get_position() / TOGGLE_GEAR_RATIO;
-    const double targetDeg = nextEndAngle(mechDeg, direction == Direction::Forward);
+    const double targetDeg = mechanisms::toggleNextEndDeg(mechDeg, direction == Direction::Forward);
     m_motor.move_absolute(targetDeg * TOGGLE_GEAR_RATIO, TOGGLE_TAP_RPM);
     m_direction = direction;
 }
