@@ -12,78 +12,44 @@
 namespace {
 
 /**
- * @brief Prints the subcommands.
- *
- * @param program argv[0].
+ * @brief One subcommand.
  */
-void usage(const char* program) {
-    std::fprintf(stderr,
-                 "usage: %s <subcommand> [--flags] <runDir>...\n"
-                 "  health    sweep rate, jitter, returns per sweep, link errors\n"
-                 "  range     range bias and noise against a wall at a taped distance\n"
-                 "  bearing   the sensor's bearing zero against a wall at a known bearing\n"
-                 "  icp       ICP against the field map from taped poses: error, covariance, gates\n"
-                 "  converge  which wrong starting guesses ICP still pulls in from\n"
-                 "  timing    time per frame for voxel, ICP, heading check, wide retry, seed search\n"
-                 "  voxel     ICP error and time over a grid of voxel settings\n"
-                 "  mount     a sensor's mount x, y and psi from runs taped at robot poses\n"
-                 "  cross     whether both sensors put the robot in the same place at the same taped pose\n"
-                 "  height    which map slice the scans fit best, for the scan height and tilt\n"
-                 "  mask      bearing masks, footprint and min range from runs with the robot in open space\n"
-                 "  view      one run's sweeps, map and ICP fits as JSON, for the UI\n",
-                 program);
-}
+struct Command {
+    const char* name; ///< what to type
+    int (*run)(const Options&); ///< runs it
+    const char* help; ///< one line for the usage
+};
+
+const Command COMMANDS[] = {
+    {"health", cmdHealth, "sweep rate, jitter, returns per sweep, link errors"},
+    {"range", cmdRange, "range bias and noise against a wall at a taped distance"},
+    {"bearing", cmdBearing, "the sensor's bearing zero against a wall at a known bearing"},
+    {"icp", cmdIcp, "ICP against the field map from taped poses: error, covariance, gates"},
+    {"converge", cmdConverge, "which wrong starting guesses ICP still pulls in from"},
+    {"timing", cmdTiming, "time per frame for voxel, ICP, heading check, wide retry, seed search"},
+    {"voxel", cmdVoxel, "ICP error and time over a grid of voxel settings"},
+    {"mount", cmdMount, "a sensor's mount x, y and psi from runs taped at robot poses"},
+    {"cross", cmdCross, "whether both sensors put the robot in the same place at the same taped pose"},
+    {"height", cmdHeight, "which map slice the scans fit best, for the scan height and tilt"},
+    {"mask", cmdMask, "bearing masks, footprint and min range from runs with the robot in open space"},
+    {"latency", cmdLatency, "the LiDAR's time offset against odometry, from a spin in place with an EKF log"},
+    {"replay", cmdReplay, "a drive's sweeps and EKF log through the robot's LidarPipeline"},
+    {"view", cmdView, "one run's sweeps, map and ICP fits as JSON, for the UI"},
+};
 
 }
 
 int main(int argc, char** argv) {
-    // need a subcommand
-    if (argc < 2) {
-        usage(argv[0]);
-        return 2;
+    for (const Command& c : COMMANDS) {
+        if (argc >= 2 && std::strcmp(argv[1], c.name) == 0) {
+            return c.run(parseOptions(argc, argv, 2));
+        }
     }
 
-    const char* cmd = argv[1];
-    const Options opts = parseOptions(argc, argv, 2);
-
-    // run the subcommand
-    if (std::strcmp(cmd, "health") == 0) {
-        return cmdHealth(opts);
+    // if the subcommand is missing or unknown print the list
+    std::fprintf(stderr, "usage: %s <subcommand> [--flags] <runDir>...\n", argv[0]);
+    for (const Command& c : COMMANDS) {
+        std::fprintf(stderr, "  %-9s %s\n", c.name, c.help);
     }
-    if (std::strcmp(cmd, "range") == 0) {
-        return cmdRange(opts);
-    }
-    if (std::strcmp(cmd, "bearing") == 0) {
-        return cmdBearing(opts);
-    }
-    if (std::strcmp(cmd, "icp") == 0) {
-        return cmdIcp(opts);
-    }
-    if (std::strcmp(cmd, "converge") == 0) {
-        return cmdConverge(opts);
-    }
-    if (std::strcmp(cmd, "timing") == 0) {
-        return cmdTiming(opts);
-    }
-    if (std::strcmp(cmd, "voxel") == 0) {
-        return cmdVoxel(opts);
-    }
-    if (std::strcmp(cmd, "mount") == 0) {
-        return cmdMount(opts);
-    }
-    if (std::strcmp(cmd, "cross") == 0) {
-        return cmdCross(opts);
-    }
-    if (std::strcmp(cmd, "height") == 0) {
-        return cmdHeight(opts);
-    }
-    if (std::strcmp(cmd, "mask") == 0) {
-        return cmdMask(opts);
-    }
-    if (std::strcmp(cmd, "view") == 0) {
-        return cmdView(opts);
-    }
-
-    usage(argv[0]);
     return 2;
 }

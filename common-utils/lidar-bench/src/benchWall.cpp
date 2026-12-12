@@ -90,10 +90,12 @@ WallRun fitWall(const Run& run, double aimRad, double halfWidthRad, double rMinI
         std::vector<Eigen::Vector2d> points;
         std::size_t nearCount = 0;
         std::size_t farCount = 0;
-        for (const Eigen::Vector2d& p : windowPoints(sweep, aimRad, halfWidthRad, rMinIn, rMaxIn)) {
-            const double range = p.norm();
-            out.windowRanges.push_back(range);
-            const int where = side(range, std::atan2(p.x(), p.y()));
+        for (const BenchPoint& p : sweep.points) {
+            if (std::abs(utils::wrapAngle(p.bearingRad - aimRad)) > halfWidthRad || p.rangeIn < rMinIn || p.rangeIn > rMaxIn) {
+                continue;
+            }
+            out.windowRanges.push_back(p.rangeIn);
+            const int where = side(p.rangeIn, p.bearingRad);
             if (where < 0) {
                 ++nearCount;
             }
@@ -101,7 +103,9 @@ WallRun fitWall(const Run& run, double aimRad, double halfWidthRad, double rMinI
                 ++farCount;
             }
             else {
-                points.push_back(p);
+                // on the wall, also binned by half-degree bearing for the spread across sweeps
+                points.emplace_back(p.rangeIn * std::sin(p.bearingRad), p.rangeIn * std::cos(p.bearingRad));
+                rangesByBin[std::lround(p.bearingRad / BIN_RAD)].push_back(p.rangeIn);
             }
         }
 
@@ -120,14 +124,6 @@ WallRun fitWall(const Run& run, double aimRad, double halfWidthRad, double rMinI
             out.dist.push_back(fit.distIn);
             out.foot.push_back(aimRad + utils::wrapAngle(fit.footBearingRad - aimRad));
             out.residual.push_back(fit.residualStd);
-        }
-
-        // every range in the window by half-degree bearing bin, for the spread across sweeps
-        for (const BenchPoint& p : sweep.points) {
-            if (std::abs(utils::wrapAngle(p.bearingRad - aimRad)) <= halfWidthRad && p.rangeIn >= rMinIn && p.rangeIn <= rMaxIn &&
-                side(p.rangeIn, p.bearingRad) == 0) {
-                rangesByBin[std::lround(p.bearingRad / BIN_RAD)].push_back(p.rangeIn);
-            }
         }
     }
 
@@ -300,15 +296,9 @@ int cmdBearing(const Options& opts) {
 
         // the wall where it should be, and mirrored, to catch a bearing that runs counterclockwise
         // if the wall distance was taped only fit returns near it, loose enough for a sensor placed 5 deg off
-        WallGate gate;
-        WallGate mirroredGate;
-        if (const std::optional<double> taped = run.meta.number("wall_in")) {
-            gate.wallIn = *taped;
-            gate.footRad = toRad(*expectedDeg);
-            gate.gateIn = 3.0 + 0.1 * *taped;
-            mirroredGate = gate;
-            mirroredGate.footRad = -gate.footRad;
-        }
+        const std::optional<double> wallIn = run.meta.number("wall_in");
+        const WallGate gate{wallIn.value_or(0.0), toRad(*expectedDeg), 3.0 + 0.1 * wallIn.value_or(0.0)};
+        const WallGate mirroredGate{gate.wallIn, -gate.footRad, gate.gateIn};
         const WallRun wall = fitWall(run, toRad(*expectedDeg), halfWidth, rMin, rMax, gate);
         const WallRun mirrored = fitWall(run, toRad(-*expectedDeg), halfWidth, rMin, rMax, mirroredGate);
         const Stats foot = describe(wall.foot);
@@ -326,14 +316,13 @@ int cmdBearing(const Options& opts) {
         const Stats off = describe(runOffsets);
         std::printf("%s: wall at %.0f deg measured at %.2f deg (sd %.2f), offset %+.3f deg, distance %.2f in",
                     run.name().c_str(), *expectedDeg, toDeg(utils::wrapAngle(foot.mean)), toDeg(foot.std), toDeg(off.mean), dist.mean);
-        if (const std::optional<double> wallIn = run.meta.number("wall_in")) {
+        if (wallIn) {
             std::printf(" (taped %.2f)", *wallIn);
         }
         std::printf("\n");
 
         // if the mirrored side matches the taped distance better the bearings may run the wrong way
         // a wall straight ahead or behind mirrors onto itself, so it's only checked for side walls
-        const std::optional<double> wallIn = run.meta.number("wall_in");
         const Stats mdist = describe(mirrored.dist);
         const bool sideWall = std::abs(*expectedDeg) > 30.0 && std::abs(*expectedDeg) < 150.0;
         if (sideWall && wallIn && mdist.n > 0 && std::abs(mdist.mean - *wallIn) < 0.5 * std::abs(dist.mean - *wallIn)) {

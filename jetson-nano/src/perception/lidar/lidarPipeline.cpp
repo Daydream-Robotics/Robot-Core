@@ -382,7 +382,8 @@ FrameOutcome LidarPipeline::gate(const IcpResult& result, const Pose& tInit) {
     return FrameOutcome::PUBLISHED;
 }
 
-std::optional<Eigen::Matrix3d> LidarPipeline::covariance(const IcpResult& result, double sigma, uint32_t& healthFlags) {
+std::optional<Eigen::Matrix3d> LidarPipeline::covariance(const IcpResult& result, double sigma, uint32_t& healthFlags,
+                                                         bool floored) {
     // same kernel scale ICP used (in²), H = JᵀJ / kappa near zero error, so (JᵀJ)⁻¹ = H⁻¹ / kappa
     const double kappa = Icp::kernelScale(sigma);
 
@@ -438,10 +439,12 @@ std::optional<Eigen::Matrix3d> LidarPipeline::covariance(const IcpResult& result
         sigmaIcp *= LIDAR_NOT_CONVERGED_COV_SCALE;
     }
 
-    // floor the x, y and heading variances, since 1/N over many points makes Σ smaller than the real error
-    sigmaIcp(0, 0) = std::max(sigmaIcp(0, 0), LIDAR_COV_FLOOR_XY_IN * LIDAR_COV_FLOOR_XY_IN);
-    sigmaIcp(1, 1) = std::max(sigmaIcp(1, 1), LIDAR_COV_FLOOR_XY_IN * LIDAR_COV_FLOOR_XY_IN);
-    sigmaIcp(2, 2) = std::max(sigmaIcp(2, 2), LIDAR_COV_FLOOR_RAD * LIDAR_COV_FLOOR_RAD);
+    // if floored, floor the x, y and heading variances, since 1/N over many points makes Σ smaller than the real error
+    if (floored) {
+        sigmaIcp(0, 0) = std::max(sigmaIcp(0, 0), LIDAR_COV_FLOOR_XY_IN * LIDAR_COV_FLOOR_XY_IN);
+        sigmaIcp(1, 1) = std::max(sigmaIcp(1, 1), LIDAR_COV_FLOOR_XY_IN * LIDAR_COV_FLOOR_XY_IN);
+        sigmaIcp(2, 2) = std::max(sigmaIcp(2, 2), LIDAR_COV_FLOOR_RAD * LIDAR_COV_FLOOR_RAD);
+    }
 
     return sigmaIcp;
 }

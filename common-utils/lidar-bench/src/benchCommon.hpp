@@ -38,6 +38,14 @@ struct Options {
     std::string text(const std::string& key, const std::string& fallback) const;
 
     /**
+     * @brief A flag as a number if it was given.
+     *
+     * @param key Flag name without the dashes.
+     * @return std::optional<double> The value, nothing if the flag is missing.
+     */
+    std::optional<double> maybe(const std::string& key) const;
+
+    /**
      * @brief Whether a flag was given.
      *
      * @param key Flag name without the dashes.
@@ -96,7 +104,8 @@ double toRad(double deg);
 double toDeg(double rad);
 
 /**
- * @brief Reads every run folder in opts.runs.
+ * @brief Reads every run folder in opts.runs. An on-robot run (isOnRobot()) whose sensor is LIDAR_n_INVERTED gets
+ * its bearings reflected like LidarTransform, so everything after works in the robot's sensor frame.
  *
  * @param opts Parsed command line.
  * @param withSweeps false skips sweeps.csv.
@@ -116,24 +125,16 @@ std::optional<std::vector<Run>> readRuns(const Options& opts, bool withSweeps);
 std::vector<Eigen::Vector2d> sensorPoints(const SweepRecord& sweep, double psiRad, double rMinIn, double rMaxIn);
 
 /**
- * @brief Keeps the first point in each square cell, like VoxelDownsampler but with any cell size.
- *
- * @param points Points in order.
- * @param cellIn Cell size (in).
- * @return std::vector<Eigen::Vector2d> Kept points, original coordinates.
- */
-std::vector<Eigen::Vector2d> voxelThin(const std::vector<Eigen::Vector2d>& points, double cellIn);
-
-/**
- * @brief P_hat for ICP: thinned at alpha * v, then at beta * v, like VoxelDownsampler::doubleDownsample().
+ * @brief P_hat for ICP: the first point in each cell kept at alpha * v, then at beta * v, like
+ * VoxelDownsampler::doubleDownsample() but with any cell size.
  *
  * @param points Points in order.
  * @param voxelIn Voxel size v (in).
  * @param alpha P_merge cell is alpha * v.
  * @param beta P_hat cell is beta * v.
- * @return std::vector<Eigen::Vector2d> P_hat.
+ * @return std::vector<Eigen::Vector2d> P_hat, original coordinates.
  */
-std::vector<Eigen::Vector2d> icpCloud(const std::vector<Eigen::Vector2d>& points, double voxelIn, double alpha, double beta);
+std::vector<Eigen::Vector2d> icpCloud(std::vector<Eigen::Vector2d> points, double voxelIn, double alpha, double beta);
 
 /**
  * @brief A straight line fitted through points.
@@ -153,18 +154,6 @@ struct LineFit {
  * @return LineFit The line, ok false if there are too few points.
  */
 LineFit fitLine(std::vector<Eigen::Vector2d> points);
-
-/**
- * @brief Points whose bearing is within a window of a center bearing.
- *
- * @param sweep Recorded sweep.
- * @param centerRad Window center (rad, CW+).
- * @param halfWidthRad Half the window width (rad).
- * @param rMinIn Closer returns are dropped (in).
- * @param rMaxIn Farther returns are dropped (in).
- * @return std::vector<Eigen::Vector2d> Points with the sensor at the origin (in).
- */
-std::vector<Eigen::Vector2d> windowPoints(const SweepRecord& sweep, double centerRad, double halfWidthRad, double rMinIn, double rMaxIn);
 
 /**
  * @brief The run's taped pose from meta.txt: x_in, y_in and theta_deg.
@@ -264,18 +253,20 @@ Eigen::Vector2d robotPoint(const Pose& mount, const BenchPoint& point);
 Eigen::Vector3d poseError(const Pose& estimate, const Pose& truth);
 
 /**
- * @brief The pipeline's measurement covariance, a copy of LidarPipeline::covariance() so it can run unfloored.
+ * @brief The pipeline's measurement covariance, LidarPipeline::covariance(), optionally unfloored.
  *
  * @param result ICP result.
  * @param sigma The sigma ICP used (in).
  * @param floored true applies LIDAR_COV_FLOOR_XY_IN and LIDAR_COV_FLOOR_RAD like the pipeline.
- * @param degenerate Set true if a direction was weaker than LIDAR_DEGENERATE_EIGEN_RATIO.
- * @return std::optional<Eigen::Matrix3d> Nothing where the pipeline would reject the frame as SINGULAR.
+ * @param degenerate Set true if a direction was weaker than LIDAR_DEGENERATE_EIGEN_RATIO, left as it is otherwise.
+ * @return std::optional<Eigen::Matrix3d> Nothing where the pipeline would reject the frame as SINGULAR (H isn't
+ *         finite or constrains no direction).
  */
 std::optional<Eigen::Matrix3d> icpCovariance(const IcpResult& result, double sigma, bool floored, bool& degenerate);
 
 /**
- * @brief Smallest over largest eigenvalue of H scaled to a unit diagonal, what the eigen gates compare.
+ * @brief Smallest over largest eigenvalue of H scaled to a unit diagonal, what LIDAR_DEGENERATE_EIGEN_RATIO is
+ * compared against.
  *
  * @param result ICP result.
  * @return double The ratio, 0 if H is unusable.
@@ -283,7 +274,8 @@ std::optional<Eigen::Matrix3d> icpCovariance(const IcpResult& result, double sig
 double scaledEigenRatio(const IcpResult& result);
 
 /**
- * @brief The pipeline's fit score, inlier ratio minus LIDAR_AMBIGUITY_RESIDUAL_WEIGHT per inch of residual.
+ * @brief The pipeline's fit score, LidarPipeline::fitScore(): inlier ratio minus LIDAR_AMBIGUITY_RESIDUAL_WEIGHT per
+ * inch of mean residual.
  *
  * @param result ICP result.
  * @return double Higher is better.
@@ -312,4 +304,6 @@ int cmdMount(const Options& opts);
 int cmdCross(const Options& opts);
 int cmdHeight(const Options& opts);
 int cmdMask(const Options& opts);
+int cmdLatency(const Options& opts);
+int cmdReplay(const Options& opts);
 int cmdView(const Options& opts);

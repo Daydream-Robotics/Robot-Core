@@ -49,6 +49,8 @@ struct HealthRecord {
     double lastSweepHz = 0.0; ///< rate of the last sweep (Hz)
     uint64_t lastSweepPeriodUs = 0; ///< period of the last sweep (us)
     uint64_t lastSweepJitterUs = 0; ///< change in period from the sweep before (us)
+    uint64_t standardErrors = 0; ///< standard-format frames with bad framing or an invalid angle, also in readErrors.
+                                 ///< 0 for runs recorded before the column was added
 };
 
 /**
@@ -90,13 +92,42 @@ struct Run {
      * @return std::string The name.
      */
     std::string name() const;
+
+    /**
+     * @brief The run's sensor from the sensor key in meta.txt, A if it's missing. See parseSensor().
+     *
+     * @return int 0 for A (LIDAR_0_*), 1 for B (LIDAR_1_*), -1 if the key isn't a sensor.
+     */
+    int sensor() const;
 };
+
+/**
+ * @brief Reads a sensor id, the LidarSensor letter or its number (runs recorded before the letters wrote 0 or 1).
+ *
+ * @param text "A", "a" or "0" for sensor A, "B", "b" or "1" for sensor B.
+ * @return std::optional<int> 0 for A, 1 for B (LidarSensor's value), nothing for anything else.
+ */
+std::optional<int> parseSensor(const std::string& text);
+
+/**
+ * @brief A sensor index's letter, for printing.
+ *
+ * @param sensor 0 for A or 1 for B, as Run::sensor() gives.
+ * @return const char* "A", "B", or "?" for anything else.
+ */
+const char* sensorLetter(int sensor);
 
 /// @brief header of sweeps.csv
 constexpr const char* SWEEPS_HEADER = "sweep,tStartUs,tEndUs,stampUs,rangeIn,bearingRad,quality";
 
 /// @brief header of health.csv
 constexpr const char* HEALTH_HEADER =
+    "sweep,tUs,points,sweeps,droppedSweeps,readErrors,framingErrors,parityErrors,overrunErrors,checksumErrors,"
+    "bufferOverrunErrors,uartCountersAvailable,syncLoss,callbackErrors,restarts,lastSweepHz,lastSweepPeriodUs,"
+    "lastSweepJitterUs,standardErrors";
+
+/// @brief header of health.csv from before standardErrors was added, still read
+constexpr const char* HEALTH_HEADER_NO_STANDARD =
     "sweep,tUs,points,sweeps,droppedSweeps,readErrors,framingErrors,parityErrors,overrunErrors,checksumErrors,"
     "bufferOverrunErrors,uartCountersAvailable,syncLoss,callbackErrors,restarts,lastSweepHz,lastSweepPeriodUs,"
     "lastSweepJitterUs";
@@ -118,11 +149,3 @@ std::optional<Run> readRun(const std::string& dir, bool withSweeps = true);
  * @return bool false if the file couldn't be written.
  */
 bool writeMeta(const std::string& dir, const RunMeta& meta);
-
-/**
- * @brief One health.csv row in HEALTH_HEADER order.
- *
- * @param record The row.
- * @return std::string The line, without a newline.
- */
-std::string healthLine(const HealthRecord& record);

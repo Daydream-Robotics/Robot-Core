@@ -1,6 +1,6 @@
 // lidar_record: records one Slamtec sensor to a run folder for lidar_bench. Runs on the Nano.
 //
-//   lidar_record --dev /dev/ttyUSB0 --out runs/wall_24 --seconds 30 --set wall_in=24 --set label=wall_24
+//   lidar_record --dev /dev/serial/by-path/<port> --sensor A --out runs/wall_24 --seconds 30 --set wall_in=24 --set label=wall_24
 //
 // Writes meta.txt (the setup, from --set), sweeps.csv (every return) and health.csv (the driver's
 // counters after every sweep). Ctrl-C stops early and still writes everything. See README.md.
@@ -11,12 +11,11 @@
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <deque>
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <string>
-#include <thread>
 
 #include "perception/lidar/lidarDriver.hpp"
 #include "runFiles.hpp"
@@ -24,16 +23,6 @@
 namespace {
 
 std::atomic<bool> g_stop{false}; ///< set by Ctrl-C
-
-/**
- * @brief Ctrl-C handler, asks the main loop to stop.
- *
- * @param signal Signal number, unused.
- */
-void onSignal(int signal) {
-    (void)signal;
-    g_stop = true;
-}
 
 /**
  * @brief Monotonic time, the same clock the driver stamps returns with.
@@ -56,7 +45,9 @@ void usage(const char* program) {
                  "usage: %s --dev <port> --out <newDir> [options]\n"
                  "  --seconds <s>        how long to record (default 30)\n"
                  "  --baud <n>           UART baud (default 460800)\n"
-                 "  --sensor <id>        sensor id written to the scans (default 0)\n"
+                 "  --sensor <A|B>       which sensor, picks LIDAR_0_* (A) or LIDAR_1_* (B), 0 or 1 also work (default A)\n"
+                 "  --expected-serial <hex>  the C1's 32-digit serial, the driver refuses any other sensor. Needed for a\n"
+                 "                       /dev/ttyUSB* or /dev/ttyACM* port, those can swap on a reboot\n"
                  "  --min-points <n>     driver's minPoints, smaller sweeps are dropped (default 50)\n"
                  "  --health-only        don't write sweeps.csv, for long health runs\n"
                  "  --set key=value      setup for meta.txt, repeat it (see README.md for the keys)\n",
@@ -64,34 +55,20 @@ void usage(const char* program) {
 }
 
 /**
- * @brief Copies the driver's health into a health.csv row.
+ * @brief Writes one health.csv row in HEALTH_HEADER order.
  *
+ * @param file health.csv.
  * @param h Driver health.
  * @param sweep Sweep number the row follows.
  * @param points Returns in that sweep.
- * @return HealthRecord The row.
  */
-HealthRecord toRecord(const LidarHealth& h, uint64_t sweep, std::size_t points) {
-    HealthRecord r;
-    r.sweep = sweep;
-    r.tUs = monotonicUs();
-    r.points = points;
-    r.sweeps = h.sweeps;
-    r.droppedSweeps = h.droppedSweeps;
-    r.readErrors = h.readErrors;
-    r.framingErrors = h.framingErrors;
-    r.parityErrors = h.parityErrors;
-    r.overrunErrors = h.overrunErrors;
-    r.checksumErrors = h.checksumErrors;
-    r.bufferOverrunErrors = h.bufferOverrunErrors;
-    r.uartCountersAvailable = h.uartCountersAvailable;
-    r.syncLoss = h.syncLoss;
-    r.callbackErrors = h.callbackErrors;
-    r.restarts = h.restarts;
-    r.lastSweepHz = h.lastSweepHz;
-    r.lastSweepPeriodUs = h.lastSweepPeriodUs;
-    r.lastSweepJitterUs = h.lastSweepJitterUs;
-    return r;
+void writeHealth(std::FILE* file, const LidarHealth& h, uint64_t sweep, std::size_t points) {
+    using U = unsigned long long;
+    std::fprintf(file, "%llu,%llu,%zu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%d,%llu,%llu,%llu,%.6f,%llu,%llu,%llu\n",
+                 U(sweep), U(monotonicUs()), points, U(h.sweeps), U(h.droppedSweeps), U(h.readErrors), U(h.framingErrors),
+                 U(h.parityErrors), U(h.overrunErrors), U(h.checksumErrors), U(h.bufferOverrunErrors),
+                 h.uartCountersAvailable ? 1 : 0, U(h.syncLoss), U(h.callbackErrors), U(h.restarts), h.lastSweepHz,
+                 U(h.lastSweepPeriodUs), U(h.lastSweepJitterUs), U(h.standardErrors));
 }
 
 }
@@ -120,7 +97,15 @@ int main(int argc, char** argv) {
             cfg.baud = std::atoi(argv[++i]);
         }
         else if (arg == "--sensor" && hasValue) {
-            cfg.sensorId = static_cast<uint8_t>(std::atoi(argv[++i]));
+            const std::optional<int> sensor = parseSensor(argv[++i]);
+            if (!sensor) {
+                std::fprintf(stderr, "--sensor is A or B, got %s\n", argv[i]);
+                return 2;
+            }
+            cfg.sensorId = *sensor == 1 ? LidarSensor::B : LidarSensor::A;
+        }
+        else if (arg == "--expected-serial" && hasValue) {
+            cfg.expectedSerial = argv[++i];
         }
         else if (arg == "--min-points" && hasValue) {
             cfg.minPoints = static_cast<std::size_t>(std::atoi(argv[++i]));
@@ -151,9 +136,19 @@ int main(int argc, char** argv) {
 
     // if the port doesn't exist stop here, the driver crashes when a port doesn't answer
     if (!std::filesystem::exists(cfg.device)) {
-        std::fprintf(stderr, "%s doesn't exist, check the port with: ls /dev/ttyUSB* /dev/ttyACM*\n", cfg.device.c_str());
+        std::fprintf(stderr, "%s doesn't exist, check the port with: ls -l /dev/serial/by-path/\n", cfg.device.c_str());
         return 1;
     }
+
+    // the driver refuses a tty name without --expected-serial, say why before making the folder
+#ifdef __linux__
+    if (cfg.expectedSerial.empty() && (cfg.device.rfind("/dev/ttyUSB", 0) == 0 || cfg.device.rfind("/dev/ttyACM", 0) == 0)) {
+        std::fprintf(stderr, "%s can swap with the other sensor on a reboot: use its /dev/serial/by-path/ name, or pass "
+                             "--expected-serial\n",
+                     cfg.device.c_str());
+        return 2;
+    }
+#endif
 
     // if the folder exists don't overwrite it
     std::error_code ec;
@@ -166,10 +161,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    std::FILE* sweepsFile = nullptr;
-    if (!healthOnly) {
-        sweepsFile = std::fopen((outDir + "/sweeps.csv").c_str(), "w");
-    }
+    std::FILE* sweepsFile = healthOnly ? nullptr : std::fopen((outDir + "/sweeps.csv").c_str(), "w");
     std::FILE* healthFile = std::fopen((outDir + "/health.csv").c_str(), "w");
     if ((!healthOnly && !sweepsFile) || !healthFile) {
         std::fprintf(stderr, "couldn't create the files in %s\n", outDir.c_str());
@@ -184,7 +176,11 @@ int main(int argc, char** argv) {
     const uint64_t startUs = monotonicUs();
     meta.values["device"] = cfg.device;
     meta.values["baud"] = std::to_string(cfg.baud);
-    meta.values["sensor"] = std::to_string(cfg.sensorId);
+    meta.values["latency_us"] = std::to_string(cfg.latencyUs);
+    meta.values["sensor"] = lidarSensorName(cfg.sensorId);
+    if (!cfg.expectedSerial.empty()) {
+        meta.values["expected_serial"] = cfg.expectedSerial;
+    }
     meta.values["min_points"] = std::to_string(cfg.minPoints);
     meta.values["seconds"] = std::to_string(seconds);
     meta.values["start_us"] = std::to_string(startUs);
@@ -196,8 +192,9 @@ int main(int argc, char** argv) {
     std::condition_variable queueReady;
     std::deque<Scan> queue;
 
-    std::signal(SIGINT, onSignal);
-    std::signal(SIGTERM, onSignal);
+    // Ctrl-C asks the main loop to stop
+    std::signal(SIGINT, [](int) { g_stop = true; });
+    std::signal(SIGTERM, [](int) { g_stop = true; });
 
     LidarDriver driver(cfg);
     const bool started = driver.start([&](const Scan& scan) {
@@ -208,7 +205,7 @@ int main(int argc, char** argv) {
         queueReady.notify_one();
     });
     if (!started) {
-        std::fprintf(stderr, "the driver didn't start, check the options\n");
+        std::fprintf(stderr, "the driver didn't start, check the options. A wrong --expected-serial stops it too, the driver prints the C1's serial above\n");
         return 1;
     }
     std::fprintf(stderr, "recording %s for %.0f s, Ctrl-C stops early\n", cfg.device.c_str(), seconds);
@@ -246,7 +243,7 @@ int main(int argc, char** argv) {
         }
 
         // the driver's counters after this sweep
-        std::fprintf(healthFile, "%s\n", healthLine(toRecord(driver.health(), sweep, scan.points.size())).c_str());
+        writeHealth(healthFile, driver.health(), sweep, scan.points.size());
         ++sweep;
 
         // if a second has passed print progress

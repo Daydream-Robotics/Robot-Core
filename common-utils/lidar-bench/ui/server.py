@@ -23,21 +23,20 @@ from urllib.parse import parse_qs, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-# subcommands the UI can run, and the flags each one takes
-MOUNT = ["mount-x", "mount-y", "mount-psi-deg", "masks-deg", "footprint", "footprint-margin"]
-BENCH_COMMANDS = {
-    "health": [],
-    "range": ["window-deg", "gate-in", "rmin", "rmax"],
-    "bearing": ["window-deg", "rmin", "rmax"],
-    "icp": ["psi-deg", *MOUNT, "map", "venue", "height", "tau", "every"],
-    "converge": ["psi-deg", *MOUNT, "map", "venue", "height", "sweeps-per-run", "max-in", "max-deg", "tol-in", "tol-deg"],
-    "timing": ["psi-deg", *MOUNT, "map", "venue", "height", "sweeps-per-run"],
-    "voxel": ["psi-deg", *MOUNT, "map", "venue", "height", "sweeps-per-run", "offset-in", "offset-deg"],
-    "mount": [*MOUNT, "map", "venue", "height", "tau", "sweeps-per-run", "passes"],
-    "cross": [*MOUNT, "map", "venue", "height", "tau", "sweeps-per-run"],
-    "height": ["psi-deg", *MOUNT, "map", "venue", "from", "to", "step", "tau", "sweeps-per-run"],
-    "mask": [*MOUNT, "near-in", "margin-deg", "bin-deg", "min-share"],
+# subcommands the UI can run, and every flag the page sends. A subcommand ignores the flags it doesn't use
+BENCH_COMMANDS = ["health", "range", "bearing", "icp", "converge", "timing", "voxel", "mount", "cross", "height", "mask",
+                  "latency", "replay"]
+BENCH_FLAGS = {
+    "window-deg", "gate-in", "rmin", "rmax", "psi-deg", "map", "venue", "height", "tau", "every", "sweeps-per-run",
+    "max-in", "max-deg", "tol-in", "tol-deg", "offset-in", "offset-deg", "passes", "from", "to", "step", "near-in",
+    "margin-deg", "bin-deg", "min-share", "mount-x", "mount-y", "mount-psi-deg", "masks-deg", "masks-deg-1",
+    "footprint", "footprint-margin", "ekf-log", "range-ms", "step-ms", "latency-us", "gain", "frame-delay-us", "start", "end",
 }
+
+# flags that name a file or folder lidar_bench reads. They must be inside the runs folder, the Robot-Core checkout or
+# an --allow-dir folder, so the page can't point the bench at any file on the machine
+PATH_FLAGS = {"map", "venue", "ekf-log"}
+CHECKOUT = os.path.realpath(os.path.join(HERE, "..", "..", ".."))
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,64}$")
 KEY_RE = re.compile(r"^[a-z0-9_]{1,32}$")
@@ -89,14 +88,26 @@ class App:
         self.record = os.path.abspath(os.path.expanduser(opts.record))
         self.jobs = {}
         os.makedirs(self.runs_dir, exist_ok=True)
+        self.allowed_dirs = [os.path.realpath(self.runs_dir), CHECKOUT] + [
+            os.path.realpath(os.path.expanduser(d)) for d in (opts.allow_dir or [])]
+
+    def allowed_path(self, key, value):
+        # the path as the bench would open it (relative to this server's folder), links followed
+        path = os.path.realpath(os.path.expanduser(value))
+        if not any(path == d or path.startswith(d + os.sep) for d in self.allowed_dirs):
+            raise ValueError("--%s must be inside the runs folder, the checkout or an --allow-dir folder, got %r"
+                             % (key, value))
+        return path
 
     def info(self):
         return {"runsDir": self.runs_dir, "bench": os.path.isfile(self.bench), "record": os.path.isfile(self.record),
                 "benchPath": self.bench, "recordPath": self.record}
 
     def ports(self):
-        # the by-id names stay with the sensor across reboots, the tty names can swap
-        return sorted(glob.glob("/dev/serial/by-id/*")) + sorted(glob.glob("/dev/ttyUSB*") + glob.glob("/dev/ttyACM*"))
+        # the by-path names stay with the USB port across reboots, the tty names can swap. by-id can't tell two C1s
+        # apart when their adapters share a USB serial, and the driver refuses a tty name without an expected serial
+        return (sorted(glob.glob("/dev/serial/by-path/*")) + sorted(glob.glob("/dev/serial/by-id/*")) +
+                sorted(glob.glob("/dev/ttyUSB*") + glob.glob("/dev/ttyACM*")))
 
     def run_path(self, name):
         # if the name isn't a plain folder name in the runs folder refuse it
@@ -138,8 +149,10 @@ class App:
             value = str(value).strip()
             if value == "":
                 continue
-            if key not in BENCH_COMMANDS[cmd] or "\n" in value:
+            if key not in BENCH_FLAGS or "\n" in value:
                 raise ValueError("bad flag %r for %s" % (key, cmd))
+            if key in PATH_FLAGS:
+                value = self.allowed_path(key, value)
             args += ["--" + key, value]
         runs = body.get("runs") or []
         if not runs:
@@ -151,19 +164,25 @@ class App:
         if not os.path.isfile(self.record):
             raise ValueError("lidar_record isn't built at %s (build on the Nano with the recorder on)" % self.record)
         dev = body.get("dev", "")
-        if not re.match(r"^/dev/(tty[A-Za-z0-9]+|serial/by-id/[A-Za-z0-9_.:+-]+)$", dev):
+        if not re.match(r"^/dev/(tty[A-Za-z0-9]+|serial/by-(id|path)/[A-Za-z0-9_.:+-]+)$", dev):
             raise ValueError("bad port %r" % (dev,))
         # if this sensor is already recording refuse, the other sensor can record at the same time
         if any(j.kind == "record" and j.code is None and j.dev == os.path.realpath(dev) for j in self.jobs.values()):
             raise ValueError("this port is already recording")
-        sensor = int(body.get("sensor", 0))
-        if sensor not in (0, 1):
-            raise ValueError("bad sensor %r" % (sensor,))
+        # A or B, 0 or 1 from an older page
+        sensor = {"A": "A", "B": "B", "0": "A", "1": "B"}.get(str(body.get("sensor", "A")).strip().upper())
+        if sensor is None:
+            raise ValueError("bad sensor %r" % (body.get("sensor"),))
+        serial = str(body.get("expectedSerial", "") or "").strip()
+        if serial and not re.match(r"^[0-9A-Fa-f]{32}$", serial):
+            raise ValueError("expected serial is the C1's 32 hex digits, got %r" % (serial,))
         out = self.run_path(body.get("name"))
         if os.path.exists(out):
             raise ValueError("%s already exists, pick a new name" % body.get("name"))
-        args = [self.record, "--dev", dev, "--sensor", str(sensor), "--out", out,
+        args = [self.record, "--dev", dev, "--sensor", sensor, "--out", out,
                 "--seconds", str(float(body.get("seconds", 30)))]
+        if serial:
+            args += ["--expected-serial", serial]
         if body.get("healthOnly"):
             args.append("--health-only")
         for key, value in (body.get("sets") or {}).items():
@@ -287,6 +306,9 @@ def main():
     parser.add_argument("--record", default=os.path.join(build, "lidar_record"), help="path to lidar_record")
     parser.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to open it from another computer")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--allow-dir", action="append",
+                        help="another folder --map, --venue and --ekf-log may point into, repeat it. The runs folder and "
+                             "the checkout always are")
     opts = parser.parse_args()
 
     Handler.app = App(opts)

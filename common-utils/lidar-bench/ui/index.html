@@ -21,24 +21,6 @@
   --critical: #d03b3c;
   --warning-bg: #fff4d6;
 }
-@media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) .viz-root {
-    color-scheme: dark;
-    --surface-0: #101010;
-    --surface-1: #191919;
-    --border: #333333;
-    --grid: #262626;
-    --text-primary: #efefef;
-    --text-secondary: #9c9c9c;
-    --series-1: #338ced;
-    --series-2: #e76624;
-    --map: #6b6b6b;
-    --accent: #338ced;
-    --good: #0aac23;
-    --critical: #eb6263;
-    --warning-bg: #3a3014;
-  }
-}
 :root[data-theme="dark"] .viz-root {
   color-scheme: dark;
   --surface-0: #101010;
@@ -158,8 +140,9 @@ canvas.dragging { cursor: grabbing; }
       </label>
       <button class="btn" id="portRefresh" title="Look for ports again">↻</button>
       <label>Sensor
-        <select id="sensor"><option value="0">0</option><option value="1">1</option></select>
+        <select id="sensor"><option value="A">A</option><option value="B">B</option></select>
       </label>
+      <label>C1 serial <input type="text" id="expectedSerial" size="22" placeholder="optional, 32 hex digits" title="The driver refuses any other C1. Needed for a /dev/ttyUSB or ttyACM port"></label>
       <label>Seconds <input type="number" id="seconds" min="1" step="1"></label>
       <label class="inline"><input type="checkbox" id="healthOnly"> Health only (no sweeps.csv)</label>
     </div>
@@ -223,6 +206,8 @@ canvas.dragging { cursor: grabbing; }
           <option value="cross">cross</option>
           <option value="height">height</option>
           <option value="mask">mask</option>
+          <option value="latency">latency</option>
+          <option value="replay">replay</option>
         </select>
       </label>
       <div class="row" id="cmdFlags"></div>
@@ -247,22 +232,23 @@ canvas.dragging { cursor: grabbing; }
   <div class="card">
     <h2>On-robot tests, both C1s<span id="planProgress"></span></h2>
     <p class="hint" style="margin-top:0">Do these in order once the C1s are on the robot. Ticks are saved in this browser. A green <span class="tag ready">ready</span> tag means the bench can already do it, a red <span class="tag todo">needs tool</span> tag means the bench or the full stack needs something new first.</p>
-    <div class="note"><b>From the bench so far (C1 #1, on its box):</b> health clean, range noise 0.045 in, a fixed −0.5 in range offset, C1 zero offset about 1.6° from the ICP psi sweep (bearing corner said 2.0–2.6°). ICP poses: 0.56 in, 1.1° rms. Suggested <code>LIDAR_COV_FLOOR_XY_IN</code> 0.6, <code>LIDAR_COV_FLOOR_RAD</code> 0.015. Full notes in <code>~/Desktop/lidar_results.md</code> on the desktop.</div>
+    <div class="note"><b>From the bench so far (C1 A, on its box):</b> health clean, range noise 0.045 in, a fixed −0.5 in range offset, C1 zero offset about 1.6° from the ICP psi sweep (bearing corner said 2.0–2.6°). ICP poses: 0.56 in, 1.1° rms. Suggested <code>LIDAR_COV_FLOOR_XY_IN</code> 0.6, <code>LIDAR_COV_FLOOR_RAD</code> 0.015. Full notes in <code>~/Desktop/lidar_results.md</code> on the desktop.</div>
   </div>
 
   <div class="card plan">
     <h2>A. Second C1 and wiring</h2>
 
     <details data-id="ident"><summary><input type="checkbox"><span class="t">1. Tell the two C1s apart</span><span class="tag ready">ready</span></summary><div class="body">
-      <p>The <code>/dev/ttyUSB0</code> and <code>ttyUSB1</code> names can swap on a reboot, so pin each sensor to its USB serial.</p>
+      <p>The <code>/dev/ttyUSB0</code> and <code>ttyUSB1</code> names can swap on a reboot, and the driver refuses them unless the C1's serial is given. Pin each sensor to the USB port it's plugged into instead.</p>
       <ol>
-        <li>Plug in one C1 alone and run <code>ls -l /dev/serial/by-id/</code>. Write down its name and stick a "0" label on that sensor. Repeat for the other as "1".</li>
-        <li>From now on pick the <code>/dev/serial/by-id/…</code> port in Record (listed first) and set Sensor to 0 or 1 to match the label.</li>
-        <li>Name runs with the sensor in them, like <code>s1_health</code>, <code>s0_bearing</code>.</li>
+        <li>Plug in the C1 already benched alone and run <code>ls -l /dev/serial/by-path/</code>. Write down its name and stick an "A" label on that sensor and its USB port. Repeat for the other as "B". Keep each C1 in its own port from now on.</li>
+        <li>From now on pick the <code>/dev/serial/by-path/…</code> port in Record (listed first) and set Sensor to A or B to match the label.</li>
+        <li>Optionally type the C1's serial (the recorder prints <code>C1 serial=…</code> when it starts) so a swapped cable is refused instead of recorded under the wrong sensor.</li>
+        <li>Name runs with the sensor in them, like <code>sB_health</code>, <code>sA_bearing</code>.</li>
       </ol>
     </div></details>
 
-    <details data-id="health1"><summary><input type="checkbox"><span class="t">2. Health of C1 #2</span><span class="tag ready">ready</span></summary><div class="body">
+    <details data-id="health1"><summary><input type="checkbox"><span class="t">2. Health of C1 B</span><span class="tag ready">ready</span></summary><div class="body">
       <p>Same as the first bench test: 10 min still, then 3 short runs right after replugging it. Analyze with <code>health</code>.</p>
       <p>Any dropped sweeps, read errors or restarts means its cable or adapter is bad. Its slowest start-to-first-sweep has to fit in <code>startupGraceUs</code> (6 s).</p>
       <p class="consts">Checks: <code>LidarConfig::minPoints</code>, <code>timeoutUs</code>, <code>startupGraceUs</code> hold for both sensors.</p>
@@ -274,9 +260,9 @@ canvas.dragging { cursor: grabbing; }
       <p>Then drive the robot around for a minute while recording, and check again. Motor noise can show up as read errors.</p>
     </div></details>
 
-    <details data-id="range1"><summary><input type="checkbox"><span class="t">4. Range offset of C1 #2</span><span class="tag ready">ready</span></summary><div class="body">
+    <details data-id="range1"><summary><input type="checkbox"><span class="t">4. Range offset of C1 B</span><span class="tag ready">ready</span></summary><div class="body">
       <p>One 30 s wall run at 48 in, squared, taped to the spin axis, before it goes on the robot. Analyze with <code>range</code>.</p>
-      <p>C1 #1 reads about 0.5 in short. If #2 has a different offset, the LiDAR code needs a per-sensor range offset, which it doesn't have yet.</p>
+      <p>C1 A reads about 0.5 in short. If B has a different offset, the LiDAR code needs a per-sensor range offset, which it doesn't have yet.</p>
     </div></details>
   </div>
 
@@ -329,7 +315,7 @@ canvas.dragging { cursor: grabbing; }
       <p>With test 8's mounts in, ICP on each sensor alone at the same robot pose should give the same robot pose, within about the floors (0.6 in, 1°). A steady gap means one sensor's mount is off.</p>
       <ol>
         <li>At 3 or more taped robot poses, record a robot pose run from each sensor without moving the robot. The taped pose must be typed the same for both.</li>
-        <li>Run <code>cross</code> on all of them. The gap columns are sensor 1's robot pose seen from sensor 0's, in the robot frame.</li>
+        <li>Run <code>cross</code> on all of them. The gap columns are sensor B's robot pose seen from sensor A's, in the robot frame.</li>
         <li>If it warns, run <code>mount</code> again for the sensor it names.</li>
       </ol>
       <p>Both scans merged, which is how the robot runs, still needs the full stack.</p>
@@ -372,14 +358,15 @@ canvas.dragging { cursor: grabbing; }
     <h2>D. Timing</h2>
 
     <details data-id="latency"><summary><input type="checkbox"><span class="t">13. Scan to odometry time offset</span><span class="tag todo">needs tool</span></summary><div class="body">
-      <p>A wrong time offset shows up as heading error that grows with turn speed.</p>
+      <p>A wrong time offset shows up as heading error that grows with turn speed and flips sign with the turn direction.</p>
+      <div class="note">Needs an EKF log, which <code>dev/integration</code> can't give yet: the logger (<code>feat/ekf-replay</code>, PR #256) isn't merged, and in driver control the brain stops sending STATE, so <code>odom_ekf_</code> doesn't run. Until the brain keeps sending STATE in driver control, record during an autonomous run with the Nano driving. See the README, "Recording with an EKF log".</div>
       <ol>
-        <li>Spin the robot in place in the middle of the field at a steady speed, both ways, for 20 s each. Record the LiDAR and the odometry pose at the same time.</li>
-        <li>Shift the LiDAR timestamps until ICP's heading lines up with odometry's. That shift is the latency.</li>
-        <li>Check: after the fix, the heading error is the same spinning left, spinning right and standing still.</li>
+        <li>Start <code>MPCController</code> on the Nano with the EKF logger, so it writes an EKF log (<code>logs/ekf/ekf_&lt;date&gt;_&lt;time&gt;</code> under where it runs).</li>
+        <li>Tape the robot's pose in an open part of the field. Record a robot pose run (preset 5) of about 30 s: still for 1 s, spin one way at over 60°/s, stop, spin the other way, stop. The spin has to happen while the Nano gets STATE, so in autonomous for now.</li>
+        <li>Copy the EKF log folder next to the runs and run <code>latency</code> with it as the EKF log folder.</li>
+        <li>Check: the rms has a clear low point with no warnings. A positive best shift goes in <code>LidarConfig::latencyUs</code>. A negative one means odometry's stamps are late, that goes to the EKF team.</li>
       </ol>
-      <p><b>Needs:</b> the recorder only records the LiDAR. This needs the full stack logging odometry poses with the same clock, and a bench subcommand for the shift.</p>
-      <p class="consts">Sets: <code>LidarConfig::latencyUs</code>. Checks: <code>LIDAR_POSE_EXTRAPOLATE_US</code>, <code>LIDAR_POSE_BUFFER_CAPACITY</code>.</p>
+      <p class="consts">Sets: <code>LidarConfig::latencyUs</code>.</p>
     </div></details>
 
     <details data-id="timing"><summary><input type="checkbox"><span class="t">14. Frame time with two sensors</span><span class="tag ready">ready</span></summary><div class="body">
@@ -392,9 +379,14 @@ canvas.dragging { cursor: grabbing; }
     <h2>E. Driving</h2>
 
     <details data-id="motion"><summary><input type="checkbox"><span class="t">15. Motion logs</span><span class="tag todo">needs tool</span></summary><div class="body">
-      <p>Drive a match-like path for 1–2 min, with game objects on the field and a robot or person moving near it. Record both sensors and odometry.</p>
-      <p>Replay it to tune what the static bench can't: voxel sizes on moving scans, the adaptive threshold, the dynamic map, re-localization after a bump.</p>
-      <p><b>Needs:</b> odometry logging (test 13) and a replay subcommand.</p>
+      <p>Drive a match-like path for 1–2 min, with game objects on the field and a robot or person moving near it. Record both sensors (robot pose runs started together) while <code>MPCController</code> writes its EKF log, as in test 13. Same limit as test 13: until the brain sends STATE in driver control, run the path as an autonomous with the Nano driving.</p>
+      <ol>
+        <li>Tape the start pose, and the end pose if you can.</li>
+        <li>Run <code>replay</code> on both runs with the EKF log folder, the start and end poses, and test 13's latency.</li>
+        <li>Over 80% of frames should pass, the end should be within about the floors of the tape, and no stretch without a passing frame should be longer than a second or so.</li>
+        <li>Change a constant, rebuild the bench, replay again and compare.</li>
+      </ol>
+      <p>main_ekf_ in the replay is odometry pulled toward each measurement by a gain, not FullEkf. The real filter's NIS comes after integration.</p>
       <p class="consts">Tunes: <code>LIDAR_VOXEL_IN</code>, <code>_ALPHA</code>, <code>_BETA</code>, <code>LIDAR_TAU_0</code>, <code>LIDAR_THRESHOLD_DECAY</code>, <code>LIDAR_DYN_*</code>, <code>LIDAR_GATE_MAX_CORRECTION_*</code>, <code>LIDAR_WIDE_RETRY_*</code>, <code>LIDAR_RELOC_*</code>.</p>
     </div></details>
 
@@ -519,7 +511,7 @@ function runKind(r) {
 function runSetup(r) {
   const m = r.meta, parts = [];
   if ("x_in" in m) parts.push(`${m.robot_pose === "1" ? "robot " : ""}(${m.x_in}, ${m.y_in}) at ${m.theta_deg}°`);
-  if ("sensor" in m && m.sensor !== "0") parts.push(`sensor ${m.sensor}`);
+  if ("sensor" in m && m.sensor !== "0" && m.sensor !== "A") parts.push(`sensor ${m.sensor === "1" ? "B" : m.sensor}`);
   if ("wall_in" in m) parts.push(`wall ${m.wall_in} in`);
   if ("wall_bearing_deg" in m) parts.push(`at ${m.wall_bearing_deg}°`);
   if ("aim_deg" in m) parts.push(`aim ${m.aim_deg}°`);
@@ -559,11 +551,10 @@ $$(".plan details").forEach((d) => {
 });
 planProgress();
 
-const savedTheme = localStorage.getItem("theme");
-if (savedTheme) document.documentElement.dataset.theme = savedTheme;
+// the saved theme, else the system's
+document.documentElement.dataset.theme = localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
 $("#themeBtn").addEventListener("click", () => {
-  const dark = getComputedStyle(document.body).colorScheme === "dark";
-  document.documentElement.dataset.theme = dark ? "light" : "dark";
+  document.documentElement.dataset.theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   localStorage.setItem("theme", document.documentElement.dataset.theme);
   draw();
 });
@@ -652,7 +643,7 @@ $("#recStart").addEventListener("click", async () => {
     if (eq > 0) sets[line.slice(0, eq).trim()] = line.slice(eq + 1).trim();
   }
   try {
-    const st = await api("/api/record", {dev: $("#port").value, sensor: $("#sensor").value, name: $("#runName").value.trim(), seconds: $("#seconds").value, healthOnly: $("#healthOnly").checked, sets});
+    const st = await api("/api/record", {dev: $("#port").value, sensor: $("#sensor").value, expectedSerial: $("#expectedSerial").value.trim(), name: $("#runName").value.trim(), seconds: $("#seconds").value, healthOnly: $("#healthOnly").checked, sets});
     recJob = st.id;
     $("#recStart").disabled = true;
     $("#recStop").disabled = false;
@@ -697,6 +688,7 @@ const FLAGS = {
   "mount-psi-deg": ["Mount psi (deg, robot runs)", "LIDAR_n_PSI_RAD"],
   "passes": ["Passes", "2"],
   "masks-deg": ["Masks (deg, start:end,…)", "none"],
+  "masks-deg-1": ["Sensor B masks (deg)", "same as Masks"],
   "footprint": ["Footprint (in, front,rear,left,right)", "LIDAR_FOOTPRINT_*"],
   "footprint-margin": ["Footprint margin (in)", "LIDAR_FOOTPRINT_MARGIN_IN"],
   "near-in": ["Robot within (in)", "30"],
@@ -706,21 +698,32 @@ const FLAGS = {
   "from": ["From height (in)", "0.25"],
   "to": ["To height (in)", "11.25"],
   "step": ["Height step (in)", "0.5"],
+  "ekf-log": ["EKF log folder", "logs/ekf/ekf_<date>_<time>"],
+  "range-ms": ["Search ± (ms)", "100"],
+  "step-ms": ["Step (ms)", "5"],
+  "latency-us": ["LiDAR latency (us)", "0"],
+  "gain": ["Pull per measurement", "0.5"],
+  "frame-delay-us": ["Frame delay after sweep (us)", "0"],
+  "start": ["Start pose (x,y,deg)", "last reset"],
+  "end": ["Taped end pose (x,y,deg)", "none"],
 };
-const TEXT_FLAGS = new Set(["map", "venue", "masks-deg", "footprint"]);
-const SELF = ["masks-deg", "footprint", "footprint-margin"];
+const TEXT_FLAGS = new Set(["map", "venue", "masks-deg", "masks-deg-1", "footprint", "ekf-log", "start", "end"]);
+// the mount and self-filter flags every on-robot subcommand takes
+const ROBOT = ["mount-x", "mount-y", "mount-psi-deg", "masks-deg", "masks-deg-1", "footprint", "footprint-margin"];
 const COMMANDS = {
   health: {flags: [], kind: "", hint: "Sweep rate, jitter, returns per sweep and link errors. Any run works, a long health run is best."},
   range: {flags: ["window-deg", "gate-in", "rmin", "rmax"], kind: "wall", hint: "Range bias and noise from wall runs with wall_in. Only returns near the taped wall are fitted. near = hit something in front of the wall, past = went through or over it."},
   bearing: {flags: ["window-deg"], kind: "bearing", hint: "The C1's bearing zero from the bearing run(s) only. Range runs measure how square the sensor was placed, not the C1."},
-  icp: {flags: ["psi-deg", "mount-x", "mount-y", "mount-psi-deg", ...SELF, "height", "venue", "map", "tau", "every"], kind: "pose", hint: "ICP against the field map from taped poses: error, covariance floors and scale, gates. Robot pose runs use the mount instead of psi, and their errors are the sensor's."},
-  converge: {flags: ["psi-deg", "mount-x", "mount-y", "mount-psi-deg", ...SELF, "sweeps-per-run", "max-in", "max-deg", "tol-in", "tol-deg", "height", "map"], kind: "pose", hint: "Which wrong starting guesses ICP still pulls in from. Slow, about 10 s per sweep, keep sweeps per run at 2–3.", defaults: {"sweeps-per-run": "3"}},
-  timing: {flags: ["psi-deg", "mount-x", "mount-y", "mount-psi-deg", ...SELF, "sweeps-per-run", "height", "map"], kind: "pose", hint: "Time per frame for each step and peak memory. Run the UI on the Nano for the real numbers."},
-  voxel: {flags: ["psi-deg", "mount-x", "mount-y", "mount-psi-deg", ...SELF, "sweeps-per-run", "offset-in", "offset-deg", "height", "map"], kind: "pose", hint: "Ranks voxel settings by failures, error and time. Static scans only, a starting point."},
-  mount: {flags: ["mount-x", "mount-y", "mount-psi-deg", ...SELF, "sweeps-per-run", "passes", "tau", "height", "venue", "map"], kind: "robot", hint: "The sensor's mount x, y and psi from robot pose runs, one answer per sensor id. Starts from the mount flags or LIDAR_n_*, a few inches and degrees off is fine. Needs 3+ runs at 2+ headings."},
-  cross: {flags: ["mount-x", "mount-y", "mount-psi-deg", ...SELF, "sweeps-per-run", "tau", "height", "venue", "map"], kind: "robot", hint: "Both sensors at the same taped robot pose should put the robot in the same place. Pick robot pose runs from both sensors, one per sensor at each pose. A steady gap means a mount is off. The mount flags apply to both sensors."},
-  height: {flags: ["psi-deg", "mount-x", "mount-y", "mount-psi-deg", ...SELF, "from", "to", "step", "sweeps-per-run", "tau", "venue", "map"], kind: "pose", hint: "Fits pose or robot pose runs against every map slice. The slice the runs are set to should land closest to the tape. If another does, the height is wrong or the C1 is tilted."},
-  mask: {flags: ["mount-x", "mount-y", "mount-psi-deg", ...SELF, "near-in", "margin-deg", "bin-deg", "min-share"], kind: "self", hint: "Bearing masks for returns within reach of the robot that the footprint doesn't drop, wedges with no returns, and the min range. Uses self-filter runs. Pass masks you already have to see what's still needed."},
+  icp: {flags: ["psi-deg", ...ROBOT, "height", "venue", "map", "tau", "every"], kind: "pose", hint: "ICP against the field map from taped poses: error, covariance floors and scale, gates. Robot pose runs use the mount instead of psi, and their errors are the sensor's."},
+  converge: {flags: ["psi-deg", ...ROBOT, "sweeps-per-run", "max-in", "max-deg", "tol-in", "tol-deg", "height", "map"], kind: "pose", hint: "Which wrong starting guesses ICP still pulls in from. Slow, about 10 s per sweep, keep sweeps per run at 2–3.", defaults: {"sweeps-per-run": "3"}},
+  timing: {flags: ["psi-deg", ...ROBOT, "sweeps-per-run", "height", "map"], kind: "pose", hint: "Time per frame for each step and peak memory. Run the UI on the Nano for the real numbers."},
+  voxel: {flags: ["psi-deg", ...ROBOT, "sweeps-per-run", "offset-in", "offset-deg", "height", "map"], kind: "pose", hint: "Ranks voxel settings by failures, error and time. Static scans only, a starting point."},
+  mount: {flags: [...ROBOT, "sweeps-per-run", "passes", "tau", "height", "venue", "map"], kind: "robot", hint: "The sensor's mount x, y and psi from robot pose runs, one answer per sensor, A and B. Starts from the mount flags or LIDAR_n_*, a few inches and degrees off is fine. Needs 3+ runs at 2+ headings."},
+  cross: {flags: [...ROBOT, "sweeps-per-run", "tau", "height", "venue", "map"], kind: "robot", hint: "Both sensors at the same taped robot pose should put the robot in the same place. Pick robot pose runs from both sensors, one per sensor at each pose. A steady gap means a mount is off. The mount flags apply to both sensors."},
+  height: {flags: ["psi-deg", ...ROBOT, "from", "to", "step", "sweeps-per-run", "tau", "venue", "map"], kind: "pose", hint: "Fits pose or robot pose runs against every map slice. The slice the runs are set to should land closest to the tape. If another does, the height is wrong or the C1 is tilted."},
+  mask: {flags: [...ROBOT, "near-in", "margin-deg", "bin-deg", "min-share"], kind: "self", hint: "Bearing masks for returns within reach of the robot that the footprint doesn't drop, wedges with no returns, and the min range. Uses self-filter runs. Pass masks you already have to see what's still needed."},
+  latency: {flags: ["ekf-log", "range-ms", "step-ms", ...ROBOT, "tau", "height", "map"], kind: "robot", hint: "LiDAR time offset against odometry. Robot pose runs of a spin in place both ways, recorded while MPCController logged to the EKF log folder given here. The default ±100 ms in 5 ms steps tries 41 shifts."},
+  replay: {flags: ["ekf-log", "start", "end", "latency-us", "gain", "frame-delay-us", ...ROBOT, "height", "venue", "map"], kind: "robot", hint: "A drive's sweeps and EKF log through the robot's LidarPipeline: outcomes, corrections, gaps, frame time, and the end against the tape. Tick both sensors' runs from the same drive. main_ekf_ is odometry pulled toward each measurement, not FullEkf."},
 };
 
 function showCmd() {
@@ -960,8 +963,10 @@ function draw() {
     }
     // ICP scan bigger underneath, so the taped scan still shows where they agree
     if ($("#layIcp").checked && sw.icp) dots(sw.pts.map((p) => place(p, sw.icp)), css("--series-2"), 2.6, "icp", selfColor(sw));
-    if ($("#layTaped").checked) dots(sw.pts.map((p) => place(p, data.truth)), css("--series-1"), 1.4, "taped", selfColor(sw));
-    if ($("#layTaped").checked) poseMarker(data.truth, css("--series-1"));
+    if ($("#layTaped").checked) {
+      dots(sw.pts.map((p) => place(p, data.truth)), css("--series-1"), 1.4, "taped", selfColor(sw));
+      poseMarker(data.truth, css("--series-1"));
+    }
     if ($("#layIcp").checked && sw.icp) poseMarker(sw.icp, css("--series-2"));
   }
   else {
