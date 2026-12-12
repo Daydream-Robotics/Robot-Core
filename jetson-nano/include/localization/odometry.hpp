@@ -36,7 +36,7 @@ enum class OdomError {
  * @brief Stores yaw measurement and associated odometry error
  */
 struct YawResult {
-    double yaw{0.0}; /**< The yaw measurement from the IMU in radians */
+    double yaw{0.0}; /**< The yaw measurement from the IMU in radians, CW positive like Pose::theta */
     OdomError error{OdomError::NONE}; /**< The IMU error status */
 };
 

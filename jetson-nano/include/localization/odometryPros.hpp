@@ -8,7 +8,6 @@
 #include <vector>
 #include <optional>
 #include <atomic>
-#include <numbers>
 
 /**
  * @class Odometry
@@ -132,7 +131,7 @@ private:
 
     /**
      * @brief Yaw straight from the IMU
-     * @returns yaw in radians (CCW positive) and IMU error status
+     * @returns raw yaw in radians (CW positive, like Pose::theta, before m_headingOffset) and IMU error status
      */
     YawResult getIMUYaw(void);
 
@@ -161,10 +160,10 @@ private:
     std::vector<std::optional<double>> m_prevLeftMotorPositions;
     std::vector<std::optional<double>> m_prevRightMotorPositions;
     bool m_driveEncodersReady = false;
-    // math angle (0 = +X, CCW positive) = raw IMU heading + offset. Starts at pi/2 so the
-    // robot starts at field heading 0 (facing +Y)
-    double m_headingOffset = std::numbers::pi / 2.0;
-    double m_lastRawTheta = 0.0; //latest raw IMU heading, used by setPose()
+    // field heading (0 = +Y, pi/2 = +X, CW positive) = raw heading + offset. Starts at 0 so the
+    // robot starts at field heading 0 (facing +Y) until setPose()
+    double m_headingOffset = 0.0;
+    double m_lastRawTheta = 0.0; // latest raw heading (CW positive, before m_headingOffset), used by setPose()
     bool m_initialized = false;
     std::atomic<bool> m_usingEncoderHeading{false}; // read by getYaw() from other tasks
     bool m_imuNeedsRebase = false;

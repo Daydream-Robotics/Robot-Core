@@ -355,11 +355,10 @@ void Odometry::updatePose(void) {
 
 	// Increment position and angle by calculated changes
 	m_mutex.take();
-	// math angle (0 = +Y, Clockwiase positive) at the middle of this update
+	// field heading (0 = +Y, pi/2 = +X, CW positive) at the middle of this update
 	double theta_mid = normalizeAngle(m_prevTheta + m_headingOffset + del_theta / 2.0);
 
-    // Local +Y, Forward
-	// Local +X, Right
+	// local +X is right, local +Y is forward. heading h faces (sin h, cos h), its right is (cos h, -sin h)
 	double del_x = std::cos(theta_mid) * dx_local + std::sin(theta_mid) * dy_local;
 	double del_y = -std::sin(theta_mid) * dx_local + std::cos(theta_mid) * dy_local;
 
@@ -460,7 +459,7 @@ YawResult Odometry::getYaw(void) {
 		const double offset = m_headingOffset;
 		m_mutex.give();
 
-		// raw yaw + offset is the math angle, convert it to a field heading like Pose::theta
+		// raw yaw + offset is the field heading, same frame as Pose::theta
 		return {normalizeAngle(imuResult.yaw + offset), OdomError::NONE};
 	}
 
@@ -493,10 +492,12 @@ YawResult Odometry::getIMUYaw(void) {
 		if (std::isnan(qt.w) || qt.w == PROS_ERR_F) return {0.0, OdomError::IMU_COMMUNICATION_ERROR};
 	}
 
-	// yaw formula = atan2(2(wz + xy), 1 - 2(y^2 + z^2))
+	// yaw formula = atan2(2(wz + xy), 1 - 2(y^2 + z^2)). the V5 IMU's quaternion yaw is CW positive (the old CCW
+	// math frame negated it), unlike the BNO085's, which the Nano driver negates. check on the robot: turning right
+	// must increase it
 	double yaw_rad = std::atan2(2 * ((qt.w * qt.z) + (qt.x * qt.y)), 1 - (2 * ((qt.y * qt.y) + (qt.z * qt.z))));
 
-	// angle is returned as Clockwise
+	// raw yaw, CW positive like Pose::theta, from -pi to pi
 	return {yaw_rad, OdomError::NONE};
 }
 
