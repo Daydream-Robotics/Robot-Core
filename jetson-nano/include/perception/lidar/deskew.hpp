@@ -17,7 +17,7 @@
 struct DeskewedPoint {
     double xIn = 0.0; ///< robot frame at t_ref, sideways (+X at heading 0) (in)
     double yIn = 0.0; ///< robot frame at t_ref, forward (+Y at heading 0) (in)
-    uint8_t sensorId = 0; ///< sensor that saw the point
+    LidarSensor sensorId = LidarSensor::A; ///< sensor that saw the point
 };
 
 /**

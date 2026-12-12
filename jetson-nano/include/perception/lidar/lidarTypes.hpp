@@ -3,6 +3,28 @@
 #include <cstdint>
 #include <vector>
 
+/**
+ * @brief Which physical LiDAR. The value is also the sensor's slot in per-sensor arrays.
+ */
+enum class LidarSensor : uint8_t {
+    A = 0, ///< mount set by the LIDAR_0_* constants
+    B = 1, ///< mount set by the LIDAR_1_* constants
+};
+
+/**
+ * @brief Sensor name for logs.
+ *
+ * @param sensor The sensor.
+ * @return const char* "A" or "B", "?" for an out-of-range value.
+ */
+inline const char* lidarSensorName(LidarSensor sensor) {
+    switch (sensor) {
+        case LidarSensor::A: return "A";
+        case LidarSensor::B: return "B";
+    }
+    return "?";
+}
+
 struct LidarPoint {
     double rangeIn = 0.0;    // inches
     double bearingRad = 0.0; // sensor frame, clockwise positive, (-pi, pi]
@@ -11,7 +33,7 @@ struct LidarPoint {
 };
 
 struct Scan {
-    uint8_t sensorId = 0;
+    LidarSensor sensorId = LidarSensor::A;
     uint64_t tStartUs = 0;
     uint64_t tEndUs = 0;
     std::vector<LidarPoint> points;
@@ -30,7 +52,7 @@ struct RobotPoint {
  * @brief One sensor's scan after self-filtering, in the robot frame.
  */
 struct RobotScan {
-    uint8_t sensorId = 0; ///< sensor that took the scan
+    LidarSensor sensorId = LidarSensor::A; ///< sensor that took the scan
     uint64_t tStartUs = 0; ///< first point's time (us)
     uint64_t tEndUs = 0; ///< last point's time (us)
     std::vector<RobotPoint> points; ///< kept points
