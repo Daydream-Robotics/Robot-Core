@@ -232,7 +232,7 @@ canvas.dragging { cursor: grabbing; }
   <div class="card">
     <h2>On-robot tests, both C1s<span id="planProgress"></span></h2>
     <p class="hint" style="margin-top:0">Do these in order once the C1s are on the robot. Ticks are saved in this browser. A green <span class="tag ready">ready</span> tag means the bench can already do it, a red <span class="tag todo">needs tool</span> tag means the bench or the full stack needs something new first.</p>
-    <div class="note"><b>From the bench so far (C1 #1, on its box):</b> health clean, range noise 0.045 in, a fixed −0.5 in range offset, C1 zero offset about 1.6° from the ICP psi sweep (bearing corner said 2.0–2.6°). ICP poses: 0.56 in, 1.1° rms. Suggested <code>LIDAR_COV_FLOOR_XY_IN</code> 0.6, <code>LIDAR_COV_FLOOR_RAD</code> 0.015. Full notes in <code>~/Desktop/lidar_results.md</code> on the desktop.</div>
+    <div class="note"><b>From the bench so far (C1 A, on its box):</b> health clean, range noise 0.045 in, a fixed −0.5 in range offset, C1 zero offset about 1.6° from the ICP psi sweep (bearing corner said 2.0–2.6°). ICP poses: 0.56 in, 1.1° rms. Suggested <code>LIDAR_COV_FLOOR_XY_IN</code> 0.6, <code>LIDAR_COV_FLOOR_RAD</code> 0.015. Full notes in <code>~/Desktop/lidar_results.md</code> on the desktop.</div>
   </div>
 
   <div class="card plan">
@@ -241,14 +241,14 @@ canvas.dragging { cursor: grabbing; }
     <details data-id="ident"><summary><input type="checkbox"><span class="t">1. Tell the two C1s apart</span><span class="tag ready">ready</span></summary><div class="body">
       <p>The <code>/dev/ttyUSB0</code> and <code>ttyUSB1</code> names can swap on a reboot, and the driver refuses them unless the C1's serial is given. Pin each sensor to the USB port it's plugged into instead.</p>
       <ol>
-        <li>Plug in one C1 alone and run <code>ls -l /dev/serial/by-path/</code>. Write down its name and stick an "A" label on that sensor and its USB port. Repeat for the other as "B". Keep each C1 in its own port from now on.</li>
+        <li>Plug in the C1 already benched alone and run <code>ls -l /dev/serial/by-path/</code>. Write down its name and stick an "A" label on that sensor and its USB port. Repeat for the other as "B". Keep each C1 in its own port from now on.</li>
         <li>From now on pick the <code>/dev/serial/by-path/…</code> port in Record (listed first) and set Sensor to A or B to match the label.</li>
         <li>Optionally type the C1's serial (the recorder prints <code>C1 serial=…</code> when it starts) so a swapped cable is refused instead of recorded under the wrong sensor.</li>
         <li>Name runs with the sensor in them, like <code>sB_health</code>, <code>sA_bearing</code>.</li>
       </ol>
     </div></details>
 
-    <details data-id="health1"><summary><input type="checkbox"><span class="t">2. Health of C1 #2</span><span class="tag ready">ready</span></summary><div class="body">
+    <details data-id="health1"><summary><input type="checkbox"><span class="t">2. Health of C1 B</span><span class="tag ready">ready</span></summary><div class="body">
       <p>Same as the first bench test: 10 min still, then 3 short runs right after replugging it. Analyze with <code>health</code>.</p>
       <p>Any dropped sweeps, read errors or restarts means its cable or adapter is bad. Its slowest start-to-first-sweep has to fit in <code>startupGraceUs</code> (6 s).</p>
       <p class="consts">Checks: <code>LidarConfig::minPoints</code>, <code>timeoutUs</code>, <code>startupGraceUs</code> hold for both sensors.</p>
@@ -260,9 +260,9 @@ canvas.dragging { cursor: grabbing; }
       <p>Then drive the robot around for a minute while recording, and check again. Motor noise can show up as read errors.</p>
     </div></details>
 
-    <details data-id="range1"><summary><input type="checkbox"><span class="t">4. Range offset of C1 #2</span><span class="tag ready">ready</span></summary><div class="body">
+    <details data-id="range1"><summary><input type="checkbox"><span class="t">4. Range offset of C1 B</span><span class="tag ready">ready</span></summary><div class="body">
       <p>One 30 s wall run at 48 in, squared, taped to the spin axis, before it goes on the robot. Analyze with <code>range</code>.</p>
-      <p>C1 #1 reads about 0.5 in short. If #2 has a different offset, the LiDAR code needs a per-sensor range offset, which it doesn't have yet.</p>
+      <p>C1 A reads about 0.5 in short. If B has a different offset, the LiDAR code needs a per-sensor range offset, which it doesn't have yet.</p>
     </div></details>
   </div>
 
@@ -717,11 +717,11 @@ const COMMANDS = {
   converge: {flags: ["psi-deg", ...ROBOT, "sweeps-per-run", "max-in", "max-deg", "tol-in", "tol-deg", "height", "map"], kind: "pose", hint: "Which wrong starting guesses ICP still pulls in from. Slow, about 10 s per sweep, keep sweeps per run at 2–3.", defaults: {"sweeps-per-run": "3"}},
   timing: {flags: ["psi-deg", ...ROBOT, "sweeps-per-run", "height", "map"], kind: "pose", hint: "Time per frame for each step and peak memory. Run the UI on the Nano for the real numbers."},
   voxel: {flags: ["psi-deg", ...ROBOT, "sweeps-per-run", "offset-in", "offset-deg", "height", "map"], kind: "pose", hint: "Ranks voxel settings by failures, error and time. Static scans only, a starting point."},
-  mount: {flags: [...ROBOT, "sweeps-per-run", "passes", "tau", "height", "venue", "map"], kind: "robot", hint: "The sensor's mount x, y and psi from robot pose runs, one answer per sensor id. Starts from the mount flags or LIDAR_n_*, a few inches and degrees off is fine. Needs 3+ runs at 2+ headings."},
+  mount: {flags: [...ROBOT, "sweeps-per-run", "passes", "tau", "height", "venue", "map"], kind: "robot", hint: "The sensor's mount x, y and psi from robot pose runs, one answer per sensor, A and B. Starts from the mount flags or LIDAR_n_*, a few inches and degrees off is fine. Needs 3+ runs at 2+ headings."},
   cross: {flags: [...ROBOT, "sweeps-per-run", "tau", "height", "venue", "map"], kind: "robot", hint: "Both sensors at the same taped robot pose should put the robot in the same place. Pick robot pose runs from both sensors, one per sensor at each pose. A steady gap means a mount is off. The mount flags apply to both sensors."},
   height: {flags: ["psi-deg", ...ROBOT, "from", "to", "step", "sweeps-per-run", "tau", "venue", "map"], kind: "pose", hint: "Fits pose or robot pose runs against every map slice. The slice the runs are set to should land closest to the tape. If another does, the height is wrong or the C1 is tilted."},
   mask: {flags: [...ROBOT, "near-in", "margin-deg", "bin-deg", "min-share"], kind: "self", hint: "Bearing masks for returns within reach of the robot that the footprint doesn't drop, wedges with no returns, and the min range. Uses self-filter runs. Pass masks you already have to see what's still needed."},
-  latency: {flags: ["ekf-log", "range-ms", "step-ms", ...ROBOT, "tau", "height", "map"], kind: "robot", hint: "LiDAR time offset against odometry. Robot pose runs of a spin in place both ways, recorded while MPCController logged to the EKF log folder given here. 100 sweeps at 13 shifts take about 1 s on the desktop."},
+  latency: {flags: ["ekf-log", "range-ms", "step-ms", ...ROBOT, "tau", "height", "map"], kind: "robot", hint: "LiDAR time offset against odometry. Robot pose runs of a spin in place both ways, recorded while MPCController logged to the EKF log folder given here. The default ±100 ms in 5 ms steps tries 41 shifts."},
   replay: {flags: ["ekf-log", "start", "end", "latency-us", "gain", ...ROBOT, "height", "venue", "map"], kind: "robot", hint: "A drive's sweeps and EKF log through the robot's LidarPipeline: outcomes, corrections, gaps, frame time, and the end against the tape. Tick both sensors' runs from the same drive. main_ekf_ is odometry pulled toward each measurement, not FullEkf."},
 };
 

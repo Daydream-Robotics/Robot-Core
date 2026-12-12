@@ -33,6 +33,11 @@ BENCH_FLAGS = {
     "footprint", "footprint-margin", "ekf-log", "range-ms", "step-ms", "latency-us", "gain", "start", "end",
 }
 
+# flags that name a file or folder lidar_bench reads. They must be inside the runs folder, the Robot-Core checkout or
+# an --allow-dir folder, so the page can't point the bench at any file on the machine
+PATH_FLAGS = {"map", "venue", "ekf-log"}
+CHECKOUT = os.path.realpath(os.path.join(HERE, "..", "..", ".."))
+
 NAME_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,64}$")
 KEY_RE = re.compile(r"^[a-z0-9_]{1,32}$")
 
@@ -83,6 +88,16 @@ class App:
         self.record = os.path.abspath(os.path.expanduser(opts.record))
         self.jobs = {}
         os.makedirs(self.runs_dir, exist_ok=True)
+        self.allowed_dirs = [os.path.realpath(self.runs_dir), CHECKOUT] + [
+            os.path.realpath(os.path.expanduser(d)) for d in (opts.allow_dir or [])]
+
+    def allowed_path(self, key, value):
+        # the path as the bench would open it (relative to this server's folder), links followed
+        path = os.path.realpath(os.path.expanduser(value))
+        if not any(path == d or path.startswith(d + os.sep) for d in self.allowed_dirs):
+            raise ValueError("--%s must be inside the runs folder, the checkout or an --allow-dir folder, got %r"
+                             % (key, value))
+        return path
 
     def info(self):
         return {"runsDir": self.runs_dir, "bench": os.path.isfile(self.bench), "record": os.path.isfile(self.record),
@@ -136,6 +151,8 @@ class App:
                 continue
             if key not in BENCH_FLAGS or "\n" in value:
                 raise ValueError("bad flag %r for %s" % (key, cmd))
+            if key in PATH_FLAGS:
+                value = self.allowed_path(key, value)
             args += ["--" + key, value]
         runs = body.get("runs") or []
         if not runs:
@@ -289,6 +306,9 @@ def main():
     parser.add_argument("--record", default=os.path.join(build, "lidar_record"), help="path to lidar_record")
     parser.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to open it from another computer")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--allow-dir", action="append",
+                        help="another folder --map, --venue and --ekf-log may point into, repeat it. The runs folder and "
+                             "the checkout always are")
     opts = parser.parse_args()
 
     Handler.app = App(opts)

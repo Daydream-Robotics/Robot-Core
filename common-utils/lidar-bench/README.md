@@ -61,7 +61,7 @@ python3 common-utils/lidar-bench/ui/server.py                  # desktop, open h
 python3 common-utils/lidar-bench/ui/server.py --host 0.0.0.0   # Nano, open http://<nano-ip>:8765 from the desktop
 ```
 
-It records to and reads from `~/runs` (change with `--runs`) and finds the programs in `build/` (change with `--bench`, `--record`). `--host 0.0.0.0` lets anyone on the network start recordings, so use it on a trusted network only.
+It records to and reads from `~/runs` (change with `--runs`) and finds the programs in `build/` (change with `--bench`, `--record`). `--host 0.0.0.0` lets anyone on the network start recordings, so use it on a trusted network only. The map, venue and EKF log paths the page sends must be inside the runs folder or the Robot-Core checkout, add other folders with `--allow-dir <folder>`.
 
 - **Record:** pick the test, and the page asks for that test's setup keys, fills in a run name and the right length, and lists the serial ports. Stop works like Ctrl-C, so the files still get written. This needs `lidar_record`, so on the desktop the tab says recording is off.
 - **Analyze:** tick runs (the Wall, Pose and Health buttons select by kind), pick a subcommand, fill in its flags, and Run. The output streams in, and the suggested constants come up as a table. After `bearing`, one click saves the C1 zero offset as psi for the other subcommands and View.
@@ -91,8 +91,9 @@ The page runs the same `lidar_bench` subcommands and a `lidar_bench view <run>` 
 | `aim_deg` | range | center of the bearing window, defaults to `wall_bearing_deg`. Set it off square to measure noise at a slant |
 | `wall2_bearing_deg` | bearing | a second wall, e.g. in a corner, to average and to check the 90° corner |
 | `x_in`, `y_in`, `theta_deg` | icp, converge, timing, voxel | taped field pose of the sensor |
-| `height_in` | icp… | scan height if it isn't `LIDAR_0_HEIGHT_IN` |
+| `height_in` | icp… | scan height if it isn't `LIDAR_0_HEIGHT_IN` (sensor A) or `LIDAR_1_HEIGHT_IN` (sensor B) |
 | `sensor` | mount, cross, mask | which sensor, `A` or `B`, picks `LIDAR_0_*` or `LIDAR_1_*` (the recorder's `--sensor` sets it). Runs recorded before the letters say 0 or 1, read as A or B |
+| `latency_us` | latency | the `LidarConfig::latencyUs` the recorder already took out of the stamps, written by the recorder |
 | `expected_serial` | (record only) | the `--expected-serial` the recorder was given, if any |
 | `robot_pose` | mount, cross, icp… | 1 if `x_in`, `y_in`, `theta_deg` are the robot's EKF origin, not the sensor |
 | `on_robot` | mask, View | 1 if the sensor is on the robot but no pose was taped |
@@ -268,7 +269,7 @@ Tape the robot's pose in an open part of the field. Record one robot-pose run: s
 lidar_bench latency --ekf-log ~/logs/ekf/ekf_20261212_101500 ~/runs/robot_spin
 ```
 
-It tracks every sweep with ICP from the taped pose, then for each shift from `--range-ms` back to forward (100 ms, every `--step-ms` 5) it deskews each sweep with odometry read at the stamps minus the shift, fits it again, and compares ICP's heading with odometry's, less one heading offset for the whole log. The table gives the rms heading error at each shift, and the best shift is its low point.
+It tracks every sweep with ICP from the taped pose, then for each shift from `--range-ms` back to forward (100 ms, every `--step-ms` 5) it deskews each sweep with odometry read at the stamps minus the shift, fits it again, and compares ICP's heading with odometry's, less one heading offset for the whole log. The table gives the rms heading error at each shift, and the best shift is its low point. The suggested `LidarConfig::latencyUs` is the best shift plus the `latency_us` the runs were recorded with (0 for the recorder today, and for runs from before it wrote the key).
 
 - A positive best shift is how late the LiDAR stamps are: put it in `LidarConfig::latencyUs` (us), which the driver subtracts from every stamp.
 - A negative one means odometry's stamps are late instead. `latencyUs` can't go below 0, so give the number to the EKF team.
@@ -280,10 +281,10 @@ Drive a match-like path with game objects out and people moving nearby, with bot
 
 ```
 lidar_bench replay --ekf-log ~/logs/ekf/ekf_20261212_103000 --start -48,-48,90 --end 24,10,180 \
-    --latency-us 12000 --csv replay.csv ~/runs/drive_s0 ~/runs/drive_s1
+    --latency-us 12000 --csv replay.csv ~/runs/drive_sA ~/runs/drive_sB
 ```
 
-Every sweep goes through the robot's own `LidarPipeline` in time order: `ScanMerger` and deskew, both voxel passes, the adaptive threshold, the local map, ICP, every gate, the heading check, the wide retry and relocalization. Odometry is fed in up to `LIDAR_POSE_GAP_US` past each sweep's end, as if the frame ran just after it. `--latency-us` is subtracted from the LiDAR stamps like `LidarConfig::latencyUs`.
+Every sweep goes through the robot's own `LidarPipeline` in time order: `ScanMerger` and deskew, both voxel passes, the adaptive threshold, the local map, ICP, every gate, the heading check, the wide retry and relocalization. Odometry is fed in up to `LIDAR_POSE_GAP_US` past each sweep's end, as if the frame ran just after it. `--latency-us` is subtracted from the LiDAR stamps like `LidarConfig::latencyUs`, on top of the `latency_us` the runs were recorded with.
 
 `main_ekf_` is stood in for: odometry moved to the start pose (`--start`, or the last pose reset in the log's `reset.csv`), and each published measurement pulls it `--gain` (0.5) of the way to itself. Resets in `reset.csv` during the drive are applied at their time. It isn't `FullEkf`, so it checks the LiDAR side, not the filter's tuning.
 

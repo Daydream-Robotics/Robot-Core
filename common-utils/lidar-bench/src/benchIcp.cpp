@@ -560,7 +560,7 @@ int cmdMount(const Options& opts) {
     const double tau = opts.number("tau", LIDAR_TAU_MIN);
     const int passes = std::max(1, static_cast<int>(opts.number("passes", 2.0)));
 
-    // robot-pose runs with a taped pose, grouped by sensor id
+    // robot-pose runs with a taped pose, grouped by sensor (A or B)
     std::map<int, std::vector<const Run*>> bySensor;
     for (const Run* run : posedRuns(*runs)) {
         if (!isRobotPose(*run)) {
@@ -701,7 +701,7 @@ int cmdCross(const Options& opts) {
     const std::size_t perRun = static_cast<std::size_t>(opts.number("sweeps-per-run", 10.0));
     const double tau = opts.number("tau", LIDAR_TAU_MIN);
 
-    // robot-pose runs grouped by taped pose, then by sensor id
+    // robot-pose runs grouped by taped pose, then by sensor (A or B)
     std::map<std::string, std::map<int, const Run*>> byPose;
     for (const Run* run : posedRuns(*runs)) {
         if (!isRobotPose(*run)) {
@@ -943,7 +943,7 @@ int cmdMask(const Options& opts) {
     const std::size_t bins = static_cast<std::size_t>(std::lround(360.0 / binDeg));
     const Footprint& foot = bench.footprint();
 
-    // runs with sweeps, grouped by sensor id
+    // runs with sweeps, grouped by sensor (A or B)
     std::map<int, std::vector<const Run*>> bySensor;
     for (const Run& run : *runs) {
         if (!run.sweeps.empty()) {
@@ -1117,7 +1117,7 @@ int cmdMask(const Options& opts) {
             }
             std::printf("a box that sits just outside the footprint is a robot part, growing the footprint to cover it "
                         "can replace the mask\n");
-            std::printf("try them with: --masks-deg ");
+            std::printf("try them with: %s ", sensor == 1 ? "--masks-deg-1" : "--masks-deg");
             for (std::size_t i = 0; i < found.size(); ++i) {
                 std::printf("%s%.1f:%.1f", i ? "," : "", found[i].first, found[i].second);
             }

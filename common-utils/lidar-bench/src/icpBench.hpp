@@ -157,7 +157,8 @@ public:
     }
 
     /**
-     * @brief icpAt() for a run's scan height: --height, else the run's height_in, else LIDAR_0_HEIGHT_IN.
+     * @brief icpAt() for a run's scan height: --height, else the run's height_in, else LIDAR_0_HEIGHT_IN for sensor A
+     * or LIDAR_1_HEIGHT_IN for B.
      *
      * @param run The run.
      * @return const Icp* Nothing if the map didn't load.
@@ -231,10 +232,12 @@ private:
      * @brief The scan height a run is fitted at.
      *
      * @param run The run.
-     * @return double --height, else the run's height_in, else LIDAR_0_HEIGHT_IN (in).
+     * @return double --height, else the run's height_in, else LIDAR_0_HEIGHT_IN for sensor A or LIDAR_1_HEIGHT_IN
+     *         for B (in).
      */
     double heightFor(const Run& run) const {
-        return m_height.value_or(run.meta.number("height_in").value_or(LIDAR_0_HEIGHT_IN));
+        const double sensorHeight = run.sensor() == 1 ? LIDAR_1_HEIGHT_IN : LIDAR_0_HEIGHT_IN;
+        return m_height.value_or(run.meta.number("height_in").value_or(sensorHeight));
     }
 
     /**

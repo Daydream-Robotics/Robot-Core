@@ -112,7 +112,7 @@ std::optional<int> parseSensor(const std::string& text);
 /**
  * @brief A sensor index's letter, for printing.
  *
- * @param sensor 0 or 1, as Run::sensor() gives.
+ * @param sensor 0 for A or 1 for B, as Run::sensor() gives.
  * @return const char* "A", "B", or "?" for anything else.
  */
 const char* sensorLetter(int sensor);

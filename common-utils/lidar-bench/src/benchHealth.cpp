@@ -59,23 +59,24 @@ int cmdHealth(const Options& opts) {
         const uint64_t readErrors = b.readErrors - a.readErrors;
         const uint64_t syncLoss = b.syncLoss - a.syncLoss;
         const uint64_t restarts = b.restarts - a.restarts;
+        // the driver adds the UART, checksum and standard-frame counters into readErrors too, so they're a breakdown
+        // of it and aren't counted again
         const uint64_t uartErrors = (b.framingErrors - a.framingErrors) + (b.parityErrors - a.parityErrors) +
-                                    (b.overrunErrors - a.overrunErrors) + (b.checksumErrors - a.checksumErrors) +
-                                    (b.bufferOverrunErrors - a.bufferOverrunErrors);
-        totalErrors += dropped + readErrors + syncLoss + restarts + uartErrors;
+                                    (b.overrunErrors - a.overrunErrors) + (b.bufferOverrunErrors - a.bufferOverrunErrors);
+        const uint64_t checksumErrors = b.checksumErrors - a.checksumErrors;
+        const uint64_t standardErrors = b.standardErrors - a.standardErrors;
+        totalErrors += dropped + readErrors + syncLoss + restarts;
 
         std::printf("%-20s %7zu %8.2f %8.0f %8.0f %8.0f %8.0f %7.0f %7llu %7llu %7llu %8llu\n", run.name().c_str(),
                     run.health.size(), per.p50 > 0 ? 1e6 / per.p50 : 0.0, per.p50, per.max, jit.p95, pts.min, pts.p50,
                     static_cast<unsigned long long>(dropped), static_cast<unsigned long long>(readErrors),
                     static_cast<unsigned long long>(syncLoss), static_cast<unsigned long long>(restarts));
-        if (uartErrors > 0) {
-            std::printf("  %s UART/checksum errors: %llu%s\n", run.name().c_str(), static_cast<unsigned long long>(uartErrors),
-                        b.uartCountersAvailable ? "" : " (UART counters not available on this adapter, checksum only)");
-        }
-        const uint64_t standardErrors = b.standardErrors - a.standardErrors;
-        if (standardErrors > 0) {
-            std::printf("  %s standard-frame errors (bad framing or invalid angle, counted in read): %llu\n",
-                        run.name().c_str(), static_cast<unsigned long long>(standardErrors));
+        if (uartErrors + checksumErrors + standardErrors > 0) {
+            std::printf("  %s of the read errors: UART %llu%s, checksum %llu, standard-frame %llu (bad framing or invalid "
+                        "angle), the rest are SDK read failures\n",
+                        run.name().c_str(), static_cast<unsigned long long>(uartErrors),
+                        b.uartCountersAvailable ? "" : " (not available on this adapter)",
+                        static_cast<unsigned long long>(checksumErrors), static_cast<unsigned long long>(standardErrors));
         }
 
         periods.insert(periods.end(), runPeriods.begin(), runPeriods.end());

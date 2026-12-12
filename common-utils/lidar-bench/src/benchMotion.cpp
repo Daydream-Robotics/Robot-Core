@@ -107,6 +107,20 @@ int cmdLatency(const Options& opts) {
     const int rangeMs = static_cast<int>(opts.number("range-ms", 100.0));
     const int stepMs = std::max(1, static_cast<int>(opts.number("step-ms", 5.0)));
     const double tau = opts.number("tau", LIDAR_TAU_MIN);
+    if (rangeMs < 0) {
+        std::fprintf(stderr, "--range-ms can't be negative\n");
+        return 2;
+    }
+
+    // the latency the recorder already took out of the stamps, the shift found here is on top of it. runs recorded
+    // before the recorder wrote latency_us had 0
+    const double recordedUs = runs->front().meta.number("latency_us").value_or(0.0);
+    for (const Run& run : *runs) {
+        if (run.meta.number("latency_us").value_or(0.0) != recordedUs) {
+            std::fprintf(stderr, "the runs were recorded with different latency_us, give runs with one value\n");
+            return 2;
+        }
+    }
 
     // sweeps that fit at no shift, each tracked from the last fit moved by odometry
     struct Fit {
@@ -191,15 +205,17 @@ int cmdLatency(const Options& opts) {
         std::printf("WARNING: the rms barely changes with the shift, spin faster and both ways\n");
     }
 
+    // the stamps were already moved back by recordedUs, so the latency is that plus the best shift
+    const double latencyUs = recordedUs + bestMs * 1000.0;
     std::printf("\nconstants:\n");
-    if (bestMs >= 0.0) {
-        std::printf("  %-34s now %-10d  data says %-10.0f  %s\n", "LidarConfig::latencyUs", 0, bestMs * 1000.0,
-                    "LiDAR stamps are this late against odometry (us), the recorder ran with 0");
+    if (latencyUs >= 0.0) {
+        std::printf("  %-34s now %-10.0f  data says %-10.0f  %s\n", "LidarConfig::latencyUs", recordedUs, latencyUs,
+                    "LiDAR stamps are this late against odometry (us), \"now\" is what the runs were recorded with");
     }
     else {
         std::printf("  %-34s the LiDAR stamps are %.1f ms early against odometry and latencyUs can't go below 0. "
                     "odometry's stamps are late by that much, give it to the EKF team\n",
-                    "LidarConfig::latencyUs", -bestMs);
+                    "LidarConfig::latencyUs", -latencyUs / 1000.0);
     }
     return 0;
 }

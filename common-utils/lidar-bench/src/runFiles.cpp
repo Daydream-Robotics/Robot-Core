@@ -1,5 +1,6 @@
 #include "runFiles.hpp"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -13,12 +14,27 @@ namespace {
  *
  * @param text The column.
  * @param out Set to the value if it parses.
- * @return bool false if the column isn't a whole number.
+ * @return bool false if the column isn't a whole number or isn't finite (nan, inf).
  */
 bool parseDouble(const std::string& text, double& out) {
     char* end = nullptr;
     out = std::strtod(text.c_str(), &end);
-    return !text.empty() && *end == '\0';
+    return !text.empty() && *end == '\0' && std::isfinite(out);
+}
+
+/**
+ * @brief A parsed column as a counter or stamp: a whole number from 0 to 2^53, the largest a double holds exactly.
+ *
+ * @param value The column's number.
+ * @param out Set to the value if it is one.
+ * @return bool false if it's negative, has a fraction or is too large, casting those to uint64_t is undefined.
+ */
+bool toCount(double value, uint64_t& out) {
+    if (!(value >= 0.0 && value <= 9007199254740992.0 && value == std::floor(value))) {
+        return false;
+    }
+    out = static_cast<uint64_t>(value);
+    return true;
 }
 
 /**
@@ -27,13 +43,14 @@ bool parseDouble(const std::string& text, double& out) {
  * @param path File path.
  * @param header The first line it must have.
  * @param columns Columns every row must have.
- * @param onRow Called with each row's numbers.
+ * @param onRow Called with each row's numbers, returns false if a value is out of range for its column.
  * @param oldHeader An older first line also accepted, nullptr for none.
  * @param oldColumns Columns every row must have under oldHeader.
- * @return bool false if the file is missing, its header is wrong or a row doesn't parse. The reason is printed.
+ * @return bool false if the file is missing, its header is wrong or a row doesn't parse or is out of range. The
+ *         reason is printed.
  */
 bool readCsv(const std::string& path, const char* header, std::size_t columns,
-             const std::function<void(const std::vector<double>&)>& onRow, const char* oldHeader = nullptr,
+             const std::function<bool(const std::vector<double>&)>& onRow, const char* oldHeader = nullptr,
              std::size_t oldColumns = 0) {
     std::ifstream file(path);
     std::string line;
@@ -60,11 +77,10 @@ bool readCsv(const std::string& path, const char* header, std::size_t columns,
             ok = ok && parseDouble(cell, value);
             row.push_back(value);
         }
-        if (!ok || row.size() != columns) {
+        if (!ok || row.size() != columns || !onRow(row)) {
             std::fprintf(stderr, "%s:%zu: bad row\n", path.c_str(), lineNo);
             return false;
         }
-        onRow(row);
     }
     return true;
 }
@@ -134,15 +150,24 @@ std::optional<Run> readRun(const std::string& dir, bool withSweeps) {
                                 &r.parityErrors, &r.overrunErrors, &r.checksumErrors, &r.bufferOverrunErrors, nullptr,
                                 &r.syncLoss, &r.callbackErrors, &r.restarts, nullptr, &r.lastSweepPeriodUs,
                                 &r.lastSweepJitterUs, &r.standardErrors};
+        // every column but lastSweepHz is a whole number, points and uartCountersAvailable included
         for (std::size_t i = 0; i < v.size(); ++i) {
-            if (counters[i]) {
-                *counters[i] = static_cast<uint64_t>(v[i]);
+            uint64_t count = 0;
+            if (i != 15 && !toCount(v[i], count)) {
+                return false;
             }
+            if (counters[i]) {
+                *counters[i] = count;
+            }
+        }
+        if (v[11] > 1.0 || v[15] < 0.0) {
+            return false;
         }
         r.points = static_cast<std::size_t>(v[2]);
         r.uartCountersAvailable = v[11] != 0.0;
         r.lastSweepHz = v[15];
         run.health.push_back(r);
+        return true;
     };
     const bool healthOk = readCsv(dir + "/health.csv", HEALTH_HEADER, 19, onHealth, HEALTH_HEADER_NO_STANDARD, 18);
     if (!healthOk) {
@@ -156,11 +181,21 @@ std::optional<Run> readRun(const std::string& dir, bool withSweeps) {
             return std::nullopt;
         }
         const bool sweepsOk = readCsv(dir + "/sweeps.csv", SWEEPS_HEADER, 7, [&](const std::vector<double>& v) {
-            const uint64_t index = static_cast<uint64_t>(v[0]);
-            if (run.sweeps.empty() || run.sweeps.back().index != index) {
-                run.sweeps.push_back({index, static_cast<uint64_t>(v[1]), static_cast<uint64_t>(v[2]), {}});
+            // sweep, the three stamps and quality are whole numbers, range and bearing any finite number
+            uint64_t index = 0;
+            uint64_t tStart = 0;
+            uint64_t tEnd = 0;
+            uint64_t stamp = 0;
+            uint64_t quality = 0;
+            if (!toCount(v[0], index) || !toCount(v[1], tStart) || !toCount(v[2], tEnd) || !toCount(v[3], stamp) ||
+                !toCount(v[6], quality) || quality > 255) {
+                return false;
             }
-            run.sweeps.back().points.push_back({v[4], v[5], static_cast<uint64_t>(v[3]), static_cast<int>(v[6])});
+            if (run.sweeps.empty() || run.sweeps.back().index != index) {
+                run.sweeps.push_back({index, tStart, tEnd, {}});
+            }
+            run.sweeps.back().points.push_back({v[4], v[5], stamp, static_cast<int>(quality)});
+            return true;
         });
         if (!sweepsOk) {
             return std::nullopt;

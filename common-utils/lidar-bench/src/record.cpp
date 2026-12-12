@@ -176,6 +176,7 @@ int main(int argc, char** argv) {
     const uint64_t startUs = monotonicUs();
     meta.values["device"] = cfg.device;
     meta.values["baud"] = std::to_string(cfg.baud);
+    meta.values["latency_us"] = std::to_string(cfg.latencyUs);
     meta.values["sensor"] = lidarSensorName(cfg.sensorId);
     if (!cfg.expectedSerial.empty()) {
         meta.values["expected_serial"] = cfg.expectedSerial;
