@@ -39,17 +39,21 @@ constexpr double TRACK_WIDTH = 10.5; // drive wheel track width (in), also used 
 /* - - - - - - - - - - - - - - [DRIVE] - - - - - - - - - - - - - - */
 
 constexpr int DEADZONE = 2;
+// current limit on every drive motor (mA), 2500 is the motor's max
+// with more than 8 motors VEXos lowers every motor's cap, lower limits here give the unlimited motors like the claw more
+constexpr int DRIVE_CURRENT_LIMIT_MA = 1500;
 
 /* - - - - - - - - - - - - - - [CASCADE] - - - - - - - - - - - - - - */
 
 constexpr double CASCADE_MIN_DEG = 0.0; // lowest height, motor degrees from where it sat at startup
 constexpr double CASCADE_MAX_DEG = 950.0; // highest height (motor deg)
-constexpr int CASCADE_MANUAL_MV = 12000; // voltage while an up or down button is held (mV)
-constexpr int CASCADE_AUTO_RPM = 200; // speed of a tap to max or min (rpm), the gearset's max: green 200, red 100, blue 600
-constexpr double CASCADE_DOWN_SCALE = 0.75; // speed going down as a share of going up, for holds, taps and auton moves
+constexpr bool CASCADE_MIXED_CARTRIDGES = true; // if true the CASCADE_RED_PORTS motors are red cartridges, if false every cascade motor is green
+constexpr int CASCADE_RPM = CASCADE_MIXED_CARTRIDGES ? 100 : 200; // speed of every cascade motor going up, held or moving to a height (rpm), the red max if mixed so the greens don't outrun the reds
+constexpr double CASCADE_DOWN_SCALE = 0.75; // speed going down as a share of going up, for holds, double taps and auton moves
 constexpr bool CASCADE_LIMITS_ENABLED = true; // if true holding a button stops at CASCADE_MIN_DEG and CASCADE_MAX_DEG
-constexpr bool CASCADE_TAP_ENABLED = true; // if true a tap goes to max or min, if false a tap just moves while held
-constexpr int CASCADE_TAP_MS = 180; // a press released before this is a tap to max or min (ms)
+constexpr bool CASCADE_TAP_ENABLED = true; // if true a double tap goes to max or min, if false it just moves while held
+constexpr int CASCADE_TAP_MS = 180; // a press released before this is a tap (ms)
+constexpr int CASCADE_DOUBLE_TAP_MS = 300; // a tap that starts this soon after the last tap ended is a double tap (ms)
 constexpr int CASCADE_LCD_LINE = 4; // brain screen line the cascade height is shown on
 constexpr int CASCADE_LOOP_MS = 10; // control loop period (ms)
 
@@ -63,6 +67,7 @@ constexpr double TOGGLE_STOP_TOLERANCE_DEG = 1.0; // mech within this of an end 
 constexpr int TOGGLE_TAP_RPM = 200; // speed of a tap turn (rpm), the gearset's max: green 200, red 100, blue 600
 constexpr int TOGGLE_TAP_MS = 250; // a press released before this is a tap turn (ms)
 constexpr int TOGGLE_LOOP_MS = 10; // control loop period (ms)
+constexpr int TOGGLE_CURRENT_LIMIT_MA = 1200; // current limit on the toggle motor (mA), 2500 is the motor's max, lower gives the claw more
 
 /* - - - - - - - - - - - - - - [CLAW] - - - - - - - - - - - - - - */
 

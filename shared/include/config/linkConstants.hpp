@@ -3,8 +3,8 @@
 // Robot device assignments shared by both ends of the link.
 constexpr int PARALLEL_TRACKING_WHEEL_PORT = 5;
 constexpr int PERPENDICULAR_TRACKING_WHEEL_PORT = 6;
-#define LEFT_DRIVE_WHEEL_PORTS {-1, -2, 3, -4}
-#define RIGHT_DRIVE_WHEEL_PORTS {10, 9, 8, -7}
+#define LEFT_DRIVE_WHEEL_PORTS {-10, -9, -8, 7}
+#define RIGHT_DRIVE_WHEEL_PORTS {1, 2, -3, 4}
 
 // drive motor ports for the X and H drives (RobotDrive in config/robotDrive.hpp picks which drive the link configures)
 // negative = reversed. set the signs so positive voltage drives each group its positive way (mpc/drivetrain.hpp):
@@ -18,6 +18,7 @@ constexpr int PERPENDICULAR_TRACKING_WHEEL_PORT = 6;
 #define HDRIVE_RIGHT_PORTS RIGHT_DRIVE_WHEEL_PORTS
 #define HDRIVE_STRAFE_PORTS {11}
 
-#define CASCADE_PORTS {-11, -12, 13, 14} // cascade motors, negative reverses one
+#define CASCADE_RED_PORTS {-11, 13} // cascade motors that are red if CASCADE_MIXED_CARTRIDGES is true, negative reverses one
+#define CASCADE_GREEN_PORTS {-12, 14} // cascade motors with green cartridges, negative reverses one
 constexpr int TOGGLE_PORT = 15; // toggle spinner motor, negative reverses it
 constexpr int CLAW_PORT = 19; // claw motor, negative reverses it

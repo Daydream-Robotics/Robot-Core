@@ -11,7 +11,8 @@ namespace daydream {
 
 /**
  * @class Cascade
- * @brief The cascade lift. Hold a button to move it. If CASCADE_TAP_ENABLED is true a tap goes to the top or bottom.
+ * @brief The cascade lift. Hold a button to move it. If CASCADE_TAP_ENABLED is true a double tap goes to the top or
+ * bottom.
  *
  * Heights are motor degrees from where the cascade sat at startup, so it has to start at the bottom.
  * Each motor is read and driven on its own, so the cascade keeps working with motors unplugged.
@@ -20,19 +21,21 @@ class Cascade : public Subsystem {
 public:
     /**
      * @param controller Driver controller, read for the up and down buttons.
-     * @param motors The cascade's motors.
-     * @param upButton Hold to raise. If taps are on a tap goes to CASCADE_MAX_DEG.
-     * @param downButton Hold to lower. If taps are on a tap goes to CASCADE_MIN_DEG.
+     * @param redMotors The cascade's red cartridge motors.
+     * @param greenMotors The cascade's green cartridge motors.
+     * @param upButton Hold to raise. If taps are on a double tap goes to CASCADE_MAX_DEG.
+     * @param downButton Hold to lower. If taps are on a double tap goes to CASCADE_MIN_DEG.
      */
     Cascade(
         pros::Controller& controller,
-        pros::MotorGroup& motors,
+        pros::MotorGroup& redMotors,
+        pros::MotorGroup& greenMotors,
         pros::controller_digital_e_t upButton,
         pros::controller_digital_e_t downButton);
 
     /**
-     * @brief Makes a motor for each port in the group, zeroes them at the current height and sets them to brake when
-     * stopped.
+     * @brief Makes a motor for each port in both groups with that group's cartridge, zeroes them at the current height
+     * and sets them to brake when stopped.
      */
     void initialize() override;
 
@@ -42,14 +45,14 @@ public:
     void control() override;
 
     /**
-     * @brief Drives the cascade at a voltage, stopping at CASCADE_MIN_DEG and CASCADE_MAX_DEG.
+     * @brief Drives every cascade motor at the same speed, stopping at CASCADE_MIN_DEG and CASCADE_MAX_DEG.
      *
-     * @param mv Voltage (mV), positive raises.
+     * @param rpm Speed (rpm at the motor output), positive raises.
      */
-    void setVoltage(int mv);
+    void setVelocity(int rpm);
 
     /**
-     * @brief Moves the cascade to a height at CASCADE_AUTO_RPM and holds it there. Each plugged in motor moves the same
+     * @brief Moves the cascade to a height at CASCADE_RPM, or CASCADE_DOWN_SCALE of it going down, and holds it there. Each plugged in motor moves the same
      * distance from its own position.
      *
      * @param deg Height (motor deg), clamped to CASCADE_MIN_DEG and CASCADE_MAX_DEG.
@@ -71,18 +74,19 @@ public:
 
 private:
     /**
-     * @brief Acts on one button's event. Held moves the cascade. If taps are on a tap sends it to a limit, otherwise
-     * letting go stops it.
+     * @brief Acts on one button's event. Held moves the cascade. If taps are on a double tap sends it to a limit,
+     * otherwise letting go stops it.
      *
      * @param event What the button did this loop.
-     * @param mv Voltage while held (mV).
-     * @param limitDeg Height a tap goes to (motor deg).
+     * @param rpm Speed while held (rpm), positive raises.
+     * @param limitDeg Height a double tap goes to (motor deg).
      */
-    void handleButton(TapHoldButton::Event event, int mv, double limitDeg);
+    void handleButton(TapHoldButton::Event event, int rpm, double limitDeg);
 
     pros::Controller& m_controller; ///< driver controller
-    pros::MotorGroup& m_motors; ///< cascade motors, only read for their ports
-    std::vector<pros::Motor> m_motorList; ///< one motor per port in m_motors, made in initialize()
+    pros::MotorGroup& m_redMotors; ///< red cartridge cascade motors, only read for their ports
+    pros::MotorGroup& m_greenMotors; ///< green cartridge cascade motors, only read for their ports
+    std::vector<pros::Motor> m_motorList; ///< one motor per port in m_redMotors and m_greenMotors, made in initialize()
     mutable double m_lastHeightDeg = 0.0; ///< last height read, kept while no motor is plugged in (motor deg)
     pros::controller_digital_e_t m_upButtonId; ///< raise button
     pros::controller_digital_e_t m_downButtonId; ///< lower button

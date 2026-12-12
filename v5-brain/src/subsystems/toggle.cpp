@@ -20,6 +20,7 @@ void Toggle::initialize() {
     m_motor.set_encoder_units(pros::E_MOTOR_ENCODER_DEGREES);
     m_motor.tare_position();
     m_motor.set_brake_mode(pros::E_MOTOR_BRAKE_BRAKE);
+    m_motor.set_current_limit(TOGGLE_CURRENT_LIMIT_MA);
     set(Direction::Stopped);
 }
 
@@ -55,6 +56,7 @@ void Toggle::handleButton(TapHoldButton::Event event, Direction direction) {
             set(direction);
             break;
         case TapHoldButton::Event::Tapped:
+        case TapHoldButton::Event::DoubleTapped:
             tapTurn(direction);
             break;
         case TapHoldButton::Event::Released:

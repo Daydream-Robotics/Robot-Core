@@ -25,13 +25,21 @@ void Mechanisms::cascadeTo(double deg) {
     m_cascadeTargetDeg = mechanisms::clampCascadeDeg(deg);
     // if the height isn't known yet go at the up speed
     const std::optional<double> height = cascadeHeightDeg();
-    const int rpm = height ? mechanisms::cascadeMoveRpm(m_cascadeTargetDeg - *height) : CASCADE_AUTO_RPM;
-    m_link.setGroup(packets::CASCADE_SLOT, packets::GroupMode::POSITION, static_cast<float>(m_cascadeTargetDeg),
-                    static_cast<int16_t>(rpm));
+    const int rpm = height ? mechanisms::cascadeMoveRpm(m_cascadeTargetDeg - *height) : CASCADE_RPM;
+    for (uint8_t slot : {packets::CASCADE_RED_SLOT, packets::CASCADE_GREEN_SLOT}) {
+        m_link.setGroup(slot, packets::GroupMode::POSITION, static_cast<float>(m_cascadeTargetDeg),
+                        static_cast<int16_t>(rpm));
+    }
 }
 
 std::optional<double> Mechanisms::cascadeHeightDeg() const {
-    return positionDeg(packets::CASCADE_SLOT);
+    const std::optional<double> red = positionDeg(packets::CASCADE_RED_SLOT);
+    const std::optional<double> green = positionDeg(packets::CASCADE_GREEN_SLOT);
+    // if both groups have state average them, otherwise use the one that does
+    if (red && green) {
+        return (*red + *green) / 2.0;
+    }
+    return red ? red : green;
 }
 
 bool Mechanisms::cascadeThere() const {
@@ -79,7 +87,8 @@ void Mechanisms::claw(ClawDirection direction) {
 }
 
 void Mechanisms::stop() {
-    m_link.setGroup(packets::CASCADE_SLOT, packets::GroupMode::STOP, 0);
+    m_link.setGroup(packets::CASCADE_RED_SLOT, packets::GroupMode::STOP, 0);
+    m_link.setGroup(packets::CASCADE_GREEN_SLOT, packets::GroupMode::STOP, 0);
     m_link.setGroup(packets::TOGGLE_SLOT, packets::GroupMode::STOP, 0);
     m_link.setGroup(packets::CLAW_SLOT, packets::GroupMode::STOP, 0);
 }
