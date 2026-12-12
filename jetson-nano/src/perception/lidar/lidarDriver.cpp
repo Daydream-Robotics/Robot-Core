@@ -356,7 +356,6 @@ void LidarDriver::run() {
             continue;
         }
 
-
         // A working C1 may take longer than 500 ms to spin up. Wait for a
         // bounded startup grace period before judging the stream's health.
         if (rxUs - startedUs < m_cfg.startupGraceUs) {
@@ -615,7 +614,8 @@ void LidarDriver::pollUartCounters() {
     #endif
 }
 
-// Packets the SDK dropped for a bad checksum. Needs the counter added by the SDK patch.
+// Adds packets the SDK dropped for a bad checksum and invalid Standard mode nodes to health.
+// Needs the counters added by the SDK patch.
 void LidarDriver::pollDecoderErrors() {
     if (!m_drv) {
         return;

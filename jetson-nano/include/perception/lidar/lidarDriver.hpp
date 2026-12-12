@@ -67,8 +67,6 @@ public:
     bool connected() const { return m_connected.load(); }
 
 private:
-    friend struct LidarDriverTest;
-
     struct RawSample {
         double angleCwRad = 0.0; // SDK's raw clockwise angle
         double rangeIn = 0.0;
