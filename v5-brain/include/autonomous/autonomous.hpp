@@ -4,7 +4,6 @@
 #include "motion/control/pid.hpp"
 #include "localization/odometry.hpp"
 #include "subsystems/drivetrain.hpp"
-#include "subsystems/pneumatics.hpp"
 
 // Autonomous class containing
 class Autonomous {
@@ -14,8 +13,7 @@ class Autonomous {
     public:
         Autonomous(
             daydream::Drivetrain& drivetrain,
-            Odometry& odometry,
-            daydream::Pneumatics& pneumatics);
+            Odometry& odometry);
 
         void runExample();
 
@@ -31,7 +29,6 @@ class Autonomous {
 
         daydream::Drivetrain& m_drivetrain;
         Odometry& m_odometry;
-        daydream::Pneumatics& m_pneumatics;
 
         // Distance PID controller
         PID distancePID;
