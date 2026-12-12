@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "config/constants.h"
+#include "localization/imu/headingSource.hpp"
 #include "localization/imu/imuClockSync.hpp"
 
 // catch bad NANO_IMU constants at compile time instead of at runtime
@@ -32,7 +33,7 @@ static_assert(NANO_IMU_RESET_ATTEMPTS >= 1, "recover() needs at least one reset 
  * 
  * 
  */
-class BNO085 {
+class BNO085 : public HeadingSource {
 public:
     /**
      * @brief Bus and timing settings.
@@ -119,7 +120,7 @@ public:
      * @return std::optional<double> Nothing if either time is outside the history (plus the extrapolation
      * window) or the IMU is invalid.
      */
-    std::optional<double> headingIncrement(int64_t t0Us, int64_t t1Us) const;
+    std::optional<double> headingIncrement(int64_t t0Us, int64_t t1Us) const override;
 
     /**
      * @brief Thread-safe copy of the health counters.

@@ -4,7 +4,7 @@
 #include <optional>
 #include <vector>
 
-#include "localization/imu/bno085.hpp"
+#include "localization/imu/headingSource.hpp"
 #include "protocol/serial.hpp"
 
 /**
@@ -37,10 +37,10 @@ public:
      * Wheel and IME travel come from the cumulative positions since the previous converted sample
      *
      * @param sample Latest sample from the brain.
-     * @param imu BNO085 driver, for the heading change over the same interval.
+     * @param imu Heading source for the change over the same interval, the BNO085 live or logged increments in replay.
      * @return std::optional<OdomInputs> Nothing for the first sample (no previous one to difference).
      */
-    std::optional<OdomInputs> convert(const SerialLink::Sample& sample, const BNO085& imu);
+    std::optional<OdomInputs> convert(const SerialLink::Sample& sample, const HeadingSource& imu);
 
     /**
      * @brief Forgets the previous sample (call on link reconnect or brain restart).

@@ -32,7 +32,13 @@ int main() {
     SerialLink link(NANO_LINK_DEVICE, NANO_LINK_BAUD, NANO_DE_GPIO, packets::buildLinkConfig(), transport);
 
     BNO085 imu(BNO085::Config{});
-    EkfLoop ekfLoop(link, imu);
+
+    // a folder for this run's EKF log, if it can't be opened warn and run without logging
+    EkfLogger ekfLog;
+    if (!ekfLog.open(EkfLogger::runDir(EKF_LOG_ROOT))) {
+        std::cerr << "Could not open the EKF log under " << EKF_LOG_ROOT << ", running without logging\n";
+    }
+    EkfLoop ekfLoop(link, imu, &ekfLog);
 
     // motion controllers (tuning in config/constants.h).
     MPC mpc;
@@ -80,6 +86,9 @@ int main() {
     // stop the loop before the IMU it reads
     ekfLoop.stop();
     imu.stop();
+
+    // write what's still queued now that the loop has stopped
+    ekfLog.close();
 
     // give the link a few ticks to send the final stop
     std::this_thread::sleep_for(std::chrono::milliseconds(100));

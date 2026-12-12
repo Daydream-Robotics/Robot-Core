@@ -1,17 +1,14 @@
 #include "main.h"
 
 #include "config/subsystems.hpp"
-#include "subsystems/drivetrain.hpp"
-#include "subsystems/pneumatics.hpp"
 
 void initialize() {
     pros::lcd::initialize();
 
     drivetrain.initialize();
-    pneumatics.initialize();
-
-    // no V5 IMU and no brain odometry: the heading comes from the Nano's BNO085 and the Nano does all the
-    // localization. waiting on a missing IMU here would never finish, and nothing after it would start
+    cascade.initialize();
+    toggle.initialize();
+    claw.initialize();
 
     // object handler setup
 	// pros::Task frame_task(UpdateFrame_task_fn, (void*)"PROS_Task_Param", TASK_PRIORITY_DEFAULT, TASK_STACK_DEPTH_DEFAULT, "Vision Frame Update");
@@ -45,11 +42,21 @@ void opcontrol() {
         TASK_PRIORITY_DEFAULT + 4,
         TASK_STACK_DEPTH_DEFAULT,
         "Drivetrain");
-    pros::Task pneumaticsTask(
-        [] { pneumatics.control(); },
+    pros::Task cascadeTask(
+        [] { cascade.control(); },
         TASK_PRIORITY_DEFAULT + 2,
         TASK_STACK_DEPTH_DEFAULT,
-        "Pneumatics");
+        "Cascade");
+    pros::Task toggleTask(
+        [] { toggle.control(); },
+        TASK_PRIORITY_DEFAULT + 2,
+        TASK_STACK_DEPTH_DEFAULT,
+        "Toggle");
+    pros::Task clawTask(
+        [] { claw.control(); },
+        TASK_PRIORITY_DEFAULT + 2,
+        TASK_STACK_DEPTH_DEFAULT,
+        "Claw");
 
     while (!pros::competition::is_disabled() && !pros::competition::is_autonomous()) {
         pros::delay(300);
