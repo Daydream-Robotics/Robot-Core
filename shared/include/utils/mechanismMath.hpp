@@ -49,14 +49,30 @@ inline double clampCascadeDeg(double deg) {
 }
 
 /**
- * @brief Whether the cascade is at a limit and the voltage would drive it further past it.
+ * @brief Whether the cascade is at a limit and the command would drive it further past it.
  *
  * @param heightDeg Current height (motor deg).
- * @param mv Voltage (mV), positive raises.
+ * @param command Speed or voltage, positive raises.
  * @return bool true if CASCADE_LIMITS_ENABLED is true and the cascade should stop instead.
  */
-inline bool cascadeAtLimit(double heightDeg, int mv) {
-    return CASCADE_LIMITS_ENABLED && ((mv > 0 && heightDeg >= CASCADE_MAX_DEG) || (mv < 0 && heightDeg <= CASCADE_MIN_DEG));
+inline bool cascadeAtLimit(double heightDeg, int command) {
+    return CASCADE_LIMITS_ENABLED &&
+           ((command > 0 && heightDeg >= CASCADE_MAX_DEG) || (command < 0 && heightDeg <= CASCADE_MIN_DEG));
+}
+
+/**
+ * @brief Whether a cascade port has a red cartridge, from CASCADE_RED_PORTS.
+ *
+ * @param port Smart port, negative if reversed.
+ * @return bool true if it's red, false if it's green.
+ */
+inline bool cascadePortIsRed(int port) {
+    for (int redPort : CASCADE_RED_PORTS) {
+        if (redPort == std::abs(port)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /**

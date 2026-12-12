@@ -43,8 +43,7 @@ constexpr int DEADZONE = 2;
 
 constexpr double CASCADE_MIN_DEG = 0.0; // lowest height, motor degrees from where it sat at startup
 constexpr double CASCADE_MAX_DEG = 2150.0; // highest height (motor deg)
-constexpr int CASCADE_MANUAL_MV = 12000; // voltage while an up or down button is held (mV)
-constexpr int CASCADE_AUTO_RPM = 200; // speed of a tap to max or min (rpm), the gearset's max: green 200, red 100, blue 600
+constexpr int CASCADE_RPM = 100; // speed of every cascade motor while held or on a tap (rpm), the red cartridge's max so the greens don't outrun the reds
 constexpr bool CASCADE_LIMITS_ENABLED = true; // if true holding a button stops at CASCADE_MIN_DEG and CASCADE_MAX_DEG
 constexpr bool CASCADE_TAP_ENABLED = true; // if true a tap goes to max or min, if false a tap just moves while held
 constexpr int CASCADE_TAP_MS = 120; // a press released before this is a tap to max or min (ms)
