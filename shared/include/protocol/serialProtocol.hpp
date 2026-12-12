@@ -27,7 +27,13 @@
 #endif
 
 #ifdef __jetson_nano__
-    #include <termios.h>
+    // if building on Windows (laptop tools that only read logs) define the one termios type and speed this header uses
+    #ifdef _WIN32
+        using speed_t = unsigned int;
+        constexpr speed_t B921600 = 921600;
+    #else
+        #include <termios.h>
+    #endif
 #endif
 
 class SerialLink;

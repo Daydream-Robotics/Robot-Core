@@ -75,11 +75,18 @@ target_include_directories(robotcore_lidar PUBLIC
 
 # - - - - - - - - - - - - - - [EKF CORE] - - - - - - - - - - - - - -
 # portable: Eigen + std only, so the simulator and tests can link it too
+# the Phase E logger writes from its own thread
+find_package(Threads REQUIRED)
 add_library(robotcore_ekf STATIC
     src/localization/ekf/se2.cpp
     src/localization/ekf/odomEkf.cpp
     src/localization/ekf/fullEkf.cpp
     src/localization/ekf/dualEkf.cpp
+    src/localization/ekf/odomInputs.cpp
+    src/localization/ekf/log/ekfLog.cpp
+    src/localization/ekf/log/ekfLogReader.cpp
+    src/localization/ekf/log/ekfReplay.cpp
+    src/localization/ekf/log/ekfConsistency.cpp
 )
 # the EKF only runs on the Nano, and OdomInputs pulls in SerialLink::Sample
 target_compile_definitions(robotcore_ekf PRIVATE __jetson_nano__)
@@ -88,6 +95,17 @@ target_include_directories(robotcore_ekf PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/../shared/include
     ${CMAKE_CURRENT_SOURCE_DIR}/external/eigen/include
 )
+target_link_libraries(robotcore_ekf PUBLIC Threads::Threads)
+
+# - - - - - - - - - - - - - - [EKF REPLAY TOOL] - - - - - - - - - - - - - -
+# laptop tool for Phase E (#192): replays an EKF log and reports NIS and NEES, no serial port or IMU needed
+option(ROBOTCORE_BUILD_EKF_REPLAY "Build the ekf_replay tool" ON)
+if(ROBOTCORE_BUILD_EKF_REPLAY)
+    add_executable(ekf_replay ${CMAKE_CURRENT_SOURCE_DIR}/../common-utils/ekf/ekfReplay.cpp)
+    # the log format uses SerialLink::Sample, the Nano side of the link
+    target_compile_definitions(ekf_replay PRIVATE __jetson_nano__)
+    target_link_libraries(ekf_replay PRIVATE robotcore_ekf)
+endif()
 
 # - - - - - - - - - - - - - - [NANO EXECUTABLE] - - - - - - - - - - - - - -
 # only built when jetson-nano/ is the top-level project (DreamSim's add_subdirectory skips it)
@@ -111,7 +129,6 @@ if(ROBOTCORE_BUILD_NANO_EXE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         src/link/serialProtocol.cpp
         src/localization/imu/bno085.cpp
         src/localization/imu/imuClockSync.cpp
-        src/localization/ekf/odomInputs.cpp
         src/localization/ekf/ekfLoop.cpp
         ../shared/src/protocol/serialProtocol.cpp
     )
