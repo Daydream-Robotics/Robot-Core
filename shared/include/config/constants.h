@@ -13,14 +13,6 @@
 
 /* - - - - - - - - - - - - - - [PORTS] - - - - - - - - - - - - - - */
 
-
-constexpr int INITIAL_INTAKE_PORT = 22;
-constexpr int INITIAL_INTAKE_PORT2 = -22;
-constexpr int LEVER_ONE_PORT = -22;
-constexpr int LEVER_TWO_PORT = 22;
-
-constexpr int IMU_PORT = 1; 
-
 // MCL distance sensors (from dev/odomUpdates).
 constexpr int FRONT_DISTANCE_PORT = 3;
 constexpr int LEFT_DISTANCE_PORT = 2;
@@ -47,6 +39,37 @@ constexpr double TRACK_WIDTH = 10.5; // drive wheel track width (in), also used 
 /* - - - - - - - - - - - - - - [DRIVE] - - - - - - - - - - - - - - */
 
 constexpr int DEADZONE = 2;
+
+/* - - - - - - - - - - - - - - [CASCADE] - - - - - - - - - - - - - - */
+
+constexpr double CASCADE_MIN_DEG = 0.0; // lowest height, motor degrees from where it sat at startup
+constexpr double CASCADE_MAX_DEG = 2150.0; // highest height (motor deg)
+constexpr int CASCADE_MANUAL_MV = 12000; // voltage while an up or down button is held (mV)
+constexpr int CASCADE_AUTO_RPM = 200; // speed of a tap to max or min (rpm), the gearset's max: green 200, red 100, blue 600
+constexpr bool CASCADE_LIMITS_ENABLED = true; // if true holding a button stops at CASCADE_MIN_DEG and CASCADE_MAX_DEG
+constexpr bool CASCADE_TAP_ENABLED = true; // if true a tap goes to max or min, if false a tap just moves while held
+constexpr int CASCADE_TAP_MS = 180; // a press released before this is a tap to max or min (ms)
+constexpr int CASCADE_LCD_LINE = 4; // brain screen line the cascade height is shown on
+constexpr uint32_t CASCADE_LCD_MS = 100; // minimum period between cascade LCD prints (ms)
+constexpr int CASCADE_LOOP_MS = 10; // control loop period (ms)
+
+/* - - - - - - - - - - - - - - [TOGGLE] - - - - - - - - - - - - - - */
+
+constexpr int TOGGLE_MV = 12000; // voltage while a button is held (mV)
+constexpr double TOGGLE_GEAR_RATIO = 2.0; // motor turns per toggle mech turn
+constexpr double TOGGLE_START_DEG = 0.0; // mech angle a tap can end on (deg out of 360), 0 is where it sat at startup
+constexpr double TOGGLE_END_DEG = 180.0; // other mech angle a tap can end on (deg out of 360)
+constexpr double TOGGLE_STOP_TOLERANCE_DEG = 1.0; // mech within this of an end angle counts as on it (deg)
+constexpr int TOGGLE_TAP_RPM = 200; // speed of a tap turn (rpm), the gearset's max: green 200, red 100, blue 600
+constexpr int TOGGLE_TAP_MS = 250; // a press released before this is a tap turn (ms)
+constexpr int TOGGLE_LCD_LINE = 5; // brain screen line for toggle fault messages
+constexpr uint32_t TOGGLE_LCD_MS = 100; // minimum period between toggle LCD prints (ms)
+constexpr int TOGGLE_LOOP_MS = 10; // control loop period (ms)
+
+/* - - - - - - - - - - - - - - [CLAW] - - - - - - - - - - - - - - */
+
+constexpr int CLAW_MV = 12000; // voltage while in or out is held (mV)
+constexpr int CLAW_LOOP_MS = 10; // control loop period (ms)
 
 /* - - - - - - - - - - - - - - [GENERAL] - - - - - - - - - - - - - - */
 
@@ -250,6 +273,16 @@ constexpr int EKF_LOOP_RATE_HZ = 100; // EKF cycle rate (Hz), the MPC runs at 1 
 constexpr int64_t EKF_POSE_MAX_AGE_US = 30000; // normal pose age: link latency + up to two 10 ms periods, the EKF tick wait and the time since the last step (us)
 constexpr int64_t EKF_POSE_AGE_WARN_US = 1000000; // at most one pose-age warning per this long (us)
 constexpr int64_t EKF_STALE_US = 100000; // no sample, or no main_ekf_ update, for this long means unhealthy, so the MPC stops (us)
+
+/* - - - - - - - - - - - - - - [EKF LOG] - - - - - - - - - - - - - - */
+// Phase E logging, replay and consistency checks (jetson-nano/src/localization/ekf/log/, common-utils/ekf/ekfReplay.cpp)
+
+constexpr const char* EKF_LOG_ROOT = "logs/ekf"; // each run gets its own folder under this, relative to the working directory
+constexpr std::size_t EKF_LOG_QUEUE_MAX = 8192; // lines waiting for the writer thread, more are dropped and counted
+constexpr uint64_t EKF_LOG_MAX_BYTES = 300ull * 1024 * 1024; // one run folder stops growing past this, about 25 min of enabled logging
+constexpr int EKF_LOG_FLUSH_MS = 200; // writer thread flushes the files at least this often (ms)
+constexpr int EKF_POSE_DOF = 3; // degrees of freedom of a pose measurement and of main_ekf_'s state (x, y, theta)
+constexpr double EKF_CONSISTENCY_CONFIDENCE = 0.95; // two-sided confidence for the NIS and NEES mean bounds
 
 
 /* - - - - - - - - - - - - - - [LIDAR] - - - - - - - - - - - - - - */

@@ -92,7 +92,7 @@ double accelLimit(double prev, double target, double dt, double maxAccel) {
  */
 double measureTrackWidth(int iterations){
     //local instance of auton so we can use turnTo / turnPID
-    Autonomous auton(drivetrain, odom, pneumatics);
+    Autonomous auton(drivetrain, odom);
 
     //running sums for the least-squares fit of (dLeft - dRight) = L * dTheta
     double sumDiffTimesTheta = 0.0; //sum of (dLeft - dRight) * dTheta
