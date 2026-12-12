@@ -20,12 +20,16 @@ struct AutonStep {
         CLAW, ///< spins or stops the claw, claw picks the way
         TOGGLE_FOR, ///< spins the toggle for a time then stops it, milliseconds in value, forward picks the way
         CLAW_FOR, ///< spins the claw for a time then stops it, milliseconds in value, claw picks the way
-        WAIT, ///< holds the drive stopped, milliseconds in value
+        WAIT, ///< waits, milliseconds in value. if no move is running the drive holds stopped
+        WAIT_UNTIL_DONE, ///< waits until the running move is done
+        WAIT_UNTIL_FROM_END, ///< waits until the running move has this much left, inches or degrees in value
+        WAIT_UNTIL_TRAVELED, ///< waits until the running move has got this far, inches or degrees in value
         MEASURE_TRACK_WIDTH ///< turns in place back and forth and prints the drive's track width, number of turns in value
     };
 
     Type type = Type::WAIT; ///< what the step does
     double value = 0.0; ///< path index, inches, degrees or milliseconds, see Type
+    bool async = false; ///< PATH, STRAIGHT and TURN: true starts the move and goes on to the next step while it runs
     bool forward = true; ///< TOGGLE and TOGGLE_FOR: true turns forward, false backward
     bool waitForIt = true; ///< CASCADE, TOGGLE, TOGGLE_FOR and CLAW_FOR: true waits until it's done before the next step
     Mechanisms::ClawDirection claw = Mechanisms::ClawDirection::Stopped; ///< CLAW and CLAW_FOR: which way it spins
@@ -35,41 +39,88 @@ struct AutonStep {
 namespace step {
 
 /**
- * @brief Follows one of the JerryIO paths, in the direction the path file gives it.
+ * @brief Follows one of the JerryIO paths, in the direction the path file gives it. If a move is still running it
+ * waits for it first.
  *
  * @param index Path index in the file, from 0.
+ * @param async true starts the path and goes on to the next steps while it runs, false waits until it's done.
  * @return AutonStep The step.
  */
-inline AutonStep path(std::size_t index) {
+inline AutonStep path(std::size_t index, bool async = false) {
     AutonStep s;
     s.type = AutonStep::Type::PATH;
     s.value = static_cast<double>(index);
+    s.async = async;
     return s;
 }
 
 /**
- * @brief Drives straight along the robot's heading with the MPC.
+ * @brief Drives straight along the robot's heading with the MPC. If a move is still running it waits for it first.
  *
  * @param inches Distance (in), negative drives backwards.
+ * @param async true starts the straight and goes on to the next steps while it runs, false waits until it's done.
  * @return AutonStep The step.
  */
-inline AutonStep straight(double inches) {
+inline AutonStep straight(double inches, bool async = false) {
     AutonStep s;
     s.type = AutonStep::Type::STRAIGHT;
     s.value = inches;
+    s.async = async;
     return s;
 }
 
 /**
- * @brief Turns in place to a field heading with the MPC, the shorter way round.
+ * @brief Turns in place to a field heading with the MPC, the shorter way round. If a move is still running it waits
+ * for it first.
  *
  * @param degrees Heading (deg), 0 along +y, 90 along +x, clockwise positive like Pose::theta.
+ * @param async true starts the turn and goes on to the next steps while it runs, false waits until it's done.
  * @return AutonStep The step.
  */
-inline AutonStep turnTo(double degrees) {
+inline AutonStep turnTo(double degrees, bool async = false) {
     AutonStep s;
     s.type = AutonStep::Type::TURN;
     s.value = degrees;
+    s.async = async;
+    return s;
+}
+
+/**
+ * @brief Waits until the running async move is done. Goes on right away if no move is running.
+ *
+ * @return AutonStep The step.
+ */
+inline AutonStep waitUntilDone() {
+    AutonStep s;
+    s.type = AutonStep::Type::WAIT_UNTIL_DONE;
+    return s;
+}
+
+/**
+ * @brief Waits until the running async move has this much left. Measured along the path from the closest point to the
+ * robot, so it's the same spot on the path even if the robot strays from it. Goes on right away if no move is running.
+ *
+ * @param left Inches left for a path or straight, degrees left for a turn.
+ * @return AutonStep The step.
+ */
+inline AutonStep waitUntilFromEnd(double left) {
+    AutonStep s;
+    s.type = AutonStep::Type::WAIT_UNTIL_FROM_END;
+    s.value = left;
+    return s;
+}
+
+/**
+ * @brief Waits until the running async move has got this far. Measured along the path like waitUntilFromEnd(). Goes on
+ * right away if no move is running.
+ *
+ * @param traveled Inches along a path or straight, degrees turned for a turn.
+ * @return AutonStep The step.
+ */
+inline AutonStep waitUntil(double traveled) {
+    AutonStep s;
+    s.type = AutonStep::Type::WAIT_UNTIL_TRAVELED;
+    s.value = traveled;
     return s;
 }
 
@@ -153,7 +204,8 @@ inline AutonStep clawFor(Mechanisms::ClawDirection direction, int ms, bool waitF
 }
 
 /**
- * @brief Holds the drive stopped for a while. Mechanisms keep doing what they were told.
+ * @brief Waits for a while. If an async move is running it keeps going, otherwise the drive holds stopped. Mechanisms
+ * keep doing what they were told.
  *
  * @param ms How long (ms).
  * @return AutonStep The step.

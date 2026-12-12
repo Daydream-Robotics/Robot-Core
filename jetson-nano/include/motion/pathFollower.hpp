@@ -67,6 +67,26 @@ class PathFollower {
          */
         void stop();
 
+        /**
+         * @brief Whether the current move is a turn from setTurn() or setTurnBy()
+         * @returns false for a path or a straight
+         */
+        bool isTurn() const;
+
+        /**
+         * @brief How far the current move has got: arc length of the closest path sample to the robot (in), or the angle
+         * turned (rad). measured along the path, so it's the same spot on the path even if the robot strays from it
+         * @returns progress, the whole move once it's done
+         */
+        double progress() const;
+
+        /**
+         * @brief How much of the current move is left: arc length from the closest path sample to the end (in), or the
+         * angle left to turn (rad)
+         * @returns what's left, 0 once it's done
+         */
+        double remaining() const;
+
     private:
         /// @brief what step() is following
         enum class Mode {
@@ -122,6 +142,7 @@ class PathFollower {
 
         Pose m_turnStart{0.0, 0.0, 0.0}; ///< pose the turn started from, its x and y are held
         double m_turnTarget = 0.0; ///< heading the turn ends on (rad)
+        double m_turnTotal = 0.0; ///< size of the turn (rad)
         TurnProfile m_turnProfile; ///< angle turned over time
         int64_t m_turnStartUs = 0; ///< when the turn started (us)
         double m_lastTurnTheta = 0.0; ///< heading at the last turn step (rad)

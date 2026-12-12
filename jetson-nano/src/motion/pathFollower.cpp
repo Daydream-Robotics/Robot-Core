@@ -63,7 +63,10 @@ bool PathFollower::setTurn(double targetTheta) {
     m_isFinished = false;
     m_turnStart = *pose;
     m_turnTarget = targetTheta;
-    m_turnProfile = TurnProfile(utils::wrapAngle(targetTheta - pose->theta), AUTON_TURN_OMEGA_MAX, AUTON_TURN_ALPHA_MAX);
+    const double angle = utils::wrapAngle(targetTheta - pose->theta);
+    m_turnTotal = std::abs(angle);
+    m_turnProfile = TurnProfile(angle, AUTON_TURN_OMEGA_MAX, AUTON_TURN_ALPHA_MAX);
+    m_lastTurnTheta = pose->theta;
     m_turnStartUs = std::chrono::duration_cast<std::chrono::microseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
     m_lastTurnUs = 0;
@@ -87,6 +90,34 @@ void PathFollower::stop() {
 
     // the next setPath() does a full reset
     m_driveStopped = true;
+}
+
+bool PathFollower::isTurn() const {
+    return m_mode == Mode::TURN;
+}
+
+double PathFollower::progress() const {
+    if (m_mode == Mode::TURN) {
+        return m_isFinished ? m_turnTotal : std::max(0.0, m_turnTotal - remaining());
+    }
+    if (!m_path || m_path->getSamples().empty()) {
+        return 0.0;
+    }
+    if (m_isFinished) {
+        return m_path->getTotalLength();
+    }
+    const std::vector<Sample>& samples = m_path->getSamples();
+    return samples[std::min(m_currentSampleIdx, samples.size() - 1)].s;
+}
+
+double PathFollower::remaining() const {
+    if (m_isFinished) {
+        return 0.0;
+    }
+    if (m_mode == Mode::TURN) {
+        return std::abs(utils::wrapAngle(m_turnTarget - m_lastTurnTheta));
+    }
+    return m_path ? std::max(0.0, m_distanceFromEnd) : 0.0;
 }
 
 void PathFollower::stopAndReset() {

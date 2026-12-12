@@ -66,6 +66,11 @@ void Autonomous::waitForAutonEnd() {
 
 void Autonomous::tick() {
     m_ticker.wait();
+    // step the running move. while the link is down step() holds the drive stopped and keeps the progress
+    if (m_moveActive && m_pathFollower.step()) {
+        m_moveActive = false;
+        std::cerr << m_moveName << " done\n";
+    }
     // if a timed spin is over stop that mechanism
     const auto now = std::chrono::steady_clock::now();
     if (m_toggleStopAt && now >= *m_toggleStopAt) {
@@ -83,23 +88,37 @@ void Autonomous::clearTimedStops() {
     m_clawStopAt.reset();
 }
 
-bool Autonomous::runMove(const char* name) {
-    // while the link is down step() holds the drive stopped and keeps the progress
-    while (!m_pathFollower.step()) {
+bool Autonomous::startMove(const char* name, bool async) {
+    m_moveActive = true;
+    m_moveName = name;
+    if (async) {
+        return true;
+    }
+    return waitForMove();
+}
+
+bool Autonomous::waitForMove() {
+    while (m_moveActive) {
         tick();
         if (autonOver()) {
-            std::cerr << name << " aborted\n";
+            std::cerr << m_moveName << " aborted\n";
+            m_moveActive = false;
             return false;
         }
     }
-    std::cerr << name << " done\n";
     return true;
+}
+
+void Autonomous::holdDrive() {
+    if (!m_moveActive) {
+        m_pathFollower.stop();
+    }
 }
 
 bool Autonomous::holdUntil(const std::function<bool()>& done, int timeoutMs) {
     const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
     while (!done() && std::chrono::steady_clock::now() < end) {
-        m_pathFollower.stop();
+        holdDrive();
         tick();
         if (autonOver()) {
             return false;
@@ -109,6 +128,13 @@ bool Autonomous::holdUntil(const std::function<bool()>& done, int timeoutMs) {
 }
 
 bool Autonomous::runStep(const AutonStep& s) {
+    // a move waits for the move before it
+    const bool isMove = s.type == AutonStep::Type::PATH || s.type == AutonStep::Type::STRAIGHT ||
+                        s.type == AutonStep::Type::TURN || s.type == AutonStep::Type::MEASURE_TRACK_WIDTH;
+    if (isMove && !waitForMove()) {
+        return false;
+    }
+
     switch (s.type) {
         case AutonStep::Type::PATH: {
             const auto index = static_cast<std::size_t>(s.value);
@@ -120,7 +146,7 @@ bool Autonomous::runStep(const AutonStep& s) {
             const PathFlag flag = index < m_flags.size() ? m_flags[index] : PathFlag::FORWARDS;
             std::cerr << "Path " << index << " started" << (flag == PathFlag::REVERSE ? " (reverse)" : "") << "\n";
             m_pathFollower.setPath(m_paths[index], flag);
-            return runMove("Path");
+            return startMove("Path", s.async);
         }
         case AutonStep::Type::STRAIGHT:
             // if there's no pose yet hold until there is one
@@ -132,7 +158,7 @@ bool Autonomous::runStep(const AutonStep& s) {
                 }
             }
             std::cerr << "Straight " << s.value << " in started\n";
-            return runMove("Straight");
+            return startMove("Straight", s.async);
         case AutonStep::Type::TURN:
             // if there's no pose yet hold until there is one
             while (!m_pathFollower.setTurn(s.value * M_PI / 180.0)) {
@@ -143,7 +169,29 @@ bool Autonomous::runStep(const AutonStep& s) {
                 }
             }
             std::cerr << "Turn to " << s.value << " deg started\n";
-            return runMove("Turn");
+            return startMove("Turn", s.async);
+        case AutonStep::Type::WAIT_UNTIL_DONE:
+            return waitForMove();
+        case AutonStep::Type::WAIT_UNTIL_FROM_END:
+        case AutonStep::Type::WAIT_UNTIL_TRAVELED: {
+            // turns are in degrees, paths and straights in inches. the wait also ends when the move does
+            const bool fromEnd = s.type == AutonStep::Type::WAIT_UNTIL_FROM_END;
+            while (m_moveActive) {
+                const double scale = m_pathFollower.isTurn() ? 180.0 / M_PI : 1.0;
+                const double reached = fromEnd ? m_pathFollower.remaining() * scale <= s.value
+                                               : m_pathFollower.progress() * scale >= s.value;
+                if (reached) {
+                    break;
+                }
+                tick();
+                if (autonOver()) {
+                    std::cerr << m_moveName << " aborted\n";
+                    m_moveActive = false;
+                    return false;
+                }
+            }
+            return true;
+        }
         case AutonStep::Type::CASCADE:
             m_mechanisms.cascadeTo(s.value);
             std::cerr << "Cascade to " << s.value << " deg\n";
@@ -304,11 +352,18 @@ void Autonomous::run() {
             m_onStart();
         }
         m_linkLost = false;
+        bool finished = true;
         for (const AutonStep& s : m_routine) {
             if (!runStep(s)) {
+                finished = false;
                 break;
             }
         }
+        // if the last move was async let it finish
+        if (finished) {
+            waitForMove();
+        }
+        m_moveActive = false;
 
         // hold still until this autonomous period ends, then stop the mechanisms for the next one
         waitForAutonEnd();

@@ -77,14 +77,26 @@ class Autonomous {
         bool runStep(const AutonStep& s);
 
         /**
-         * @brief steps the follower until the loaded path, straight or turn is done. a short link dropout pauses it
+         * @brief marks the path, straight or turn just loaded into the follower as running, so tick() steps it
          * @param name what's running, for the log
+         * @param async true goes back to the routine right away, false waits until it's done
          * @returns false if autonomous ended or shutdown was requested first
          */
-        bool runMove(const char* name);
+        bool startMove(const char* name, bool async);
 
         /**
-         * @brief holds the drive stopped until done() is true or a timeout runs out
+         * @brief waits until the running move is done. a short link dropout pauses it
+         * @returns false if autonomous ended or shutdown was requested first
+         */
+        bool waitForMove();
+
+        /**
+         * @brief stops the drive if no move is running, so a wait doesn't cut off an async move
+         */
+        void holdDrive();
+
+        /**
+         * @brief waits until done() is true or a timeout runs out, with the drive held by holdDrive()
          * @param done returns true once the wait is over
          * @param timeoutMs longest to wait (ms)
          * @returns false if autonomous ended or shutdown was requested first
@@ -92,7 +104,7 @@ class Autonomous {
         bool holdUntil(const std::function<bool()>& done, int timeoutMs);
 
         /**
-         * @brief waits for the next tick, then stops the toggle or the claw if its timed spin is over
+         * @brief waits for the next tick, steps the running move, then stops the toggle or the claw if its timed spin is over
          */
         void tick();
 
@@ -118,6 +130,8 @@ class Autonomous {
         std::vector<AutonStep> m_routine; ///< steps, in run order
         Ticker m_ticker; /**< one tick per MPC_SAMPLE_PERIOD */
         bool m_linkLost = false; /**< no state from the brain right now, for the lost/back messages */
+        bool m_moveActive = false; ///< a path, straight or turn is running and tick() steps it
+        const char* m_moveName = ""; ///< what's running, for the log
         std::optional<std::chrono::steady_clock::time_point> m_toggleStopAt; ///< when a timed toggle spin stops, nothing if none is running
         std::optional<std::chrono::steady_clock::time_point> m_clawStopAt; ///< when a timed claw spin stops, nothing if none is running
 };
