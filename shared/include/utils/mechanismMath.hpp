@@ -61,21 +61,6 @@ inline bool cascadeAtLimit(double heightDeg, int command) {
 }
 
 /**
- * @brief Whether a cascade port has a red cartridge, from CASCADE_RED_PORTS.
- *
- * @param port Smart port, negative if reversed.
- * @return bool true if it's red, false if it's green.
- */
-inline bool cascadePortIsRed(int port) {
-    for (int redPort : CASCADE_RED_PORTS) {
-        if (redPort == std::abs(port)) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/**
  * @brief Finds the next toggle end angle (TOGGLE_START_DEG or TOGGLE_END_DEG plus any number of turns) one way from a
  * mech angle. An end angle within TOGGLE_STOP_TOLERANCE_DEG counts as where the mech already is, so it's skipped.
  *

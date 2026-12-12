@@ -24,10 +24,8 @@ void Cascade::initialize() {
         m_motorList.emplace_back(port);
     }
 
-    // each motor gets its own cartridge so its degrees and rpm are at its output
     // heights count from wherever the cascade sits now, in motor degrees
     for (pros::Motor& motor : m_motorList) {
-        motor.set_gearing(mechanisms::cascadePortIsRed(motor.get_port()) ? pros::MotorGears::red : pros::MotorGears::green);
         motor.set_encoder_units(pros::E_MOTOR_ENCODER_DEGREES);
         motor.tare_position();
         motor.set_brake_mode(pros::E_MOTOR_BRAKE_BRAKE);
@@ -51,8 +49,8 @@ void Cascade::control() {
         }
         else {
             const uint32_t nowMs = pros::millis();
-            handleButton(m_upButton.update(upHeld, nowMs, CASCADE_TAP_MS), CASCADE_RPM, CASCADE_MAX_DEG);
-            handleButton(m_downButton.update(downHeld, nowMs, CASCADE_TAP_MS), -CASCADE_RPM, CASCADE_MIN_DEG);
+            handleButton(m_upButton.update(upHeld, nowMs, CASCADE_TAP_MS), CASCADE_MANUAL_MV, CASCADE_MAX_DEG);
+            handleButton(m_downButton.update(downHeld, nowMs, CASCADE_TAP_MS), -CASCADE_MANUAL_MV, CASCADE_MIN_DEG);
         }
 
         pros::lcd::print(CASCADE_LCD_LINE, "Cascade: %.0f deg", height());
@@ -62,10 +60,10 @@ void Cascade::control() {
     stop();
 }
 
-void Cascade::handleButton(TapHoldButton::Event event, int rpm, double limitDeg) {
+void Cascade::handleButton(TapHoldButton::Event event, int mv, double limitDeg) {
     switch (event) {
         case TapHoldButton::Event::Held:
-            setVelocity(rpm);
+            setVoltage(mv);
             break;
         case TapHoldButton::Event::Tapped:
             // if taps are on go to the limit, otherwise stop where it is
@@ -84,13 +82,13 @@ void Cascade::handleButton(TapHoldButton::Event event, int rpm, double limitDeg)
     }
 }
 
-void Cascade::setVelocity(int rpm) {
-    if (mechanisms::cascadeAtLimit(height(), rpm)) {
+void Cascade::setVoltage(int mv) {
+    if (mechanisms::cascadeAtLimit(height(), mv)) {
         stop();
         return;
     }
     for (pros::Motor& motor : m_motorList) {
-        motor.move_velocity(rpm);
+        motor.move_voltage(mv);
     }
 }
 
@@ -100,7 +98,7 @@ void Cascade::moveTo(double deg) {
     for (pros::Motor& motor : m_motorList) {
         const double positionDeg = motor.get_position();
         if (std::isfinite(positionDeg)) {
-            motor.move_absolute(positionDeg + distanceDeg, CASCADE_RPM);
+            motor.move_absolute(positionDeg + distanceDeg, CASCADE_AUTO_RPM);
         }
     }
 }

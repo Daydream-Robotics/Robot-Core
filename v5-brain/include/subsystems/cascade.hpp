@@ -31,8 +31,8 @@ public:
         pros::controller_digital_e_t downButton);
 
     /**
-     * @brief Makes a motor for each port in the group, sets each one's cartridge from CASCADE_RED_PORTS, zeroes them at
-     * the current height and sets them to brake when stopped.
+     * @brief Makes a motor for each port in the group, zeroes them at the current height and sets them to brake when
+     * stopped.
      */
     void initialize() override;
 
@@ -42,14 +42,14 @@ public:
     void control() override;
 
     /**
-     * @brief Drives every cascade motor at the same speed, stopping at CASCADE_MIN_DEG and CASCADE_MAX_DEG.
+     * @brief Drives the cascade at a voltage, stopping at CASCADE_MIN_DEG and CASCADE_MAX_DEG.
      *
-     * @param rpm Speed (rpm at the motor output), positive raises.
+     * @param mv Voltage (mV), positive raises.
      */
-    void setVelocity(int rpm);
+    void setVoltage(int mv);
 
     /**
-     * @brief Moves the cascade to a height at CASCADE_RPM and holds it there. Each plugged in motor moves the same
+     * @brief Moves the cascade to a height at CASCADE_AUTO_RPM and holds it there. Each plugged in motor moves the same
      * distance from its own position.
      *
      * @param deg Height (motor deg), clamped to CASCADE_MIN_DEG and CASCADE_MAX_DEG.
@@ -75,10 +75,10 @@ private:
      * letting go stops it.
      *
      * @param event What the button did this loop.
-     * @param rpm Speed while held (rpm), positive raises.
+     * @param mv Voltage while held (mV).
      * @param limitDeg Height a tap goes to (motor deg).
      */
-    void handleButton(TapHoldButton::Event event, int rpm, double limitDeg);
+    void handleButton(TapHoldButton::Event event, int mv, double limitDeg);
 
     pros::Controller& m_controller; ///< driver controller
     pros::MotorGroup& m_motors; ///< cascade motors, only read for their ports
