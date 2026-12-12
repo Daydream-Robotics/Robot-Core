@@ -168,6 +168,20 @@ constexpr double MPC_X_FIELD_MAX = 200.0; // max |x| from field center (in), pas
 constexpr double MPC_Y_FIELD_MAX = 200.0; // max |y| from field center (in), past the 72in field edge so the bound stays inactive
 constexpr double MPC_OMEGA_WHEEL_MAX = 100.0; // max wheel speed (rad/s)
 
+/* - - - - - - - - - - - - - - [AUTON] - - - - - - - - - - - - - - */
+// turns in place (PathFollower::setTurn) and straights (PathFollower::setStraight) on the Nano
+constexpr double AUTON_TURN_OMEGA_MAX = 8.0; // fastest turn rate of the turn profile (rad/s)
+constexpr double AUTON_TURN_ALPHA_MAX = 16.0; // turn accel and decel of the profile (rad/s^2), about MPC_A_MAX at the wheels
+constexpr double AUTON_TURN_TOLERANCE_RAD = 0.02; // heading within this of the target counts as there (rad, about 1.1 deg)
+constexpr double AUTON_TURN_SETTLE_RAD_S = 0.2; // turn rate under this counts as stopped (rad/s)
+constexpr double AUTON_TURN_TIMEOUT_S = 1.0; // a turn ends this long after its profile does even if it isn't there (s)
+constexpr double AUTON_STRAIGHT_SPACING_IN = 0.25; // sample spacing of the path a straight builds (in)
+
+// mechanism moves the Nano sends over the link
+constexpr double AUTON_CASCADE_TOLERANCE_DEG = 20.0; // cascade within this of its target counts as there (motor deg)
+constexpr int AUTON_CASCADE_TIMEOUT_MS = 2500; // longest a step waits for the cascade (ms)
+constexpr int AUTON_TOGGLE_TIMEOUT_MS = 1500; // longest a step waits for a toggle turn (ms)
+
 /* - - - - - - - - - - - - - - [MPC X DRIVE] - - - - - - - - - - - - - - */
 // used by the Nano's MPC when it runs kinematics::XDrive. group order FL, FR, BL, BR (see mpc/drivetrain.hpp)
 // PLACEHOLDERS until the X drive is built: measure the geometry, identify a and b per wheel

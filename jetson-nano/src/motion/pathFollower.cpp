@@ -1,23 +1,18 @@
 #include "motion/pathFollower.hpp"
 #include "config/constants.h"
 #include "config/robotDrive.hpp"
+#include "utils/mathHelpers.hpp"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <utility>
+#include <vector>
 
 PathFollower::PathFollower(MotionController& controller, SerialLink& link, PoseSource poseSource)
      : m_controller(controller), m_link(link), m_poseSource(std::move(poseSource)) {}
 
-void PathFollower::setPath(const ALS_Path& path, PathFlag flag) {
-    this->flag = flag;
-    m_path = &path;
-    m_currentSampleIdx = 0;
-    m_isFinished = false;
-    if (m_path->isValid()) {
-        m_distanceFromEnd = m_path->getTotalLength();
-    }
-
+void PathFollower::startMove() {
     // if the drive is stopped, reset fully, otherwise keep the last command so the controller starts from it
     if (m_driveStopped) {
         m_controller.reset();
@@ -25,6 +20,56 @@ void PathFollower::setPath(const ALS_Path& path, PathFlag flag) {
     else {
         m_controller.startPath();
     }
+}
+
+void PathFollower::setPath(const ALS_Path& path, PathFlag flag) {
+    m_mode = Mode::PATH;
+    this->flag = flag;
+    m_path = &path;
+    m_currentSampleIdx = 0;
+    m_isFinished = false;
+    if (m_path->isValid()) {
+        m_distanceFromEnd = m_path->getTotalLength();
+    }
+    startMove();
+}
+
+bool PathFollower::setStraight(double distanceIn) {
+    const std::optional<Pose> pose = m_poseSource();
+    if (!pose) {
+        return false;
+    }
+    // the robot faces (sin theta, cos theta) in the field frame, 0 along +y
+    const double dirX = std::sin(pose->theta);
+    const double dirY = std::cos(pose->theta);
+    const std::vector<Waypoint> points = {
+        {pose->x, pose->y, 0.0},
+        {pose->x + 0.5 * distanceIn * dirX, pose->y + 0.5 * distanceIn * dirY, 0.0},
+        {pose->x + distanceIn * dirX, pose->y + distanceIn * dirY, 0.0}};
+    if (!m_straightPath.buildFromPoints(points, AUTON_STRAIGHT_SPACING_IN) || !m_straightPath.isValid()) {
+        return false;
+    }
+    // if the distance is negative the path points behind the robot, so it drives it in reverse
+    setPath(m_straightPath, distanceIn < 0.0 ? PathFlag::REVERSE : PathFlag::FORWARDS);
+    return true;
+}
+
+bool PathFollower::setTurn(double targetTheta) {
+    const std::optional<Pose> pose = m_poseSource();
+    if (!pose) {
+        return false;
+    }
+    m_mode = Mode::TURN;
+    m_isFinished = false;
+    m_turnStart = *pose;
+    m_turnTarget = targetTheta;
+    m_turnProfile = TurnProfile(utils::wrapAngle(targetTheta - pose->theta), AUTON_TURN_OMEGA_MAX, AUTON_TURN_ALPHA_MAX);
+    m_turnStartUs = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    m_lastTurnUs = 0;
+    m_turnRate = 0.0;
+    startMove();
+    return true;
 }
 
 void PathFollower::stop() {
@@ -41,12 +86,7 @@ void PathFollower::stopAndReset() {
     m_controller.reset();
 }
 
-bool PathFollower::step() {
-    if (m_isFinished || !m_path || !m_path->isValid() || m_path->getSamples().empty()) {
-        stop();
-        return true;
-    }
-
+bool PathFollower::readState(Pose& pose, DriveState& drive, int64_t& nowUs) {
     // measurements from the brain. without a live link there's nothing to control with
     const std::optional<SerialLink::Sample> sample = m_link.latestSample();
     if (!sample || !m_link.linkUp() || sample->omegaRadS.size() < packets::DRIVE_GROUPS) {
@@ -58,15 +98,14 @@ bool PathFollower::step() {
         m_controller.reset();
     }
 
-    const std::optional<Pose> pose = m_poseSource();
-    if (!pose) {
+    const std::optional<Pose> latest = m_poseSource();
+    if (!latest) {
         stopAndReset();
         return false;
     }
     // omegaRadS is at the motor output shaft, controllers work at the wheel, each group with its own gearing
-    const int64_t nowUs = std::chrono::duration_cast<std::chrono::microseconds>(
+    nowUs = std::chrono::duration_cast<std::chrono::microseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
-    DriveState drive;
     for (std::size_t j = 0; j < packets::DRIVE_GROUPS; j++) {
         drive.omega[j] = sample->omegaRadS[packets::driveSlot(j)] * driveGearRatio(j);
     }
@@ -74,8 +113,37 @@ bool PathFollower::step() {
     drive.age = (nowUs - sample->tNanoUs) / 1e6;
     // the wheel speeds are from the brain's last state and the command applies a little after this step,
     // so the controller works from where the robot will be then
-    Pose currentPose = *pose;
-    m_controller.predict(currentPose, drive);
+    pose = *latest;
+    m_controller.predict(pose, drive);
+    return true;
+}
+
+void PathFollower::sendCommand(const DriveCommand& command) {
+    const packets::GroupMode mode = command.input == ControlMode::INPUT_VOLTAGE ? packets::GroupMode::VOLTAGE : packets::GroupMode::VELOCITY;
+    for (std::size_t j = 0; j < packets::DRIVE_GROUPS; j++) {
+        m_link.setGroup(packets::driveSlot(j), mode, static_cast<float>(command.value[j]));
+    }
+
+    // the drive is running a command again
+    m_driveStopped = false;
+}
+
+bool PathFollower::step() {
+    if (m_mode == Mode::TURN) {
+        return stepTurn();
+    }
+
+    if (m_isFinished || !m_path || !m_path->isValid() || m_path->getSamples().empty()) {
+        stop();
+        return true;
+    }
+
+    Pose currentPose{0.0, 0.0, 0.0};
+    DriveState drive;
+    int64_t nowUs = 0;
+    if (!readState(currentPose, drive, nowUs)) {
+        return false;
+    }
 
     // only search a short way ahead
     const std::vector<Sample>& samples = m_path->getSamples();
@@ -102,15 +170,47 @@ bool PathFollower::step() {
         return true;
     }
 
-    const DriveCommand command = m_controller.compute(currentPose, drive, *m_path, m_currentSampleIdx, flag);
+    sendCommand(m_controller.compute(currentPose, drive, *m_path, m_currentSampleIdx, flag));
+    return false;
+}
 
-    const packets::GroupMode mode = command.input == ControlMode::INPUT_VOLTAGE ? packets::GroupMode::VOLTAGE : packets::GroupMode::VELOCITY;
-    for (std::size_t j = 0; j < packets::DRIVE_GROUPS; j++) {
-        m_link.setGroup(packets::driveSlot(j), mode, static_cast<float>(command.value[j]));
+bool PathFollower::stepTurn() {
+    if (m_isFinished) {
+        return true;
     }
 
-    // the drive is running a command again
-    m_driveStopped = false;
+    Pose currentPose{0.0, 0.0, 0.0};
+    DriveState drive;
+    int64_t nowUs = 0;
+    if (!readState(currentPose, drive, nowUs)) {
+        return false;
+    }
 
+    // turn rate from the heading change since the last step
+    if (m_lastTurnUs != 0 && nowUs > m_lastTurnUs) {
+        m_turnRate = utils::wrapAngle(currentPose.theta - m_lastTurnTheta) / ((nowUs - m_lastTurnUs) / 1e6);
+    }
+    m_lastTurnTheta = currentPose.theta;
+    m_lastTurnUs = nowUs;
+
+    // if the profile is over and the robot is on the heading and stopped, or the timeout ran out, finish without stopping
+    const double elapsed = (nowUs - m_turnStartUs) / 1e6;
+    const double duration = m_turnProfile.duration();
+    if (elapsed >= duration) {
+        const bool there = std::abs(utils::wrapAngle(m_turnTarget - currentPose.theta)) <= AUTON_TURN_TOLERANCE_RAD;
+        const bool settled = std::abs(m_turnRate) <= AUTON_TURN_SETTLE_RAD_S;
+        if ((there && settled) || elapsed >= duration + AUTON_TURN_TIMEOUT_S) {
+            m_isFinished = true;
+            return true;
+        }
+    }
+
+    // hold the start x and y and follow the profile's heading from this step on
+    const Pose start = m_turnStart;
+    const TurnProfile& profile = m_turnProfile;
+    const auto referenceAt = [start, &profile, elapsed](double t) {
+        return Pose{start.x, start.y, start.theta + profile.angleAt(elapsed + t)};
+    };
+    sendCommand(m_controller.computeTrajectory(currentPose, drive, referenceAt));
     return false;
 }

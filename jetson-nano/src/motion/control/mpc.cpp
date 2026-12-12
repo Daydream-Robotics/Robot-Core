@@ -630,6 +630,38 @@ DriveCommand MPCController<Drive, V, F>::compute(const Pose& currentPose, const 
     return out;
 }
 
+//trajectory following: build the reference from the target poses over time, then solve
+template<class Drive, std::size_t V, std::size_t F>
+DriveCommand MPCController<Drive, V, F>::computeTrajectory(const Pose& currentPose, const DriveState& drive, const std::function<Pose(double)>& referenceAt) {
+    DriveCommand out;
+    out.input = ControlMode::INPUT_VOLTAGE;
+    try {
+        const VecM omega = Eigen::Map<const VecM>(drive.omega.data());
+        Eigen::Matrix<double, r_states * (F + 1), 1> z;
+        //each stage's heading is unwrapped from the one before, starting at the robot's
+        double prevTheta = currentPose.theta;
+        for (std::size_t i = 0; i <= F; i++) {
+            const Pose target = referenceAt(static_cast<double>(i) * m_params.h);
+            const double theta = prevTheta + utils::wrapAngle(target.theta - prevTheta);
+            z(r_states * i) = target.x;
+            z(r_states * i + 1) = target.y;
+            z(r_states * i + 2) = theta;
+            prevTheta = theta;
+        }
+        const VecM u = compute(currentPose, z, omega, drive.batteryVolts);
+        //V -> mV
+        for (std::size_t j = 0; j < m_inputs; j++) {
+            out.value[j] = u(j) * 1000.0;
+        }
+    }
+    catch (const std::exception& e) {
+        //failed solve: 0 V this step (compute already recorded 0 V as applied)
+        std::cerr << "[MPC] " << e.what() << ", sending zero volts\n";
+        out.value.fill(0.0);
+    }
+    return out;
+}
+
 //delay compensation: the brain's wheel speeds are drive.age old and the command applies command_delay after the solve
 template<class Drive, std::size_t V, std::size_t F>
 void MPCController<Drive, V, F>::predict(Pose& pose, DriveState& drive) const {

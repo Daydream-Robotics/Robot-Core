@@ -105,6 +105,8 @@ if(ROBOTCORE_BUILD_NANO_EXE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(MPCController
         src/main.cpp
         src/autonomous/autonomous.cpp
+        src/autonomous/mechanisms.cpp
+        src/autonomous/routine.cpp
         src/motion/pathFollower.cpp
         src/utils/helpers.cpp
         src/link/serial.cpp

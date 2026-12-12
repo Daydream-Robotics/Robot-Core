@@ -1,13 +1,15 @@
 #pragma once
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include "motion/pathing/arclengthSplining.hpp"
 #include "motion/control/motionController.hpp"
+#include "motion/control/turnProfile.hpp"
 #include "protocol/serial.hpp"
 
 /**
  * @class PathFollower
- * @brief Manages following a trajectory
+ * @brief Manages following a trajectory: a path, a straight it builds itself, or a turn in place
  * @note drive commands go to the brain through the SerialLink, measurements come from its latest Sample
  */
 class PathFollower {
@@ -33,9 +35,23 @@ class PathFollower {
         void setPath(const ALS_Path& path, PathFlag flag = PathFlag::FORWARDS);
 
         /**
+         * @brief Builds a straight path from the robot's pose along its heading and loads it like setPath()
+         * @param distanceIn Distance to drive (in), negative drives backwards
+         * @returns false if there's no pose or the path didn't build, so nothing was loaded
+         */
+        bool setStraight(double distanceIn);
+
+        /**
+         * @brief Starts a turn in place to a heading, on a TurnProfile from the robot's heading the shorter way round
+         * @param targetTheta Heading to turn to (rad), Pose convention: 0 along +y, pi/2 along +x, clockwise positive
+         * @returns false if there's no pose, so the turn didn't start
+         */
+        bool setTurn(double targetTheta);
+
+        /**
          * @brief Executes a single clock step of the tracking controller
-         * @returns Boolean true if path has reached the end of the path within tolerance
-         * @note Doesn't stop the drive at the end of the path, the last command keeps running. Call stop() after the last path
+         * @returns Boolean true if the path, straight or turn is done
+         * @note Doesn't stop the drive at the end, the last command keeps running. Call stop() after the last one
          */
         bool step();
 
@@ -45,15 +61,49 @@ class PathFollower {
         void stop();
 
     private:
+        /// @brief what step() is following
+        enum class Mode {
+            PATH, ///< a path from setPath() or setStraight()
+            TURN ///< a turn from setTurn()
+        };
+
         /**
          * @brief Stops the drive and resets the controller, for when the drive was stopped mid-path
          */
         void stopAndReset();
 
+        /**
+         * @brief Resets the controller for a new move, keeping its last command if the drive is still running
+         */
+        void startMove();
+
+        /**
+         * @brief Reads the latest state and pose, moved forward to when the next command applies
+         * @param pose filled with the robot's pose
+         * @param drive filled with the drivetrain measurements
+         * @param nowUs filled with the current time (us)
+         * @returns false if the link, the state or the pose is missing. the drive is then stopped and the controller reset
+         */
+        bool readState(Pose& pose, DriveState& drive, int64_t& nowUs);
+
+        /**
+         * @brief Sends a drive command to every drive group and marks the drive as running
+         * @param command one value per drive group
+         */
+        void sendCommand(const DriveCommand& command);
+
+        /**
+         * @brief step() for a turn
+         * @returns true once the turn is done
+         */
+        bool stepTurn();
+
         MotionController& m_controller; /**< Reference to motion controller */
         SerialLink& m_link; /**< Brain link */
         PoseSource m_poseSource; /**< Robot pose */
+        Mode m_mode = Mode::PATH; ///< what step() is following
         const ALS_Path* m_path = nullptr; /**< Pointer to current path being tracked */
+        ALS_Path m_straightPath; ///< path built by setStraight(), m_path points at it while it runs
 
         std::size_t m_currentSampleIdx = 0; /**< index of the current closest sample on the path */
         double m_distanceFromEnd = 999.0; /**< arc length to the end of the path in inches */
@@ -62,4 +112,12 @@ class PathFollower {
         PathFlag flag = PathFlag::FORWARDS; /**< Direction config parameter */
 
         bool m_driveStopped = true; ///< true if the last thing sent to the drive was STOP
+
+        Pose m_turnStart{0.0, 0.0, 0.0}; ///< pose the turn started from, its x and y are held
+        double m_turnTarget = 0.0; ///< heading the turn ends on (rad)
+        TurnProfile m_turnProfile; ///< angle turned over time
+        int64_t m_turnStartUs = 0; ///< when the turn started (us)
+        double m_lastTurnTheta = 0.0; ///< heading at the last turn step (rad)
+        int64_t m_lastTurnUs = 0; ///< time of the last turn step (us), 0 before the first
+        double m_turnRate = 0.0; ///< turn rate between the last two turn steps (rad/s)
 };

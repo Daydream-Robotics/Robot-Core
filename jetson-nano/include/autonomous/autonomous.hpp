@@ -4,6 +4,8 @@
 #include <functional>
 #include <vector>
 
+#include "autonomous/autonStep.hpp"
+#include "autonomous/mechanisms.hpp"
 #include "motion/control/motionController.hpp"
 #include "motion/pathFollower.hpp"
 #include "motion/pathing/arclengthSplining.hpp"
@@ -12,7 +14,7 @@
 
 /**
  * @class Autonomous
- * @brief runs the paths during each autonomous period the brain reports
+ * @brief runs the routine's steps during each autonomous period the brain reports
  */
 class Autonomous {
     public:
@@ -20,17 +22,20 @@ class Autonomous {
         using StartCallback = std::function<void()>;
 
         /**
-         * @param pathFollower follower to drive the paths with
+         * @param pathFollower follower to drive the paths, straights and turns with
+         * @param mechanisms the cascade, toggle and claw
          * @param link brain link, read for the competition state
-         * @param paths paths to run in order, every autonomous period
+         * @param paths paths from the path file, step::path() picks one by index
          * @param flags direction of each path, same order as paths
-         * @param onStart called when each autonomous period starts, before the first path
+         * @param routine steps to run in order, every autonomous period. empty runs every path in order
+         * @param onStart called when each autonomous period starts, before the first step
          */
-        Autonomous(PathFollower& pathFollower, const SerialLink& link, const std::vector<ALS_Path>& paths, const std::vector<PathFlag>& flags, StartCallback onStart = {});
+        Autonomous(PathFollower& pathFollower, Mechanisms& mechanisms, const SerialLink& link, const std::vector<ALS_Path>& paths,
+                   const std::vector<PathFlag>& flags, std::vector<AutonStep> routine, StartCallback onStart = {});
 
         /**
-         * @brief runs until shutdown is requested: waits for autonomous, runs every path, holds still until it ends
-         * @note leaves the drive stopped when it returns
+         * @brief runs until shutdown is requested: waits for autonomous, runs every step, holds still until it ends
+         * @note leaves the drive and the mechanisms stopped when it returns
          */
         void run();
 
@@ -58,16 +63,34 @@ class Autonomous {
         void waitForAutonEnd();
 
         /**
-         * @brief follows one path to its end. a short link dropout pauses it, then it carries on
+         * @brief runs one step
+         * @param s the step
          * @returns false if autonomous ended or shutdown was requested first
          */
-        bool runPath(std::size_t index);
+        bool runStep(const AutonStep& s);
 
-        PathFollower& m_pathFollower; /**< drives the paths */
+        /**
+         * @brief steps the follower until the loaded path, straight or turn is done. a short link dropout pauses it
+         * @param name what's running, for the log
+         * @returns false if autonomous ended or shutdown was requested first
+         */
+        bool runMove(const char* name);
+
+        /**
+         * @brief holds the drive stopped until done() is true or a timeout runs out
+         * @param done returns true once the wait is over
+         * @param timeoutMs longest to wait (ms)
+         * @returns false if autonomous ended or shutdown was requested first
+         */
+        bool holdUntil(const std::function<bool()>& done, int timeoutMs);
+
+        PathFollower& m_pathFollower; /**< drives the paths, straights and turns */
+        Mechanisms& m_mechanisms; ///< the cascade, toggle and claw
         const SerialLink& m_link; /**< competition state */
         StartCallback m_onStart; /**< called when autonomous starts */
-        const std::vector<ALS_Path>& m_paths; /**< paths, in run order */
+        const std::vector<ALS_Path>& m_paths; /**< paths, step::path() index order */
         const std::vector<PathFlag>& m_flags; /**< direction of each path */
+        std::vector<AutonStep> m_routine; ///< steps, in run order
         Ticker m_ticker; /**< one tick per MPC_SAMPLE_PERIOD */
         bool m_linkLost = false; /**< no state from the brain right now, for the lost/back messages */
 };

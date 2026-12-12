@@ -60,6 +60,10 @@ namespace packets {
     /// diff L, R / X FL, FR, BL, BR / H L, R, strafe
     constexpr uint8_t driveSlot(std::size_t group) { return static_cast<uint8_t>(group); }
     constexpr uint8_t DRIVE_GROUPS = static_cast<uint8_t>(RobotDrive::N_GROUPS); ///< number of drive groups in the config
+    constexpr uint8_t CASCADE_SLOT = DRIVE_GROUPS; ///< group packet slot of the cascade, after the drive groups
+    constexpr uint8_t TOGGLE_SLOT = DRIVE_GROUPS + 1; ///< group packet slot of the toggle motor
+    constexpr uint8_t CLAW_SLOT = DRIVE_GROUPS + 2; ///< group packet slot of the claw motor
+    constexpr uint8_t MECHANISM_GROUPS = 3; ///< number of mechanism groups in the config, after the drive groups
     constexpr uint8_t PARALLEL_WHEEL_SLOT = 0; ///< rotation packet slot of the parallel tracking wheel
     constexpr uint8_t PERPENDICULAR_WHEEL_SLOT = 1; ///< rotation packet slot of the perpendicular tracking wheel
 
@@ -74,16 +78,18 @@ namespace packets {
     }
 
     /**
-     * @brief one blue-cartridge, coasting drive group
+     * @brief one motor group
      *
      * @param ports smart ports, negative = reversed. 1–MAX_MOTORS of them
+     * @param gearset the motors' cartridge
+     * @param brakeMode how the group stops
      * @return GroupCfg the group, with nMotors set from the port count
      */
-    inline GroupCfg driveGroup(std::initializer_list<int8_t> ports) {
+    inline GroupCfg motorGroup(std::initializer_list<int8_t> ports, Gearset gearset, BrakeMode brakeMode) {
         GroupCfg group{};
         group.nMotors = static_cast<uint8_t>(ports.size());
-        group.gearset = static_cast<uint8_t>(Gearset::BLUE);
-        group.brakeMode = static_cast<uint8_t>(BrakeMode::COAST);
+        group.gearset = static_cast<uint8_t>(gearset);
+        group.brakeMode = static_cast<uint8_t>(brakeMode);
         std::size_t i = 0;
         for (int8_t port : ports) {
             if (i < MAX_MOTORS) {
@@ -91,6 +97,29 @@ namespace packets {
             }
         }
         return group;
+    }
+
+    /**
+     * @brief one blue-cartridge, coasting drive group
+     *
+     * @param ports smart ports, negative = reversed. 1–MAX_MOTORS of them
+     * @return GroupCfg the group, with nMotors set from the port count
+     */
+    inline GroupCfg driveGroup(std::initializer_list<int8_t> ports) {
+        return motorGroup(ports, Gearset::BLUE, BrakeMode::COAST);
+    }
+
+    /**
+     * @brief the mechanism groups, in slot order (CASCADE_SLOT, TOGGLE_SLOT, CLAW_SLOT)
+     *
+     * green cartridges that brake when stopped, the same as the brain's own Cascade, Toggle and Claw set
+     *
+     * @return std::array<GroupCfg, MECHANISM_GROUPS> one group per mechanism
+     */
+    inline std::array<GroupCfg, MECHANISM_GROUPS> mechanismGroupConfigs() {
+        return {motorGroup(CASCADE_PORTS, Gearset::GREEN, BrakeMode::BRAKE),
+                motorGroup({static_cast<int8_t>(TOGGLE_PORT)}, Gearset::GREEN, BrakeMode::BRAKE),
+                motorGroup({static_cast<int8_t>(CLAW_PORT)}, Gearset::GREEN, BrakeMode::BRAKE)};
     }
 
     /**
@@ -121,7 +150,7 @@ namespace packets {
      * @return std::vector<uint8_t> config payload: fixed part, groups, then rotations
      */
     inline std::vector<uint8_t> buildLinkConfig() {
-        constexpr uint8_t GROUPS = DRIVE_GROUPS;
+        constexpr uint8_t GROUPS = DRIVE_GROUPS + MECHANISM_GROUPS;
         constexpr uint8_t ROTATIONS = 2;
         std::vector<uint8_t> config(configSize(GROUPS, ROTATIONS));
         PayloadWriter writer{config.data()};
@@ -139,6 +168,10 @@ namespace packets {
 
         // drive groups, in slot order
         for (const GroupCfg& group : driveGroupConfigs<RobotDrive>()) {
+            writer.put(group);
+        }
+        // mechanism groups, in slot order
+        for (const GroupCfg& group : mechanismGroupConfigs()) {
             writer.put(group);
         }
 

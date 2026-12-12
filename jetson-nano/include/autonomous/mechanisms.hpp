@@ -1,0 +1,88 @@
+#pragma once
+
+#include <optional>
+
+#include "protocol/serial.hpp"
+
+/**
+ * @class Mechanisms
+ * @brief Drives the cascade, toggle and claw through their link groups during autonomous.
+ *
+ * Positions come from the brain's IME readings since the link config, which the brain applies right after its Cascade
+ * and Toggle zero themselves at startup, so they use the same zero as the brain's own code.
+ */
+class Mechanisms {
+public:
+    /** @brief Which way the claw spins. */
+    enum class ClawDirection {
+        Stopped, ///< not spinning
+        In, ///< pulling in
+        Out ///< pushing out
+    };
+
+    /**
+     * @param link Brain link, written for the mechanism groups and read for their positions.
+     */
+    explicit Mechanisms(SerialLink& link);
+
+    /**
+     * @brief Moves the cascade to a height at CASCADE_AUTO_RPM and holds it there.
+     *
+     * @param deg Height (motor deg from the startup height), clamped to CASCADE_MIN_DEG and CASCADE_MAX_DEG.
+     */
+    void cascadeTo(double deg);
+
+    /**
+     * @brief The cascade's height, the average of its motors.
+     *
+     * @return std::optional<double> Height (motor deg), nothing if there's no state from the brain.
+     */
+    std::optional<double> cascadeHeightDeg() const;
+
+    /**
+     * @brief Whether the cascade is within AUTON_CASCADE_TOLERANCE_DEG of the last cascadeTo() height.
+     *
+     * @return bool false if there's no state from the brain.
+     */
+    bool cascadeThere() const;
+
+    /**
+     * @brief Turns the toggle mech one way to the next of TOGGLE_START_DEG and TOGGLE_END_DEG.
+     *
+     * @param forward true to turn forward, false to turn backward.
+     * @return bool false if there's no state from the brain, so the turn didn't start.
+     */
+    bool toggleTurn(bool forward);
+
+    /**
+     * @brief Whether the toggle mech is within TOGGLE_STOP_TOLERANCE_DEG of the last toggleTurn() target.
+     *
+     * @return bool false if there's no state from the brain.
+     */
+    bool toggleThere() const;
+
+    /**
+     * @brief Spins the claw one way at CLAW_MV or stops it.
+     *
+     * @param direction Which way to spin.
+     */
+    void claw(ClawDirection direction);
+
+    /**
+     * @brief Stops every mechanism group with its brake mode.
+     */
+    void stop();
+
+private:
+    /**
+     * @brief A group's IME position from the latest state.
+     *
+     * @param slot Group packet slot.
+     * @return std::optional<double> Position (motor deg), nothing if there's no state for that group.
+     */
+    std::optional<double> positionDeg(uint8_t slot) const;
+
+    SerialLink& m_link; ///< brain link
+    double m_cascadeTargetDeg = 0.0; ///< last cascadeTo() height (motor deg)
+    double m_toggleTargetDeg = 0.0; ///< last toggleTurn() target (toggle motor deg)
+};

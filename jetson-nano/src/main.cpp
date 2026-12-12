@@ -40,8 +40,11 @@ int main() {
     // main_ekf_'s pose in the field frame for the MPC
     PathFollower pathFollower(mpc, link, ekfLoop.poseSource());
 
-    // reseeds main_ekf_ at the start pose when each auton starts
-    Autonomous autonomous(pathFollower, link, paths, pathFlags, ekfLoop.resetCallback());
+    // the cascade, toggle and claw through their link groups
+    Mechanisms mechanisms(link);
+
+    // runs autonRoutine() (src/autonomous/routine.cpp), reseeds main_ekf_ at the start pose when each auton starts
+    Autonomous autonomous(pathFollower, mechanisms, link, paths, pathFlags, autonRoutine(), ekfLoop.resetCallback());
 
     installShutdownHandlers();
 
