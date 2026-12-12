@@ -1,6 +1,7 @@
 #include "subsystems/cascade.hpp"
 
 #include <cmath>
+#include <mutex>
 
 #include "config/constants.h"
 #include "utils/mechanismMath.hpp"
@@ -30,16 +31,22 @@ void Cascade::initialize() {
         motor.tare_position();
         motor.set_brake_mode(pros::E_MOTOR_BRAKE_BRAKE);
     }
-    m_lastHeightDeg = 0.0;
+    {
+        std::lock_guard<pros::Mutex> lock(m_heightMutex);
+        m_lastHeightDeg = 0.0;
+    }
 }
 
 void Cascade::control() {
     m_upButton.reset();
     m_downButton.reset();
+    uint32_t lastLcdMs = 0;
+    bool hasPrintedLcd = false;
 
     while (!pros::competition::is_disabled() && !pros::competition::is_autonomous()) {
         const bool upHeld = m_controller.get_digital(m_upButtonId);
         const bool downHeld = m_controller.get_digital(m_downButtonId);
+        const uint32_t nowMs = pros::millis();
 
         // if both are held stop
         if (upHeld && downHeld) {
@@ -48,12 +55,15 @@ void Cascade::control() {
             stop();
         }
         else {
-            const uint32_t nowMs = pros::millis();
             handleButton(m_upButton.update(upHeld, nowMs, CASCADE_TAP_MS), CASCADE_MANUAL_MV, CASCADE_MAX_DEG);
             handleButton(m_downButton.update(downHeld, nowMs, CASCADE_TAP_MS), -CASCADE_MANUAL_MV, CASCADE_MIN_DEG);
         }
 
-        pros::lcd::print(CASCADE_LCD_LINE, "Cascade: %.0f deg", height());
+        if (!hasPrintedLcd || nowMs - lastLcdMs >= CASCADE_LCD_MS) {
+            pros::lcd::print(CASCADE_LCD_LINE, "Cascade: %.0f deg", height());
+            lastLcdMs = nowMs;
+            hasPrintedLcd = true;
+        }
         pros::delay(CASCADE_LOOP_MS);
     }
 
@@ -120,6 +130,7 @@ double Cascade::height() const {
     }
 
     // if none are plugged in keep the last height
+    std::lock_guard<pros::Mutex> lock(m_heightMutex);
     if (!positions.empty()) {
         m_lastHeightDeg = mechanisms::agreeingAverage(positions);
     }

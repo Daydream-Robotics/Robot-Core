@@ -17,6 +17,10 @@ namespace mechanisms {
  * @return double The average of the n-1 readings that agree most, or of all of them if there are fewer than 3.
  */
 inline double agreeingAverage(std::vector<double> values) {
+    if (values.empty()) {
+        return 0.0;
+    }
+
     std::sort(values.begin(), values.end());
 
     // if there are 3 or more drop the lowest or highest, whichever leaves the smaller spread

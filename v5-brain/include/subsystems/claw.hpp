@@ -60,6 +60,7 @@ private:
     pros::Motor& m_motor; ///< claw motor
     pros::controller_digital_e_t m_inButton; ///< in button
     pros::controller_digital_e_t m_outButton; ///< out button
+    mutable pros::Mutex m_directionMutex; ///< guards m_direction across tasks
     Direction m_direction = Direction::Stopped; ///< which way it's spinning
 };
 

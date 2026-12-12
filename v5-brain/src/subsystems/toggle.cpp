@@ -1,5 +1,8 @@
 #include "subsystems/toggle.hpp"
 
+#include <cmath>
+#include <mutex>
+
 #include "config/constants.h"
 #include "utils/mechanismMath.hpp"
 
@@ -69,15 +72,31 @@ void Toggle::tapTurn(Direction direction) {
     if (direction == Direction::Stopped) {
         return;
     }
+
+    const double rawDeg = m_motor.get_position();
+    if (!std::isfinite(rawDeg)) {
+        const uint32_t nowMs = pros::millis();
+        if (!m_hasPrintedLcd || nowMs - m_lastLcdMs >= TOGGLE_LCD_MS) {
+            pros::lcd::print(TOGGLE_LCD_LINE, "ERR: Toggle motor disconnected!");
+            m_lastLcdMs = nowMs;
+            m_hasPrintedLcd = true;
+        }
+        return;
+    }
+
     // the motor turns TOGGLE_GEAR_RATIO times per mech turn
-    const double mechDeg = m_motor.get_position() / TOGGLE_GEAR_RATIO;
+    const double mechDeg = rawDeg / TOGGLE_GEAR_RATIO;
     const double targetDeg = mechanisms::toggleNextEndDeg(mechDeg, direction == Direction::Forward);
     m_motor.move_absolute(targetDeg * TOGGLE_GEAR_RATIO, TOGGLE_TAP_RPM);
+    std::lock_guard<pros::Mutex> lock(m_directionMutex);
     m_direction = direction;
 }
 
 void Toggle::set(Direction direction) {
-    m_direction = direction;
+    {
+        std::lock_guard<pros::Mutex> lock(m_directionMutex);
+        m_direction = direction;
+    }
     switch (direction) {
         case Direction::Forward:
             m_motor.move_voltage(TOGGLE_MV);
@@ -92,6 +111,7 @@ void Toggle::set(Direction direction) {
 }
 
 Toggle::Direction Toggle::direction() const {
+    std::lock_guard<pros::Mutex> lock(m_directionMutex);
     return m_direction;
 }
 

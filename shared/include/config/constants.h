@@ -50,6 +50,7 @@ constexpr bool CASCADE_LIMITS_ENABLED = true; // if true holding a button stops 
 constexpr bool CASCADE_TAP_ENABLED = true; // if true a tap goes to max or min, if false a tap just moves while held
 constexpr int CASCADE_TAP_MS = 180; // a press released before this is a tap to max or min (ms)
 constexpr int CASCADE_LCD_LINE = 4; // brain screen line the cascade height is shown on
+constexpr uint32_t CASCADE_LCD_MS = 100; // minimum period between cascade LCD prints (ms)
 constexpr int CASCADE_LOOP_MS = 10; // control loop period (ms)
 
 /* - - - - - - - - - - - - - - [TOGGLE] - - - - - - - - - - - - - - */
@@ -61,6 +62,8 @@ constexpr double TOGGLE_END_DEG = 180.0; // other mech angle a tap can end on (d
 constexpr double TOGGLE_STOP_TOLERANCE_DEG = 1.0; // mech within this of an end angle counts as on it (deg)
 constexpr int TOGGLE_TAP_RPM = 200; // speed of a tap turn (rpm), the gearset's max: green 200, red 100, blue 600
 constexpr int TOGGLE_TAP_MS = 250; // a press released before this is a tap turn (ms)
+constexpr int TOGGLE_LCD_LINE = 5; // brain screen line for toggle fault messages
+constexpr uint32_t TOGGLE_LCD_MS = 100; // minimum period between toggle LCD prints (ms)
 constexpr int TOGGLE_LOOP_MS = 10; // control loop period (ms)
 
 /* - - - - - - - - - - - - - - [CLAW] - - - - - - - - - - - - - - */
