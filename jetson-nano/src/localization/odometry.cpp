@@ -181,7 +181,7 @@ void Odometry::updatePose(void) {
 
 	// raw heading is CW positive, so turning right (left side further than right) is positive
 	if (encoderHeadingAvailable) {
-		encoderHeading = 
+		encoderHeading =
 			(motorResult.leftInches - motorResult.rightInches) / m_config.driveTrackWidth;
 	}
 
@@ -414,7 +414,7 @@ void Odometry::setPose(Pose pose) {
 	m_currentPosition.theta = normalizeAngle(pose.theta);
 
 	// Offset is stored in compass radians: heading = raw + offset
- 	m_headingOffset = normalizeAngle(pose.theta - m_lastRawTheta);
+	m_headingOffset = normalizeAngle(pose.theta - m_lastRawTheta);
 	m_mutex.give();
 }
 
@@ -493,8 +493,8 @@ YawResult Odometry::getIMUYaw(void) {
 	}
 
 	// yaw formula = atan2(2(wz + xy), 1 - 2(y^2 + z^2)). the V5 IMU's quaternion yaw is CW positive (the old CCW
-	// math frame negated it), unlike the BNO085's, which the Nano driver negates. check on the robot: turning right
-	// must increase it
+	// math frame negated it), unlike the BNO085's, which the Nano driver negates. if this is ported to a robot with a
+	// V5 IMU check that turning right increases it
 	double yaw_rad = std::atan2(2 * ((qt.w * qt.z) + (qt.x * qt.y)), 1 - (2 * ((qt.y * qt.y) + (qt.z * qt.z))));
 
 	// raw yaw, CW positive like Pose::theta, from -pi to pi
