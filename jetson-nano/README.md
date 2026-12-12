@@ -63,12 +63,4 @@ with packet checksums can increment `checksumErrors`.
 
 CMake patches a build copy of the SDK's Git HEAD. Local SDK edits are
 ignored and left in place. A source export without Git metadata must be
-unpatched. To run the regression test from this directory, use
-
-```sh
-cmake -S . -B build -DBUILD_TESTING=ON -DROBOTCORE_BUILD_LIDAR_DRIVER=ON
-cmake --build build --target lidar_reliability_test
-(cd build && ctest -R lidar_reliability --output-on-failure)
-```
-
-With the driver option off, the same test covers the portable transform.
+unpatched.
