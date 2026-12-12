@@ -140,8 +140,9 @@ canvas.dragging { cursor: grabbing; }
       </label>
       <button class="btn" id="portRefresh" title="Look for ports again">↻</button>
       <label>Sensor
-        <select id="sensor"><option value="0">0</option><option value="1">1</option></select>
+        <select id="sensor"><option value="A">A</option><option value="B">B</option></select>
       </label>
+      <label>C1 serial <input type="text" id="expectedSerial" size="22" placeholder="optional, 32 hex digits" title="The driver refuses any other C1. Needed for a /dev/ttyUSB or ttyACM port"></label>
       <label>Seconds <input type="number" id="seconds" min="1" step="1"></label>
       <label class="inline"><input type="checkbox" id="healthOnly"> Health only (no sweeps.csv)</label>
     </div>
@@ -238,11 +239,12 @@ canvas.dragging { cursor: grabbing; }
     <h2>A. Second C1 and wiring</h2>
 
     <details data-id="ident"><summary><input type="checkbox"><span class="t">1. Tell the two C1s apart</span><span class="tag ready">ready</span></summary><div class="body">
-      <p>The <code>/dev/ttyUSB0</code> and <code>ttyUSB1</code> names can swap on a reboot, so pin each sensor to its USB serial.</p>
+      <p>The <code>/dev/ttyUSB0</code> and <code>ttyUSB1</code> names can swap on a reboot, and the driver refuses them unless the C1's serial is given. Pin each sensor to the USB port it's plugged into instead.</p>
       <ol>
-        <li>Plug in one C1 alone and run <code>ls -l /dev/serial/by-id/</code>. Write down its name and stick a "0" label on that sensor. Repeat for the other as "1".</li>
-        <li>From now on pick the <code>/dev/serial/by-id/…</code> port in Record (listed first) and set Sensor to 0 or 1 to match the label.</li>
-        <li>Name runs with the sensor in them, like <code>s1_health</code>, <code>s0_bearing</code>.</li>
+        <li>Plug in one C1 alone and run <code>ls -l /dev/serial/by-path/</code>. Write down its name and stick an "A" label on that sensor and its USB port. Repeat for the other as "B". Keep each C1 in its own port from now on.</li>
+        <li>From now on pick the <code>/dev/serial/by-path/…</code> port in Record (listed first) and set Sensor to A or B to match the label.</li>
+        <li>Optionally type the C1's serial (the recorder prints <code>C1 serial=…</code> when it starts) so a swapped cable is refused instead of recorded under the wrong sensor.</li>
+        <li>Name runs with the sensor in them, like <code>sB_health</code>, <code>sA_bearing</code>.</li>
       </ol>
     </div></details>
 
@@ -313,7 +315,7 @@ canvas.dragging { cursor: grabbing; }
       <p>With test 8's mounts in, ICP on each sensor alone at the same robot pose should give the same robot pose, within about the floors (0.6 in, 1°). A steady gap means one sensor's mount is off.</p>
       <ol>
         <li>At 3 or more taped robot poses, record a robot pose run from each sensor without moving the robot. The taped pose must be typed the same for both.</li>
-        <li>Run <code>cross</code> on all of them. The gap columns are sensor 1's robot pose seen from sensor 0's, in the robot frame.</li>
+        <li>Run <code>cross</code> on all of them. The gap columns are sensor B's robot pose seen from sensor A's, in the robot frame.</li>
         <li>If it warns, run <code>mount</code> again for the sensor it names.</li>
       </ol>
       <p>Both scans merged, which is how the robot runs, still needs the full stack.</p>
@@ -509,7 +511,7 @@ function runKind(r) {
 function runSetup(r) {
   const m = r.meta, parts = [];
   if ("x_in" in m) parts.push(`${m.robot_pose === "1" ? "robot " : ""}(${m.x_in}, ${m.y_in}) at ${m.theta_deg}°`);
-  if ("sensor" in m && m.sensor !== "0") parts.push(`sensor ${m.sensor}`);
+  if ("sensor" in m && m.sensor !== "0" && m.sensor !== "A") parts.push(`sensor ${m.sensor === "1" ? "B" : m.sensor}`);
   if ("wall_in" in m) parts.push(`wall ${m.wall_in} in`);
   if ("wall_bearing_deg" in m) parts.push(`at ${m.wall_bearing_deg}°`);
   if ("aim_deg" in m) parts.push(`aim ${m.aim_deg}°`);
@@ -641,7 +643,7 @@ $("#recStart").addEventListener("click", async () => {
     if (eq > 0) sets[line.slice(0, eq).trim()] = line.slice(eq + 1).trim();
   }
   try {
-    const st = await api("/api/record", {dev: $("#port").value, sensor: $("#sensor").value, name: $("#runName").value.trim(), seconds: $("#seconds").value, healthOnly: $("#healthOnly").checked, sets});
+    const st = await api("/api/record", {dev: $("#port").value, sensor: $("#sensor").value, expectedSerial: $("#expectedSerial").value.trim(), name: $("#runName").value.trim(), seconds: $("#seconds").value, healthOnly: $("#healthOnly").checked, sets});
     recJob = st.id;
     $("#recStart").disabled = true;
     $("#recStop").disabled = false;
@@ -686,7 +688,7 @@ const FLAGS = {
   "mount-psi-deg": ["Mount psi (deg, robot runs)", "LIDAR_n_PSI_RAD"],
   "passes": ["Passes", "2"],
   "masks-deg": ["Masks (deg, start:end,…)", "none"],
-  "masks-deg-1": ["Sensor 1 masks (deg)", "same as Masks"],
+  "masks-deg-1": ["Sensor B masks (deg)", "same as Masks"],
   "footprint": ["Footprint (in, front,rear,left,right)", "LIDAR_FOOTPRINT_*"],
   "footprint-margin": ["Footprint margin (in)", "LIDAR_FOOTPRINT_MARGIN_IN"],
   "near-in": ["Robot within (in)", "30"],

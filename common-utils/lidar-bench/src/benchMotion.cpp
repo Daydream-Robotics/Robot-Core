@@ -42,11 +42,11 @@ std::optional<OdomLog> ekfLog(const Options& opts) {
  * @param run The run the sweep is from.
  * @param sweep Recorded sweep.
  * @param latencyUs Subtracted from every stamp (us).
- * @return RobotScan The scan, its sensorId from the run's sensor key.
+ * @return RobotScan The scan, its sensorId from the run's sensor key (A if the key isn't a sensor).
  */
 RobotScan robotScanOf(const IcpBench& bench, const Run& run, const SweepRecord& sweep, int64_t latencyUs) {
     RobotScan scan;
-    scan.sensorId = static_cast<uint8_t>(run.meta.number("sensor").value_or(0.0));
+    scan.sensorId = run.sensor() == 1 ? LidarSensor::B : LidarSensor::A;
     scan.tStartUs = static_cast<uint64_t>(static_cast<int64_t>(sweep.tStartUs) - latencyUs);
     scan.tEndUs = static_cast<uint64_t>(static_cast<int64_t>(sweep.tEndUs) - latencyUs);
     for (const BenchPoint& p : sweep.points) {
@@ -325,9 +325,13 @@ int cmdReplay(const Options& opts) {
             std::printf("%s: sensor not on the robot (no robot_pose=1 or on_robot=1), skipped\n", run.name().c_str());
             continue;
         }
+        if (run.sensor() < 0) {
+            std::printf("%s: sensor=%s in meta.txt isn't A or B, skipped\n", run.name().c_str(), run.meta.text("sensor").c_str());
+            continue;
+        }
         for (const SweepRecord& sweep : run.sweeps) {
             RobotScan scan = robotScanOf(bench, run, sweep, latencyUs);
-            if (odomAt(*log, static_cast<int64_t>(scan.tEndUs)) && scan.sensorId < LIDAR_NUM_SENSORS) {
+            if (odomAt(*log, static_cast<int64_t>(scan.tEndUs))) {
                 scans.push_back(std::move(scan));
             }
         }
@@ -414,9 +418,11 @@ int cmdReplay(const Options& opts) {
             continue;
         }
         frameMs.push_back(d.totalUs / 1000.0);
-        if (outcome == FrameOutcome::PUBLISHED || outcome == FrameOutcome::NOT_PUBLISHING ||
-            outcome == FrameOutcome::RELOCALIZED) {
-            if (d.guess && d.result && outcome != FrameOutcome::RELOCALIZED) {
+        // a frame that passed every gate, or was recovered or re-localized, ends a stretch without a passing frame.
+        // only gate passes have a correction against the guess, a rescue's guess was the rejected one
+        const bool gatePass = outcome == FrameOutcome::PUBLISHED || outcome == FrameOutcome::NOT_PUBLISHING;
+        if (gatePass || outcome == FrameOutcome::RECOVERED || outcome == FrameOutcome::RELOCALIZED) {
+            if (d.guess && d.result && gatePass) {
                 const Eigen::Vector3d e = poseError(d.result->pose, *d.guess);
                 corrXy.push_back(std::hypot(e.x(), e.y()));
                 corrTh.push_back(std::abs(e.z()));
@@ -437,15 +443,12 @@ int cmdReplay(const Options& opts) {
     longestGapUs = std::max(longestGapUs, lastUs - lastPassUs);
 
     // outcome table, frames without a cloud left out
-    static const char* const names[FRAME_OUTCOME_COUNT] = {
-        "PUBLISHED", "NOT_PUBLISHING", "NO_CLOUD", "NO_GUESS", "TOO_FEW_STATIC",
-        "CORRECTION_TOO_LARGE", "SINGULAR", "AMBIGUOUS", "HEADING_WRONG", "RELOCALIZED"};
     const int frames = static_cast<int>(frameMs.size());
     std::printf("%zu sweeps over %.1f s, %d frames, gain %.2f, latency %lld us\n\n", scans.size(), (lastUs - firstUs) / 1e6,
                 frames, gain, static_cast<long long>(latencyUs));
     for (std::size_t i = 0; i < FRAME_OUTCOME_COUNT; ++i) {
         if (outcomes[i] > 0 && i != static_cast<std::size_t>(FrameOutcome::NO_CLOUD)) {
-            std::printf("%-22s %7d %6.1f%%\n", names[i], outcomes[i], 100.0 * outcomes[i] / std::max(1, frames));
+            std::printf("%-22s %7d %6.1f%%\n", frameOutcomeName(static_cast<FrameOutcome>(i)), outcomes[i], 100.0 * outcomes[i] / std::max(1, frames));
         }
     }
     const Stats cxy = describe(corrXy);
@@ -465,8 +468,10 @@ int cmdReplay(const Options& opts) {
         std::printf("against the taped end: dx %+.2f dy %+.2f in, dtheta %+.2f deg\n", e.x(), e.y(), toDeg(e.z()));
     }
 
-    // if frames that should be steady aren't say so
-    if (outcomes[0] + outcomes[1] < 0.8 * frames) {
+    // if frames that should be steady aren't say so. recovered and re-localized frames are rescues, not passes
+    const int gatePasses = outcomes[static_cast<std::size_t>(FrameOutcome::PUBLISHED)] +
+                           outcomes[static_cast<std::size_t>(FrameOutcome::NOT_PUBLISHING)];
+    if (gatePasses < 0.8 * frames) {
         std::printf("WARNING: under 80%% of frames passed\n");
     }
     if (outcomes[static_cast<std::size_t>(FrameOutcome::HEADING_WRONG)] > 0) {

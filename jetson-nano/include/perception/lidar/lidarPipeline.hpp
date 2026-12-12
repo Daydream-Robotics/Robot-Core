@@ -55,6 +55,30 @@ constexpr std::size_t FRAME_OUTCOME_COUNT = 12; ///< number of FrameOutcome valu
 static_assert(FRAME_OUTCOME_COUNT == static_cast<std::size_t>(FrameOutcome::RELOCALIZED) + 1, "FRAME_OUTCOME_COUNT must match FrameOutcome");
 
 /**
+ * @brief A FrameOutcome's name, for logs and tools.
+ *
+ * @param outcome The outcome.
+ * @return const char* Its enumerator name, "?" for a value outside FrameOutcome.
+ */
+inline const char* frameOutcomeName(FrameOutcome outcome) {
+    switch (outcome) {
+        case FrameOutcome::PUBLISHED: return "PUBLISHED";
+        case FrameOutcome::NOT_PUBLISHING: return "NOT_PUBLISHING";
+        case FrameOutcome::NO_CLOUD: return "NO_CLOUD";
+        case FrameOutcome::NO_GUESS: return "NO_GUESS";
+        case FrameOutcome::TOO_FEW_STATIC: return "TOO_FEW_STATIC";
+        case FrameOutcome::CORRECTION_TOO_LARGE: return "CORRECTION_TOO_LARGE";
+        case FrameOutcome::SINGULAR: return "SINGULAR";
+        case FrameOutcome::AMBIGUOUS: return "AMBIGUOUS";
+        case FrameOutcome::HEADING_WRONG: return "HEADING_WRONG";
+        case FrameOutcome::POOR_FIT: return "POOR_FIT";
+        case FrameOutcome::RECOVERED: return "RECOVERED";
+        case FrameOutcome::RELOCALIZED: return "RELOCALIZED";
+    }
+    return "?";
+}
+
+/**
  * @brief What the heading check found.
  */
 enum class HeadingCheck : uint8_t {
@@ -214,6 +238,31 @@ public:
      */
     FrameDiagnostics lastFrame() const;
 
+    /**
+     * @brief Measurement covariance Σ_icp ≈ s²·H⁻¹, inflated along weak directions of H (an unobserved direction,
+     * such as along a single wall, included), scaled by LIDAR_NOT_CONVERGED_COV_SCALE if ICP didn't converge, with its
+     * x, y and heading variances floored at LIDAR_COV_FLOOR_XY_IN² and LIDAR_COV_FLOOR_RAD². Public so offline tools
+     * (lidar_bench) use the same covariance.
+     *
+     * @param result ICP result, H and the residual come from it.
+     * @param sigma The σ ICP used (in), from #147, so H's 1/κ scale (κ = Icp::kernelScale(σ)) can be taken out.
+     * @param healthFlags DEGENERATE is set here if a direction was inflated.
+     * @param floored False skips the floors, for checking the raw covariance against the real error. The pipeline
+     *                always floors.
+     * @return std::optional<Eigen::Matrix3d> Nothing if H constrains no direction or isn't finite.
+     */
+    static std::optional<Eigen::Matrix3d> covariance(const IcpResult& result, double sigma, uint32_t& healthFlags,
+                                                     bool floored = true);
+
+    /**
+     * @brief How well an ICP result fits the map, for comparing fits of the same scan.
+     *
+     * @param result ICP result.
+     * @return double Inlier ratio minus LIDAR_AMBIGUITY_RESIDUAL_WEIGHT per inch of mean residual, higher is better. Public so
+     *         offline tools (lidar_bench) score fits the same way.
+     */
+    static double fitScore(const IcpResult& result);
+
 private:
     /**
      * @brief main_ekf_'s pose at t_ref
@@ -233,32 +282,12 @@ private:
     static FrameOutcome gate(const IcpResult& result, const Pose& tInit);
 
     /**
-     * @brief Measurement covariance Σ_icp ≈ s²·H⁻¹, inflated along weak directions of H (an unobserved direction,
-     * such as along a single wall, included), scaled by LIDAR_NOT_CONVERGED_COV_SCALE if ICP didn't converge, with its
-     * x, y and heading variances floored at LIDAR_COV_FLOOR_XY_IN² and LIDAR_COV_FLOOR_RAD².
-     *
-     * @param result ICP result, H and the residual come from it.
-     * @param sigma The σ ICP used (in), from #147, so H's 1/κ scale (κ = Icp::kernelScale(σ)) can be taken out.
-     * @param healthFlags DEGENERATE is set here if a direction was inflated.
-     * @return std::optional<Eigen::Matrix3d> Nothing if H constrains no direction or isn't finite.
-     */
-    static std::optional<Eigen::Matrix3d> covariance(const IcpResult& result, double sigma, uint32_t& healthFlags);
-
-    /**
      * @brief Share of an ICP result's matches that are on the static layer.
      *
      * @param result ICP result.
      * @return double Static correspondences over all correspondences, 0 if there are none.
      */
     static double staticShare(const IcpResult& result);
-
-    /**
-     * @brief How well an ICP result fits the map, for comparing fits of the same scan.
-     *
-     * @param result ICP result.
-     * @return double Inlier ratio minus LIDAR_AMBIGUITY_RESIDUAL_WEIGHT per inch of mean residual, higher is better.
-     */
-    static double fitScore(const IcpResult& result);
 
     /**
      * @brief Compares the fitted heading with the guess rotated 90, 180 and 270 deg.

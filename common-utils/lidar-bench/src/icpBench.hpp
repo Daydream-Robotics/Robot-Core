@@ -47,13 +47,13 @@ public:
           m_footprint(footprintFrom(opts)) {}
 
     /**
-     * @brief The bearing masks for a run's sensor: --masks-deg-1 for sensor 1 if given, --masks-deg otherwise.
+     * @brief The bearing masks for a run's sensor: --masks-deg-1 for sensor B if given, --masks-deg otherwise.
      *
      * @param run The run, its sensor key picks the masks.
      * @return const std::vector<BearingMask>& The masks, empty if none were given.
      */
     const std::vector<BearingMask>& masksFor(const Run& run) const {
-        return run.meta.number("sensor").value_or(0.0) == 1.0 ? m_masks1 : m_masks;
+        return run.sensor() == 1 ? m_masks1 : m_masks;
     }
 
     /**
@@ -110,13 +110,13 @@ public:
 
     /**
      * @brief The sensor's mount for a run: --mount-x, --mount-y and --mount-psi-deg where given, LIDAR_0_* or
-     * LIDAR_1_* by the run's sensor id for the rest.
+     * LIDAR_1_* by the run's sensor (A or B) for the rest.
      *
      * @param run The run, its sensor key picks the constants.
      * @return Pose Sensor pose in the robot frame: x right, y forward (in), yaw CW+ (rad).
      */
     Pose mountFor(const Run& run) const {
-        const bool second = run.meta.number("sensor").value_or(0.0) == 1.0;
+        const bool second = run.sensor() == 1;
         return Pose{m_mountX.value_or(second ? LIDAR_1_X_IN : LIDAR_0_X_IN),
                     m_mountY.value_or(second ? LIDAR_1_Y_IN : LIDAR_0_Y_IN),
                     m_mountPsiDeg ? toRad(*m_mountPsiDeg) : (second ? LIDAR_1_PSI_RAD : LIDAR_0_PSI_RAD)};
@@ -269,7 +269,7 @@ private:
     std::optional<double> m_mountY; ///< --mount-y, overrides LIDAR_n_Y_IN (in)
     std::optional<double> m_mountPsiDeg; ///< --mount-psi-deg, overrides LIDAR_n_PSI_RAD (deg)
     std::vector<BearingMask> m_masks; ///< --masks-deg, bearings the self-filter drops
-    std::vector<BearingMask> m_masks1; ///< --masks-deg-1, sensor 1's masks, --masks-deg if not given
+    std::vector<BearingMask> m_masks1; ///< --masks-deg-1, sensor B's masks, --masks-deg if not given
     Footprint m_footprint; ///< --footprint or LIDAR_FOOTPRINT_*, points inside are dropped
     std::map<double, Slice> m_slices; ///< slices by height
 };

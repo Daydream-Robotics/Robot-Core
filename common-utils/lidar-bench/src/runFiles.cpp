@@ -28,15 +28,21 @@ bool parseDouble(const std::string& text, double& out) {
  * @param header The first line it must have.
  * @param columns Columns every row must have.
  * @param onRow Called with each row's numbers.
+ * @param oldHeader An older first line also accepted, nullptr for none.
+ * @param oldColumns Columns every row must have under oldHeader.
  * @return bool false if the file is missing, its header is wrong or a row doesn't parse. The reason is printed.
  */
 bool readCsv(const std::string& path, const char* header, std::size_t columns,
-             const std::function<void(const std::vector<double>&)>& onRow) {
+             const std::function<void(const std::vector<double>&)>& onRow, const char* oldHeader = nullptr,
+             std::size_t oldColumns = 0) {
     std::ifstream file(path);
     std::string line;
-    if (!file || !std::getline(file, line) || line != header) {
+    if (!file || !std::getline(file, line) || (line != header && (!oldHeader || line != oldHeader))) {
         std::fprintf(stderr, "%s: missing or wrong header\n", path.c_str());
         return false;
+    }
+    if (line != header) {
+        columns = oldColumns;
     }
 
     std::vector<double> row;
@@ -76,6 +82,24 @@ std::string RunMeta::text(const std::string& key, const std::string& fallback) c
     return found == values.end() ? fallback : found->second;
 }
 
+int Run::sensor() const {
+    return parseSensor(meta.text("sensor", "A")).value_or(-1);
+}
+
+std::optional<int> parseSensor(const std::string& text) {
+    if (text == "A" || text == "a" || text == "0") {
+        return 0;
+    }
+    if (text == "B" || text == "b" || text == "1") {
+        return 1;
+    }
+    return std::nullopt;
+}
+
+const char* sensorLetter(int sensor) {
+    return sensor == 0 ? "A" : sensor == 1 ? "B" : "?";
+}
+
 std::string Run::name() const {
     // label if there is one, else the last part of the folder path
     const std::string label = meta.text("label");
@@ -103,13 +127,13 @@ std::optional<Run> readRun(const std::string& dir, bool withSweeps) {
         }
     }
 
-    // health.csv, one row per sweep in HEALTH_HEADER order
-    const bool healthOk = readCsv(dir + "/health.csv", HEALTH_HEADER, 18, [&](const std::vector<double>& v) {
+    // health.csv, one row per sweep in HEALTH_HEADER order, or HEALTH_HEADER_NO_STANDARD for older runs
+    const auto onHealth = [&](const std::vector<double>& v) {
         HealthRecord r;
         uint64_t* counters[] = {&r.sweep, &r.tUs, nullptr, &r.sweeps, &r.droppedSweeps, &r.readErrors, &r.framingErrors,
                                 &r.parityErrors, &r.overrunErrors, &r.checksumErrors, &r.bufferOverrunErrors, nullptr,
                                 &r.syncLoss, &r.callbackErrors, &r.restarts, nullptr, &r.lastSweepPeriodUs,
-                                &r.lastSweepJitterUs};
+                                &r.lastSweepJitterUs, &r.standardErrors};
         for (std::size_t i = 0; i < v.size(); ++i) {
             if (counters[i]) {
                 *counters[i] = static_cast<uint64_t>(v[i]);
@@ -119,7 +143,8 @@ std::optional<Run> readRun(const std::string& dir, bool withSweeps) {
         r.uartCountersAvailable = v[11] != 0.0;
         r.lastSweepHz = v[15];
         run.health.push_back(r);
-    });
+    };
+    const bool healthOk = readCsv(dir + "/health.csv", HEALTH_HEADER, 19, onHealth, HEALTH_HEADER_NO_STANDARD, 18);
     if (!healthOk) {
         return std::nullopt;
     }

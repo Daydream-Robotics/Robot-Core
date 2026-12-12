@@ -195,8 +195,6 @@ int cmdIcp(const Options& opts) {
     }
     suggest("LIDAR_GATE_MIN_STATIC", LIDAR_GATE_MIN_STATIC, std::floor(0.5 * statAll.p05),
             "half the 5th percentile of static matches on good fits");
-    suggest("LIDAR_GATE_MIN_EIGEN_RATIO", LIDAR_GATE_MIN_EIGEN_RATIO, std::min(LIDAR_GATE_MIN_EIGEN_RATIO, minEigen * 0.1),
-            "keep under a tenth of the weakest good ratio, record a long-wall pose to find the weak end");
     std::printf("  %-34s now %-10.4g  weakest ratio seen %.3g, below it a direction gets inflated\n",
                 "LIDAR_DEGENERATE_EIGEN_RATIO", LIDAR_DEGENERATE_EIGEN_RATIO, minEigen);
 
@@ -569,7 +567,7 @@ int cmdMount(const Options& opts) {
             std::printf("%s: taped at the sensor, not the robot (no robot_pose=1), skipped\n", run->name().c_str());
             continue;
         }
-        bySensor[static_cast<int>(run->meta.number("sensor").value_or(0.0))].push_back(run);
+        bySensor[run->sensor()].push_back(run);
     }
     if (bySensor.empty()) {
         std::fprintf(stderr, "no robot-pose runs, record them with robot_pose=1\n");
@@ -623,7 +621,7 @@ int cmdMount(const Options& opts) {
                                         Pose{describe(mx).p50, describe(my).p50, utils::wrapAngle(mount.theta + describe(mpsi).p50)}});
             }
             if (perRunMounts.empty()) {
-                std::fprintf(stderr, "sensor %d: no run converged\n", sensor);
+                std::fprintf(stderr, "sensor %s: no run converged\n", sensorLetter(sensor));
                 return 1;
             }
 
@@ -641,7 +639,7 @@ int cmdMount(const Options& opts) {
         }
 
         // per run table, each run's mount and how far it is from the mean
-        std::printf("\nsensor %d, %zu runs\n%-28s %4s %5s %8s %8s %8s %7s %7s %7s\n", sensor, perRunMounts.size(), "run", "n",
+        std::printf("\nsensor %s, %zu runs\n%-28s %4s %5s %8s %8s %8s %7s %7s %7s\n", sensorLetter(sensor), perRunMounts.size(), "run", "n",
                     "conv", "x in", "y in", "psi deg", "dx", "dy", "dpsi");
         std::vector<double> dx;
         std::vector<double> dy;
@@ -713,9 +711,9 @@ int cmdCross(const Options& opts) {
         const Pose taped = *truthPose(*run);
         char key[64];
         std::snprintf(key, sizeof(key), "(%.1f, %.1f) at %.0f", taped.x, taped.y, toDeg(taped.theta));
-        const int sensor = static_cast<int>(run->meta.number("sensor").value_or(0.0));
+        const int sensor = run->sensor();
         if (byPose[key].count(sensor) != 0) {
-            std::printf("%s: sensor %d already has a run at %s, skipped\n", run->name().c_str(), sensor, key);
+            std::printf("%s: sensor %s already has a run at %s, skipped\n", run->name().c_str(), sensorLetter(sensor), key);
             continue;
         }
         byPose[key][sensor] = run;
@@ -751,8 +749,8 @@ int cmdCross(const Options& opts) {
     };
 
     std::printf("errors and gap in the robot frame: x right, y forward\n");
-    std::printf("%-22s %8s %8s %8s %8s %8s %8s %8s %8s %8s\n", "taped robot pose", "0 dx", "0 dy", "0 dth", "1 dx", "1 dy",
-                "1 dth", "gap dx", "gap dy", "gap dth");
+    std::printf("%-22s %8s %8s %8s %8s %8s %8s %8s %8s %8s\n", "taped robot pose", "A dx", "A dy", "A dth", "B dx", "B dy",
+                "B dth", "gap dx", "gap dy", "gap dth");
     std::vector<double> gapX;
     std::vector<double> gapY;
     std::vector<double> gapTh;
@@ -772,7 +770,7 @@ int cmdCross(const Options& opts) {
             continue;
         }
 
-        // each sensor against the tape, and sensor 1 against sensor 0, all in the robot frame
+        // each sensor against the tape, and sensor B against sensor A, all in the robot frame
         const Pose taped = *truthPose(run0);
         const Pose e0 = se2::between(taped, *fix0);
         const Pose e1 = se2::between(taped, *fix1);
@@ -805,9 +803,9 @@ int cmdCross(const Options& opts) {
     }
     if (std::hypot(gx.mean, gy.mean) > LIDAR_COV_FLOOR_XY_IN || std::abs(gth.mean) > LIDAR_COV_FLOOR_RAD) {
         const int worse = describe(tapeErr[1]).mean > describe(tapeErr[0]).mean ? 1 : 0;
-        std::printf("WARNING: the sensors disagree by more than the floors. Sensor %d is further from the tape on average, "
+        std::printf("WARNING: the sensors disagree by more than the floors. Sensor %s is further from the tape on average, "
                     "recheck its mount with mount first\n",
-                    worse);
+                    sensorLetter(worse));
     }
     else {
         std::printf("the sensors agree within the floors\n");
@@ -949,7 +947,7 @@ int cmdMask(const Options& opts) {
     std::map<int, std::vector<const Run*>> bySensor;
     for (const Run& run : *runs) {
         if (!run.sweeps.empty()) {
-            bySensor[static_cast<int>(run.meta.number("sensor").value_or(0.0))].push_back(&run);
+            bySensor[run.sensor()].push_back(&run);
         }
     }
     if (bySensor.empty()) {
@@ -1074,7 +1072,7 @@ int cmdMask(const Options& opts) {
             return out;
         };
 
-        std::printf("\nsensor %d, %zu sweeps from %zu runs, mount (%.2f, %.2f) %.2f deg\n", sensor, sweeps, sensorRuns.size(),
+        std::printf("\nsensor %s, %zu sweeps from %zu runs, mount (%.2f, %.2f) %.2f deg\n", sensorLetter(sensor), sweeps, sensorRuns.size(),
                     mount.x, mount.y, toDeg(mount.theta));
         if (nearTotal > 0) {
             std::printf("returns within %.1f in: %.0f%% inside the footprint, %.0f%% in a given mask, %.0f%% neither\n", nearIn,
@@ -1123,7 +1121,7 @@ int cmdMask(const Options& opts) {
             for (std::size_t i = 0; i < found.size(); ++i) {
                 std::printf("%s%.1f:%.1f", i ? "," : "", found[i].first, found[i].second);
             }
-            std::printf("\nblockedBearings for sensor %d in lidarMounts():\n", sensor);
+            std::printf("\nblockedBearings for sensor %s in lidarMounts():\n", sensorLetter(sensor));
             for (const auto& [startDeg, endDeg] : found) {
                 std::printf("    {%.4f, %.4f}, // %.1f to %.1f deg\n", toRad(startDeg), toRad(endDeg), startDeg, endDeg);
             }

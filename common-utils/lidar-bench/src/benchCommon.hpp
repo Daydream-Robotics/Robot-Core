@@ -104,7 +104,8 @@ double toRad(double deg);
 double toDeg(double rad);
 
 /**
- * @brief Reads every run folder in opts.runs.
+ * @brief Reads every run folder in opts.runs. An on-robot run (isOnRobot()) whose sensor is LIDAR_n_INVERTED gets
+ * its bearings reflected like LidarTransform, so everything after works in the robot's sensor frame.
  *
  * @param opts Parsed command line.
  * @param withSweeps false skips sweeps.csv.
@@ -252,18 +253,20 @@ Eigen::Vector2d robotPoint(const Pose& mount, const BenchPoint& point);
 Eigen::Vector3d poseError(const Pose& estimate, const Pose& truth);
 
 /**
- * @brief The pipeline's measurement covariance, a copy of LidarPipeline::covariance() so it can run unfloored.
+ * @brief The pipeline's measurement covariance, LidarPipeline::covariance(), optionally unfloored.
  *
  * @param result ICP result.
  * @param sigma The sigma ICP used (in).
  * @param floored true applies LIDAR_COV_FLOOR_XY_IN and LIDAR_COV_FLOOR_RAD like the pipeline.
- * @param degenerate Set true if a direction was weaker than LIDAR_DEGENERATE_EIGEN_RATIO.
- * @return std::optional<Eigen::Matrix3d> Nothing where the pipeline would reject the frame as SINGULAR.
+ * @param degenerate Set true if a direction was weaker than LIDAR_DEGENERATE_EIGEN_RATIO, left as it is otherwise.
+ * @return std::optional<Eigen::Matrix3d> Nothing where the pipeline would reject the frame as SINGULAR (H isn't
+ *         finite or constrains no direction).
  */
 std::optional<Eigen::Matrix3d> icpCovariance(const IcpResult& result, double sigma, bool floored, bool& degenerate);
 
 /**
- * @brief Smallest over largest eigenvalue of H scaled to a unit diagonal, what the eigen gates compare.
+ * @brief Smallest over largest eigenvalue of H scaled to a unit diagonal, what LIDAR_DEGENERATE_EIGEN_RATIO is
+ * compared against.
  *
  * @param result ICP result.
  * @return double The ratio, 0 if H is unusable.
@@ -271,7 +274,8 @@ std::optional<Eigen::Matrix3d> icpCovariance(const IcpResult& result, double sig
 double scaledEigenRatio(const IcpResult& result);
 
 /**
- * @brief The pipeline's fit score, inlier ratio minus LIDAR_AMBIGUITY_RESIDUAL_WEIGHT per inch of residual.
+ * @brief The pipeline's fit score, LidarPipeline::fitScore(): inlier ratio minus LIDAR_AMBIGUITY_RESIDUAL_WEIGHT per
+ * inch of mean residual.
  *
  * @param result ICP result.
  * @return double Higher is better.

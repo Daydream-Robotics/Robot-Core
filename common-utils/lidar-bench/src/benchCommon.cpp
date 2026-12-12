@@ -8,6 +8,7 @@
 #include <unordered_set>
 
 #include "config/constants.h"
+#include "perception/lidar/lidarPipeline.hpp"
 #include "perception/lidar/voxelDownsample.hpp"
 #include "utils/mathHelpers.hpp"
 
@@ -104,6 +105,17 @@ std::optional<std::vector<Run>> readRuns(const Options& opts, bool withSweeps) {
         std::optional<Run> run = readRun(dir, withSweeps);
         if (!run) {
             return std::nullopt;
+        }
+
+        // if the sensor is mounted upside down on the robot, reflect its bearings the way LidarTransform does, so the
+        // masks, the self-filter, the mount and the view all work in the frame the robot uses
+        const bool inverted = run->sensor() == 1 ? LIDAR_1_INVERTED : LIDAR_0_INVERTED;
+        if (inverted && isOnRobot(*run)) {
+            for (SweepRecord& sweep : run->sweeps) {
+                for (BenchPoint& p : sweep.points) {
+                    p.bearingRad = utils::wrapAngle(-p.bearingRad);
+                }
+            }
         }
         runs.push_back(std::move(*run));
     }
@@ -314,39 +326,10 @@ std::optional<Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d>> scaledEigen(const 
 }
 
 std::optional<Eigen::Matrix3d> icpCovariance(const IcpResult& result, double sigma, bool floored, bool& degenerate) {
-    // same kernel scale ICP used (in²)
-    const double kappa = (sigma / 3.0) * (sigma / 3.0);
-
-    // if the weakest direction is below LIDAR_GATE_MIN_EIGEN_RATIO the pipeline rejects it as SINGULAR
-    Eigen::Vector3d d;
-    const auto eig = scaledEigen(result, d);
-    if (!eig || eig->eigenvalues()(0) < LIDAR_GATE_MIN_EIGEN_RATIO * eig->eigenvalues()(2)) {
-        return std::nullopt;
-    }
-    const Eigen::Vector3d lambda = eig->eigenvalues();
-    const Eigen::Matrix3d vecs = eig->eigenvectors();
-
-    // s² over kappa per direction, weak directions inflated to LIDAR_DEGENERATE_SIGMA_IN
-    const double s2 = result.meanResidual * result.meanResidual;
-    Eigen::Matrix3d cov = Eigen::Matrix3d::Zero();
-    for (Eigen::Index i = 0; i < 3; ++i) {
-        const Eigen::Vector3d u = d.asDiagonal() * vecs.col(i);
-        if (lambda(i) < LIDAR_DEGENERATE_EIGEN_RATIO * lambda(2)) {
-            degenerate = true;
-            const Eigen::Vector3d dir = u.normalized();
-            cov += LIDAR_DEGENERATE_SIGMA_IN * LIDAR_DEGENERATE_SIGMA_IN * dir * dir.transpose();
-        }
-        else {
-            cov += (s2 / (kappa * lambda(i))) * u * u.transpose();
-        }
-    }
-
-    // if floored raise x, y and heading to the LiDAR floors
-    if (floored) {
-        cov(0, 0) = std::max(cov(0, 0), LIDAR_COV_FLOOR_XY_IN * LIDAR_COV_FLOOR_XY_IN);
-        cov(1, 1) = std::max(cov(1, 1), LIDAR_COV_FLOOR_XY_IN * LIDAR_COV_FLOOR_XY_IN);
-        cov(2, 2) = std::max(cov(2, 2), LIDAR_COV_FLOOR_RAD * LIDAR_COV_FLOOR_RAD);
-    }
+    // the pipeline's own covariance, so the bench can't drift from it
+    uint32_t flags = 0;
+    const std::optional<Eigen::Matrix3d> cov = LidarPipeline::covariance(result, sigma, flags, floored);
+    degenerate = degenerate || (flags & lidar_health::DEGENERATE) != 0;
     return cov;
 }
 
@@ -357,7 +340,7 @@ double scaledEigenRatio(const IcpResult& result) {
 }
 
 double fitScore(const IcpResult& result) {
-    return result.inlierRatio - LIDAR_AMBIGUITY_RESIDUAL_WEIGHT * result.meanResidual;
+    return LidarPipeline::fitScore(result);
 }
 
 void suggest(const char* name, double current, double suggested, const char* note) {

@@ -89,8 +89,10 @@ class App:
                 "benchPath": self.bench, "recordPath": self.record}
 
     def ports(self):
-        # the by-id names stay with the sensor across reboots, the tty names can swap
-        return sorted(glob.glob("/dev/serial/by-id/*")) + sorted(glob.glob("/dev/ttyUSB*") + glob.glob("/dev/ttyACM*"))
+        # the by-path names stay with the USB port across reboots, the tty names can swap. by-id can't tell two C1s
+        # apart when their adapters share a USB serial, and the driver refuses a tty name without an expected serial
+        return (sorted(glob.glob("/dev/serial/by-path/*")) + sorted(glob.glob("/dev/serial/by-id/*")) +
+                sorted(glob.glob("/dev/ttyUSB*") + glob.glob("/dev/ttyACM*")))
 
     def run_path(self, name):
         # if the name isn't a plain folder name in the runs folder refuse it
@@ -145,19 +147,25 @@ class App:
         if not os.path.isfile(self.record):
             raise ValueError("lidar_record isn't built at %s (build on the Nano with the recorder on)" % self.record)
         dev = body.get("dev", "")
-        if not re.match(r"^/dev/(tty[A-Za-z0-9]+|serial/by-id/[A-Za-z0-9_.:+-]+)$", dev):
+        if not re.match(r"^/dev/(tty[A-Za-z0-9]+|serial/by-(id|path)/[A-Za-z0-9_.:+-]+)$", dev):
             raise ValueError("bad port %r" % (dev,))
         # if this sensor is already recording refuse, the other sensor can record at the same time
         if any(j.kind == "record" and j.code is None and j.dev == os.path.realpath(dev) for j in self.jobs.values()):
             raise ValueError("this port is already recording")
-        sensor = int(body.get("sensor", 0))
-        if sensor not in (0, 1):
-            raise ValueError("bad sensor %r" % (sensor,))
+        # A or B, 0 or 1 from an older page
+        sensor = {"A": "A", "B": "B", "0": "A", "1": "B"}.get(str(body.get("sensor", "A")).strip().upper())
+        if sensor is None:
+            raise ValueError("bad sensor %r" % (body.get("sensor"),))
+        serial = str(body.get("expectedSerial", "") or "").strip()
+        if serial and not re.match(r"^[0-9A-Fa-f]{32}$", serial):
+            raise ValueError("expected serial is the C1's 32 hex digits, got %r" % (serial,))
         out = self.run_path(body.get("name"))
         if os.path.exists(out):
             raise ValueError("%s already exists, pick a new name" % body.get("name"))
-        args = [self.record, "--dev", dev, "--sensor", str(sensor), "--out", out,
+        args = [self.record, "--dev", dev, "--sensor", sensor, "--out", out,
                 "--seconds", str(float(body.get("seconds", 30)))]
+        if serial:
+            args += ["--expected-serial", serial]
         if body.get("healthOnly"):
             args.append("--health-only")
         for key, value in (body.get("sets") or {}).items():

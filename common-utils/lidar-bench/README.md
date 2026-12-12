@@ -16,7 +16,7 @@ Clear the field of game objects first if you can. Only the walls and fixed eleme
 | 1. `health` | `LIDAR_SWEEP_US`, `LIDAR_STALE_SWEEPS`, `LIDAR_MAX_SCAN_SAMPLES`, `LIDAR_SYNC_RESYNC_US` check, `LidarConfig::minPoints`, `timeoutUs`, `startupGraceUs` |
 | 2. `range` | `SIM_LIDAR_RANGE_NOISE_IN`, `LIDAR_R_MIN_IN`, `LIDAR_R_MAX`, checks on `LIDAR_VOXEL_IN` and `LIDAR_TAU_MIN`, and whether the walls return at all |
 | 3. `bearing` | the C1's bearing zero, its part of `LIDAR_0_PSI_RAD` / `LIDAR_1_PSI_RAD`, and bearing direction |
-| 4. `icp` | `LIDAR_COV_FLOOR_XY_IN`, `LIDAR_COV_FLOOR_RAD`, the ICP covariance scale, `LIDAR_GATE_MIN_STATIC`, `LIDAR_GATE_MIN_EIGEN_RATIO`, `LIDAR_DEGENERATE_EIGEN_RATIO`, venue wall offsets |
+| 4. `icp` | `LIDAR_COV_FLOOR_XY_IN`, `LIDAR_COV_FLOOR_RAD`, the ICP covariance scale, `LIDAR_GATE_MIN_STATIC`, `LIDAR_DEGENERATE_EIGEN_RATIO`, venue wall offsets |
 | 5. `converge` | `LIDAR_GATE_MAX_CORRECTION_IN` / `_RAD`, `LIDAR_RELOC_STEP_IN` / `_RAD`, `LIDAR_TAU_0` |
 | 6. `timing` (on the Nano) | `LIDAR_RELOC_ENABLED`, `LIDAR_ICP_MAX_ITERS`, frame time against the sweep |
 | 7. `voxel` | a first pick of `LIDAR_VOXEL_IN`, `LIDAR_VOXEL_ALPHA`, `LIDAR_VOXEL_BETA` (redo on motion logs) |
@@ -73,7 +73,7 @@ The page runs the same `lidar_bench` subcommands and a `lidar_bench view <run>` 
 
 - Put the C1 on a box so the scan plane is at the robot's scan height, `LIDAR_0_HEIGHT_IN` (1.5 in). Measure to the middle of the C1's window, and keep it level.
 - Mark the sensor's center (its spin axis) on the tape, and its forward direction (bearing 0). The `bearing` test checks how accurate that forward mark is.
-- Find the port with `ls /dev/ttyUSB* /dev/ttyACM*`.
+- Find the port with `ls -l /dev/serial/by-path/`. The driver refuses `/dev/ttyUSB*` and `/dev/ttyACM*` names, which can swap on a reboot, unless `--expected-serial <the C1's 32 hex digits>` is given. The recorder prints `C1 serial=…` when it starts. With two C1s, keep each in its own USB port so its by-path name stays the same.
 
 ### Frames, so the setup numbers are right
 
@@ -92,7 +92,8 @@ The page runs the same `lidar_bench` subcommands and a `lidar_bench view <run>` 
 | `wall2_bearing_deg` | bearing | a second wall, e.g. in a corner, to average and to check the 90° corner |
 | `x_in`, `y_in`, `theta_deg` | icp, converge, timing, voxel | taped field pose of the sensor |
 | `height_in` | icp… | scan height if it isn't `LIDAR_0_HEIGHT_IN` |
-| `sensor` | mount, cross, mask | sensor id, 0 or 1, picks `LIDAR_0_*` or `LIDAR_1_*` (the recorder's `--sensor` sets it) |
+| `sensor` | mount, cross, mask | which sensor, `A` or `B`, picks `LIDAR_0_*` or `LIDAR_1_*` (the recorder's `--sensor` sets it). Runs recorded before the letters say 0 or 1, read as A or B |
+| `expected_serial` | (record only) | the `--expected-serial` the recorder was given, if any |
 | `robot_pose` | mount, cross, icp… | 1 if `x_in`, `y_in`, `theta_deg` are the robot's EKF origin, not the sensor |
 | `on_robot` | mask, View | 1 if the sensor is on the robot but no pose was taped |
 
@@ -105,7 +106,7 @@ Copy the run folders to the desktop afterwards, e.g. `rsync -a nano:~/runs/ ~/ru
 The sensor sits anywhere, still.
 
 ```
-lidar_record --dev /dev/ttyUSB0 --out ~/runs/health --seconds 600 --health-only --set label=health
+lidar_record --dev /dev/serial/by-path/<port> --out ~/runs/health --seconds 600 --health-only --set label=health
 lidar_bench health ~/runs/health
 ```
 
@@ -116,7 +117,7 @@ Any dropped sweeps, read, sync or UART errors, or restarts means a cable, baud o
 Square the sensor to a wall face. The perimeter wall is the real case. Tape the perpendicular distance from the sensor center. Record 30 s at about 6, 12, 24, 48, 96 and 130 in:
 
 ```
-lidar_record --dev /dev/ttyUSB0 --out ~/runs/wall_24 --seconds 30 --set wall_in=24 --set wall_bearing_deg=0 --set label=wall_24
+lidar_record --dev /dev/serial/by-path/<port> --out ~/runs/wall_24 --seconds 30 --set wall_in=24 --set wall_bearing_deg=0 --set label=wall_24
 ```
 
 For slants, keep the sensor square and move the window instead, e.g. `--set aim_deg=30` and `--set aim_deg=60` with the same wall. Then:
@@ -137,7 +138,7 @@ lidar_bench range ~/runs/wall_*
 Square the sensor's forward mark to the field. Put a wall straight on its left, and ideally a second wall in front, in a corner:
 
 ```
-lidar_record --dev /dev/ttyUSB0 --out ~/runs/bearing --seconds 30 --set wall_bearing_deg=-90 --set wall_in=24 --set wall2_bearing_deg=0 --set label=bearing
+lidar_record --dev /dev/serial/by-path/<port> --out ~/runs/bearing --seconds 30 --set wall_bearing_deg=-90 --set wall_in=24 --set wall2_bearing_deg=0 --set label=bearing
 lidar_bench bearing ~/runs/bearing
 ```
 
@@ -154,7 +155,7 @@ Tape poses across the field and measure them from two walls. Include:
 - a couple of odd headings.
 
 ```
-lidar_record --dev /dev/ttyUSB0 --out ~/runs/pose_center --seconds 10 --set x_in=0 --set y_in=0 --set theta_deg=90 --set label=pose_center
+lidar_record --dev /dev/serial/by-path/<port> --out ~/runs/pose_center --seconds 10 --set x_in=0 --set y_in=0 --set theta_deg=90 --set label=pose_center
 lidar_bench icp --psi-deg <offset> --csv ~/runs/icp.csv ~/runs/pose_*
 ```
 
@@ -191,15 +192,15 @@ This ranks a grid of `v`, `alpha` and `beta` by failures, then error, then time,
 
 ### 8. Mount, with the sensor on the robot (about 8 poses, 10 s each)
 
-Tape the robot instead of the sensor: the EKF origin's field x and y, and the robot's heading, squared to the walls. Use poses across the field at 2 or more headings, and one along a wall. Record each with `robot_pose=1` and the sensor's id (the UI's "Robot pose" preset and Sensor box do both):
+Tape the robot instead of the sensor: the EKF origin's field x and y, and the robot's heading, squared to the walls. Use poses across the field at 2 or more headings, and one along a wall. Record each with `robot_pose=1` and the sensor, A or B (the UI's "Robot pose" preset and Sensor box do both):
 
 ```
-lidar_record --dev /dev/serial/by-id/<sensor> --sensor 0 --out ~/runs/robot_m48_m48_0 --seconds 10 \
-    --set robot_pose=1 --set x_in=-48 --set y_in=-48 --set theta_deg=0 --set label=robot_m48_m48_0
+lidar_record --dev /dev/serial/by-path/<port A> --sensor A --out ~/runs/robot_m48_m48_A --seconds 10 \
+    --set robot_pose=1 --set x_in=-48 --set y_in=-48 --set theta_deg=0 --set label=robot_m48_m48_A
 lidar_bench mount ~/runs/robot_*
 ```
 
-For each pose ICP finds the sensor's field pose, and the mount is what moves the taped robot pose there. Each run gives the median over its sweeps, and the answer is the mean over runs, done twice so the second pass starts from the first's answer. It starts from `LIDAR_n_*` for the run's sensor id, or `--mount-x`, `--mount-y` and `--mount-psi-deg` if given. A start a few inches and degrees off is fine. Runs for both sensors can go in one call, each sensor gets its own answer.
+For each pose ICP finds the sensor's field pose, and the mount is what moves the taped robot pose there. Each run gives the median over its sweeps, and the answer is the mean over runs, done twice so the second pass starts from the first's answer. It starts from `LIDAR_0_*` for sensor A or `LIDAR_1_*` for B, or `--mount-x`, `--mount-y` and `--mount-psi-deg` if given. A start a few inches and degrees off is fine. Runs for both sensors can go in one call, each sensor gets its own answer.
 
 - **`dx`, `dy`, `dpsi`** are each run's mount minus the mean. A run far off the rest has bad tape.
 - **`spread`** is the run to run standard deviation, and **`standard error`** is how well the mean is known.
@@ -207,7 +208,7 @@ For each pose ICP finds the sensor's field pose, and the mount is what moves the
 
 `icp`, `converge`, `timing`, `voxel` and View take robot-pose runs too. They place the sensor at the taped robot pose moved by the mount (the same flags or constants), and their errors are the sensor's.
 
-Runs with the sensor on the robot (`robot_pose=1` or `on_robot=1`) go through the robot's self-filter before ICP, like `LidarTransform` does: returns inside the footprint plus margin and returns at masked bearings are dropped. The footprint is `LIDAR_FOOTPRINT_*` unless `--footprint front,rear,left,right` and `--footprint-margin` are given, and the masks are `--masks-deg start:end,start:end` (none by default, since `lidarMounts()` has none yet), with `--masks-deg-1` for sensor 1 if its masks differ. Do test 11 before this one so the robot's own returns don't reach ICP.
+Runs with the sensor on the robot (`robot_pose=1` or `on_robot=1`) go through the robot's self-filter before ICP, like `LidarTransform` does: returns inside the footprint plus margin and returns at masked bearings are dropped. The footprint is `LIDAR_FOOTPRINT_*` unless `--footprint front,rear,left,right` and `--footprint-margin` are given, and the masks are `--masks-deg start:end,start:end` (none by default, since `lidarMounts()` has none yet), with `--masks-deg-1` for sensor B if its masks differ. If the run's sensor is mounted upside down (`LIDAR_0_INVERTED` or `LIDAR_1_INVERTED`), its bearings are reflected first, like `LidarTransform`, so masks are given and printed in that reflected frame. Do test 11 before this one so the robot's own returns don't reach ICP.
 
 ### 9. Both sensors agree (cross)
 
@@ -217,7 +218,7 @@ At 3 or more taped robot poses, record a robot-pose run from each sensor without
 lidar_bench cross ~/runs/robot_*
 ```
 
-For each pose, each sensor's ICP pose is moved back by its mount to a robot pose, the median over its sweeps. The table gives each sensor's robot pose against the tape, and the gap, sensor 1's robot pose seen from sensor 0's, all in the robot frame (x right, y forward). A gap that's the same at every pose is a mount error. It warns if the mean gap is past `LIDAR_COV_FLOOR_XY_IN` or `LIDAR_COV_FLOOR_RAD` and names the sensor further from the tape. Fix that one with `mount`. The mount flags apply to both sensors, so leave them off here unless both share a value.
+For each pose, each sensor's ICP pose is moved back by its mount to a robot pose, the median over its sweeps. The table gives each sensor's robot pose against the tape, and the gap, sensor B's robot pose seen from sensor A's, all in the robot frame (x right, y forward). A gap that's the same at every pose is a mount error. It warns if the mean gap is past `LIDAR_COV_FLOOR_XY_IN` or `LIDAR_COV_FLOOR_RAD` and names the sensor further from the tape. Fix that one with `mount`. The mount flags apply to both sensors, so leave them off here unless both share a value.
 
 ### 10. Scan height and level (height)
 
@@ -288,7 +289,7 @@ Every sweep goes through the robot's own `LidarPipeline` in time order: `ScanMer
 
 It prints how many frames ended in each outcome, the correction size on passing frames, the longest stretch without a passing frame, wide retries, frame time on the machine it runs on, and the end pose against `--end`. `--csv` writes one row per frame for plotting (`outcome` is the `FrameOutcome` number). The pipeline's constants are compiled in, so to try a value change `constants.h`, rebuild the bench and replay again.
 
-Give sensor 0's masks with `--masks-deg` and sensor 1's with `--masks-deg-1`. Without `--masks-deg-1`, sensor 1 uses `--masks-deg` too.
+Give sensor A's masks with `--masks-deg` and sensor B's with `--masks-deg-1`. Without `--masks-deg-1`, sensor B uses `--masks-deg` too.
 
 ## Writing the results down
 
@@ -300,4 +301,4 @@ Put every number in `shared/include/config/constants.h` on the LiDAR branch, in 
 - **`SCHED_FIFO priority 70 unavailable`.** Harmless. Run with `sudo` or `sudo setcap cap_sys_nice+ep build/lidar_record` for the real-time read thread.
 - **`no wall found in the window`.** Check `wall_bearing_deg` and `aim_deg`, or widen `--window-deg` (range defaults to 10°, bearing to 20°).
 - **`couldn't load the map`.** Pass `--map <path to field_3d_2026_2027.yaml>`. The default is the checkout's `jetson-nano/config/`.
-- **Run folder files.** `meta.txt` (setup), `sweeps.csv` (`sweep,tStartUs,tEndUs,stampUs,rangeIn,bearingRad,quality`, one row per return), `health.csv` (the driver's `LidarHealth` after every sweep).
+- **Run folder files.** `meta.txt` (setup), `sweeps.csv` (`sweep,tStartUs,tEndUs,stampUs,rangeIn,bearingRad,quality`, one row per return), `health.csv` (the driver's `LidarHealth` after every sweep, `standardErrors` last. Runs recorded before that column was added still read, with it 0).

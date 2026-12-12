@@ -72,6 +72,11 @@ int cmdHealth(const Options& opts) {
             std::printf("  %s UART/checksum errors: %llu%s\n", run.name().c_str(), static_cast<unsigned long long>(uartErrors),
                         b.uartCountersAvailable ? "" : " (UART counters not available on this adapter, checksum only)");
         }
+        const uint64_t standardErrors = b.standardErrors - a.standardErrors;
+        if (standardErrors > 0) {
+            std::printf("  %s standard-frame errors (bad framing or invalid angle, counted in read): %llu\n",
+                        run.name().c_str(), static_cast<unsigned long long>(standardErrors));
+        }
 
         periods.insert(periods.end(), runPeriods.begin(), runPeriods.end());
         jitters.insert(jitters.end(), runJitters.begin(), runJitters.end());
