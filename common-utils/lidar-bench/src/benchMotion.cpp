@@ -333,6 +333,11 @@ int cmdReplay(const Options& opts) {
     IcpBench bench(opts);
     const int64_t latencyUs = static_cast<int64_t>(opts.number("latency-us", 0.0));
     const double gain = std::clamp(opts.number("gain", 0.5), 0.0, 1.0);
+    const int64_t frameDelayUs = static_cast<int64_t>(opts.number("frame-delay-us", 0.0));
+    if (frameDelayUs < 0) {
+        std::fprintf(stderr, "--frame-delay-us can't be negative\n");
+        return 2;
+    }
 
     // every sweep of every on-robot run inside the log, in time order
     std::vector<RobotScan> scans;
@@ -423,8 +428,8 @@ int cmdReplay(const Options& opts) {
             ekf.reset(resets[nextReset]);
         }
 
-        // the frame runs with odometry up to a pose gap past the sweep's end
-        const int64_t now = static_cast<int64_t>(scan.tEndUs) + LIDAR_POSE_GAP_US;
+        // the frame runs --frame-delay-us after the sweep's end, with only the odometry the robot would have by then
+        const int64_t now = static_cast<int64_t>(scan.tEndUs) + frameDelayUs;
         advance(now);
         pipeline.addScan(scan);
         const FrameOutcome outcome = pipeline.step(now);
@@ -460,8 +465,9 @@ int cmdReplay(const Options& opts) {
 
     // outcome table, frames without a cloud left out
     const int frames = static_cast<int>(frameMs.size());
-    std::printf("%zu sweeps over %.1f s, %d frames, gain %.2f, latency %lld us\n\n", scans.size(), (lastUs - firstUs) / 1e6,
-                frames, gain, static_cast<long long>(latencyUs));
+    std::printf("%zu sweeps over %.1f s, %d frames, gain %.2f, latency %lld us, frame delay %lld us\n\n", scans.size(),
+                (lastUs - firstUs) / 1e6, frames, gain, static_cast<long long>(latencyUs),
+                static_cast<long long>(frameDelayUs));
     for (std::size_t i = 0; i < FRAME_OUTCOME_COUNT; ++i) {
         if (outcomes[i] > 0 && i != static_cast<std::size_t>(FrameOutcome::NO_CLOUD)) {
             std::printf("%-22s %7d %6.1f%%\n", frameOutcomeName(static_cast<FrameOutcome>(i)), outcomes[i], 100.0 * outcomes[i] / std::max(1, frames));

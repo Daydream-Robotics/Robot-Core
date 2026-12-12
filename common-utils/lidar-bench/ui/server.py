@@ -30,7 +30,7 @@ BENCH_FLAGS = {
     "window-deg", "gate-in", "rmin", "rmax", "psi-deg", "map", "venue", "height", "tau", "every", "sweeps-per-run",
     "max-in", "max-deg", "tol-in", "tol-deg", "offset-in", "offset-deg", "passes", "from", "to", "step", "near-in",
     "margin-deg", "bin-deg", "min-share", "mount-x", "mount-y", "mount-psi-deg", "masks-deg", "masks-deg-1",
-    "footprint", "footprint-margin", "ekf-log", "range-ms", "step-ms", "latency-us", "gain", "start", "end",
+    "footprint", "footprint-margin", "ekf-log", "range-ms", "step-ms", "latency-us", "gain", "frame-delay-us", "start", "end",
 }
 
 # flags that name a file or folder lidar_bench reads. They must be inside the runs folder, the Robot-Core checkout or

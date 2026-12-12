@@ -284,7 +284,7 @@ lidar_bench replay --ekf-log ~/logs/ekf/ekf_20261212_103000 --start -48,-48,90 -
     --latency-us 12000 --csv replay.csv ~/runs/drive_sA ~/runs/drive_sB
 ```
 
-Every sweep goes through the robot's own `LidarPipeline` in time order: `ScanMerger` and deskew, both voxel passes, the adaptive threshold, the local map, ICP, every gate, the heading check, the wide retry and relocalization. Odometry is fed in up to `LIDAR_POSE_GAP_US` past each sweep's end, as if the frame ran just after it. `--latency-us` is subtracted from the LiDAR stamps like `LidarConfig::latencyUs`, on top of the `latency_us` the runs were recorded with.
+Every sweep goes through the robot's own `LidarPipeline` in time order: `ScanMerger` and deskew, both voxel passes, the adaptive threshold, the local map, ICP, every gate, the heading check, the wide retry and relocalization. Each frame runs `--frame-delay-us` (0) after its sweep's end, with odometry fed in only up to then, so deskew and the guess get what the robot would have and extrapolate at most `LIDAR_POSE_EXTRAPOLATE_US` past it. Raise it to how long the robot takes from a sweep's end to the frame, once that's known. `--latency-us` is subtracted from the LiDAR stamps like `LidarConfig::latencyUs`, on top of the `latency_us` the runs were recorded with.
 
 `main_ekf_` is stood in for: odometry moved to the start pose (`--start`, or the last pose reset in the log's `reset.csv`), and each published measurement pulls it `--gain` (0.5) of the way to itself. Resets in `reset.csv` during the drive are applied at their time. It isn't `FullEkf`, so it checks the LiDAR side, not the filter's tuning.
 
