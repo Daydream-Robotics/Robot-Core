@@ -3,7 +3,6 @@
 #include <cstdint>
 #include <vector>
 
-#include "perception/lidar/lidarDriver.hpp"
 #include "perception/lidar/lidarTypes.hpp"
 
 /**
@@ -31,7 +30,7 @@ struct LidarRobotFootprint {
  * @brief One sensor's mount and self-filter settings.
  */
 struct LidarMount {
-    uint8_t sensorId = 0; ///< matches Scan::sensorId
+    LidarSensor sensorId = LidarSensor::A; ///< matches Scan::sensorId
     double xIn = 0.0; ///< sensor position, robot frame, sideways (+X at heading 0) (in)
     double yIn = 0.0; ///< sensor position, robot frame, forward (+Y at heading 0) (in)
     double psiRad = 0.0; ///< sensor yaw in the robot frame, CW+, includes the C1's 0 deg offset (rad)
@@ -42,12 +41,13 @@ struct LidarMount {
 
     std::vector<LidarBearingMask> blockedBearings; ///< bearings occluded by the robot
     LidarRobotFootprint footprint; ///< points inside are dropped
+    bool inverted = false; ///< reflect raw bearings before masking and yaw
 };
 
 /**
  * @brief Every sensor's mount and self-filter settings, from the [LIDAR] section of constants.h.
  *
- * @return std::vector<LidarMount> One mount per sensor, in sensorId order.
+ * @return std::vector<LidarMount> One mount per sensor, in sensorId order (A, B).
  */
 std::vector<LidarMount> lidarMounts();
 
@@ -75,7 +75,7 @@ private:
     /**
      * @brief Checks a sensor-frame bearing against the blocked ranges.
      *
-     * @param bearingRad Bearing in the sensor frame (rad, CW+).
+     * @param bearingRad Raw SDK bearing (rad), before mount inversion.
      * @return bool True if blocked.
      */
     bool masked(double bearingRad) const;

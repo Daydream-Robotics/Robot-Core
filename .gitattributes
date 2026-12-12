@@ -17,3 +17,4 @@ v5-brain/common.mk linguist-vendored
 v5-brain/Makefile linguist-vendored
 
 jetson-nano/external/** linguist-vendored
+jetson-nano/external/patches/*.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab
