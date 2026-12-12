@@ -9,6 +9,7 @@
 
 #include "config/linkConstants.hpp"
 #include <cstddef>
+#include <cstdint>
 
 /* - - - - - - - - - - - - - - [PORTS] - - - - - - - - - - - - - - */
 
@@ -32,8 +33,8 @@ constexpr double PERPENDICULAR_TRACKING_WHEEL_OFFSET = 0.0; // positive is behin
 /* - - - - - - - - - - - - - - [ROBOT DIMS] - - - - - - - - - - - - - - */
 
 constexpr double DRIVE_WHEEL_DIAMETER_INCHES = 3.25;
-constexpr double DRIVE_GEAR_RATIO = 450.0/600.0; //450 rpm wheel / 600 rpm cartridge
-constexpr double TRACK_WIDTH = 10.5; // integration value, inches; odomUpdates used a 2-inch placeholder. Verify on robot.
+constexpr double DRIVE_GEAR_RATIO = 450.0/600.0; // 450 rpm wheel / 600 rpm cartridge
+constexpr double TRACK_WIDTH = 10.5; // drive wheel track width (in), also used by the Nano's MPC
 
 /* - - - - - - - - - - - - - - [DRIVE] - - - - - - - - - - - - - - */
 
@@ -96,6 +97,25 @@ constexpr double TURN_KI_THRESHOLD = 15.0;
 
 /* - - - - - - - - - - - - - - [Motion Controllers] - - - - - - - - - - - - - - */
 constexpr double END_TOLERANCE = 0.5;
+
+/* - - - - - - - - - - - - - - [NANO IMU] - - - - - - - - - - - - - - */
+// BNO085 on the Nano's I2C bus (jetson-nano/src/localization/imu/bno085.cpp)
+
+constexpr int NANO_IMU_RATE_HZ = 100; // game rotation vector report rate requested from the chip (Hz)
+constexpr double NANO_IMU_HISTORY_SEC = 1.0; // how far back headingIncrement() can look (s)
+constexpr int NANO_IMU_MAX_READ_ERRORS = 10; // consecutive read errors before recover()
+constexpr int NANO_IMU_RESET_ATTEMPTS = 3; // chip resets tried in a row by recover() before giving up until the next error streak
+constexpr int NANO_IMU_POLL_HZ = 400; // how often the read thread checks for a packet, sample times are good to about half of 1 / this
+constexpr int NANO_IMU_REPORT_TIMEOUT_MS = 200; // no heading report for this long means the chip is stuck, so recover()
+constexpr std::size_t NANO_IMU_SYNC_WINDOW = 100; // heading reports the clock sync fits over, 1 s at 100 Hz
+constexpr std::size_t NANO_IMU_SYNC_MIN_SAMPLES = 10; // reports before the clock sync is used, until then each report keeps its poll-period guess
+constexpr int NANO_IMU_MAX_EXTRAPOLATE_US = 15000; // how far past the newest sample thetaAt() extrapolates (us). with clock-synced times the newest report can be a report period plus a poll period (12.5 ms) before the EKF's query, plus margin
+constexpr double NANO_IMU_MIN_EXTRAPOLATE_SPAN = 0.5; // shortest span thetaAt() takes the extrapolation rate over, in report periods. closer samples would multiply a tiny step many times
+constexpr unsigned NANO_IMU_ACCURACY_TRUSTED = 2; // report accuracy needed for valid data (0 unreliable, 1 low, 2 medium, 3 high)
+constexpr double NANO_IMU_YAW_SIGN = 1.0; // 1 with the chip's Z up, -1 if the board is mounted upside down
+constexpr bool NANO_IMU_SAVE_CALIBRATION = true; // save the chip's calibration to its own flash once it's trusted
+
+/* - - - - - - - - - - - - - - [PATH FOLLOWING] - - - - - - - - - - - - - - */
 constexpr double PATH_SEARCH_AHEAD = 6.0; // in, how far past the last progress the closest-point search looks
 
 /* - - - - - - - - - - - - - - [NANO] - - - - - - - - - - - - - - */
@@ -106,6 +126,8 @@ constexpr const char* NANO_LINK_DEVICE = "/dev/ttyACM1"; // brain USB port, or t
 constexpr int NANO_LINK_BAUD = 921600; // RS-485 baud, ignored over USB
 constexpr int NANO_DE_GPIO = -1; // sysfs GPIO for the RS-485 DE and /RE pins, -1 = none
 constexpr const char* NANO_PATH_FILE = "path.jerryio.txt"; // JerryIO path file, relative to where the program runs
+constexpr int NANO_START_RETRY_MS = 1000; // wait between tries when the link or IMU won't start (ms)
+constexpr int NANO_IMU_START_TRIES = 5; // tries to start the IMU before running without it, odom_ekf_ then uses the wheels only
 constexpr int BRAIN_LINK_PORT = 0; // brain smart port of the RS-485 link, ignored over USB. not confirmed yet
 
 /* - - - - - - - - - - - - - - [MPC] - - - - - - - - - - - - - - */
@@ -118,16 +140,20 @@ constexpr double MPC_SAMPLE_PERIOD = 0.02; // control step (s)
 constexpr double MPC_COMMAND_DELAY = 0.01; // s from solving to the brain applying the command (it goes out with the next state)
 
 // motor model at the wheel: omega_dot = -a*omega + b*V
-constexpr double MPC_MOTOR_A = 16.7211; // motor time-constant (1/s)
-constexpr double MPC_MOTOR_B = 71.3105; // motor gain constant (rad/s^2 per V)
+// a doesn't depend on the gear ratio, b scales with it (identifyMotorModel fits b on motor speed * gear ratio)
+// fit on the 450 rpm diff / H drive bot
+constexpr double MPC_MOTOR_A = 9.1; // motor time-constant (1/s)
+constexpr double MPC_MOTOR_B = 41.0; // motor gain constant (rad/s^2 per V)
 
 // reference generation
-constexpr double MPC_A_MAX = 60.0; // max accel/decel of the reference (in/s^2)
-constexpr double MPC_V_REF_MIN = 3.0; // reference speed floor (in/s)
+constexpr double MPC_A_MAX = 85.0; // max accel/decel of the reference (in/s^2)
+constexpr double MPC_REF_MAX_LAG_IN = 1.0; // robot more than this far behind the reference: move the trajectory clock back so the plan is only this far ahead (in)
+constexpr double MPC_REF_REPLAN_DV = 15.0; // planned speed this far above the measured speed: replan from the robot's speed (in/s)
+constexpr double MPC_A_LAT_MAX = 80.0; // max sideways accel in corners (in/s^2), every drive and heading mode: caps corner speed at sqrt(a_lat / curvature)
 
 // cost weights
-constexpr double MPC_P_X = 200.0; // output weight for x
-constexpr double MPC_P_Y = 200.0; // output weight for y
+constexpr double MPC_P_X = 300.0; // output weight for x
+constexpr double MPC_P_Y = 300.0; // output weight for y
 constexpr double MPC_P_THETA = 60.0; // output weight for theta
 constexpr double MPC_Q_U = 0.1; // input change penalty
 constexpr double MPC_Q_ZERO_MULT = 2.0; // multiplier for the first input change penalty
@@ -138,14 +164,119 @@ constexpr double MPC_P_FINAL_MULT = 20.0; // multiplier for the last output weig
 constexpr double MPC_V_MAX = 12.0; // max drive voltage (V)
 constexpr double MPC_DELTA_U_MAX = 8.0; // max voltage increase per step (V)
 constexpr double MPC_DELTA_U_MIN = -8.0; // max voltage decrease per step (V)
-constexpr double MPC_X_FIELD_MAX = 72.0; // max |x| on the field (in), field center origin
-constexpr double MPC_Y_FIELD_MAX = 72.0; // max |y| on the field (in), field center origin
+constexpr double MPC_X_FIELD_MAX = 200.0; // max |x| from field center (in), past the 72in field edge so the bound stays inactive
+constexpr double MPC_Y_FIELD_MAX = 200.0; // max |y| from field center (in), past the 72in field edge so the bound stays inactive
 constexpr double MPC_OMEGA_WHEEL_MAX = 100.0; // max wheel speed (rad/s)
+
+/* - - - - - - - - - - - - - - [MPC X DRIVE] - - - - - - - - - - - - - - */
+// used by the Nano's MPC when it runs kinematics::XDrive. group order FL, FR, BL, BR (see mpc/drivetrain.hpp)
+// PLACEHOLDERS until the X drive is built: measure the geometry, identify a and b per wheel
+// the motor model is the diff drive's, geared from its ratio to XDRIVE_GEAR_RATIO
+constexpr double XDRIVE_WHEEL_DIAMETER_INCHES = 3.25; // omni wheel diameter (in)
+constexpr double XDRIVE_GEAR_RATIO = 450.0/600.0; // 450 rpm wheel / 600 rpm cartridge
+constexpr double XDRIVE_RHO = 7.0; // robot center to each wheel's contact point (in)
+constexpr double XDRIVE_MOTOR_A = MPC_MOTOR_A; // motor time-constant per wheel (1/s)
+constexpr double XDRIVE_MOTOR_B = MPC_MOTOR_B * XDRIVE_GEAR_RATIO / DRIVE_GEAR_RATIO; // motor gain constant per wheel (rad/s^2 per V)
+
+/* - - - - - - - - - - - - - - [MPC H DRIVE] - - - - - - - - - - - - - - */
+// used by the Nano's MPC when it runs kinematics::HDrive. group order L, R, strafe (see mpc/drivetrain.hpp)
+// positive strafe voltage must push the robot left, reverse the strafe motor on the brain if it doesn't
+// side groups use the measured diff drive fit (same 450 rpm bot), the strafe group is still a PLACEHOLDER: identify a and b on the robot
+// the motor model is the diff drive's, geared from its ratio to each group's ratio
+constexpr double HDRIVE_WHEEL_DIAMETER_INCHES = 3.25; // side wheel diameter (in)
+constexpr double HDRIVE_GEAR_RATIO = 450.0/600.0; // side wheel rpm / cartridge rpm
+constexpr double HDRIVE_STRAFE_GEAR_RATIO = 600.0/600.0; // strafe wheel rpm / cartridge rpm
+constexpr double HDRIVE_TRACK_WIDTH = 10.5; // side wheel track width (in)
+constexpr double HDRIVE_STRAFE_WHEEL_DIAMETER_INCHES = 3.25; // strafe wheel diameter (in)
+constexpr double HDRIVE_STRAFE_OFFSET = 0.0; // strafe wheel forward offset from the robot center (in)
+constexpr double HDRIVE_SIDE_MOTOR_A = MPC_MOTOR_A; // side groups motor time-constant (1/s)
+constexpr double HDRIVE_SIDE_MOTOR_B = MPC_MOTOR_B * HDRIVE_GEAR_RATIO / DRIVE_GEAR_RATIO; // side groups motor gain constant (rad/s^2 per V)
+constexpr double HDRIVE_STRAFE_MOTOR_A = MPC_MOTOR_A; // strafe group motor time-constant (1/s), TODO: identify on the robot
+constexpr double HDRIVE_STRAFE_MOTOR_B = MPC_MOTOR_B * HDRIVE_STRAFE_GEAR_RATIO / DRIVE_GEAR_RATIO; // strafe group motor gain constant (rad/s^2 per V), TODO: identify on the robot
 
 enum class DriveType {
     SPLIT_ARCADE,
     TANK
 };
 
+/* - - - - - - - - - - - - - - [ODOM EKF] - - - - - - - - - - - - - - */
+// starting values from the EKF design doc, tune with robot logs (jetson-nano/src/localization/ekf/odomEkf.cpp)
+
+// process noise, how fast the velocities can change between cycles
+constexpr double ODOM_EKF_ACCEL_SIGMA = 600.0; // linear acceleration std dev (in/s^2)
+constexpr double ODOM_EKF_ANG_ACCEL_SIGMA = 200.0; // angular acceleration std dev (rad/s^2)
+constexpr double ODOM_EKF_MAX_DT = 0.1; // longer gap between cycles is a link stall (s), velocity uncertainty is reopened
+
+// measurement noise per row, sigma = SIGMA_PER_IN * |ds| + FLOOR (+ IME turn term)
+constexpr double ODOM_EKF_TRACKING_SIGMA_PER_IN = 0.01; // tracking wheel error per inch of travel
+constexpr double ODOM_EKF_TRACKING_SIGMA_FLOOR = 0.002; // tracking wheel error when still (in), encoder resolution
+constexpr double ODOM_EKF_IME_SIGMA_PER_IN = 0.05; // drive IME error per inch of travel, drive wheels slip
+constexpr double ODOM_EKF_IME_SIGMA_PER_OMEGA = 0.01; // extra IME error per rad/s of turn rate (in), wheel scrub in turns
+constexpr double ODOM_EKF_IME_SIGMA_FLOOR = 0.005; // drive IME error when still (in)
+constexpr double ODOM_EKF_IME_SIGMA_PER_ACCEL = 1e-4; // extra IME error per in/s^2 of forward acceleration (in), placeholder, 0.02 in at 200 in/s^2
+// TODO (#193): retune on the robot, these are the BNO055's integrated-gyro values. The BNO085 game
+// rotation vector's increment error is mostly heading jitter plus drift (about 0.5 deg/min, 1.5e-4 rad/s)
+constexpr double ODOM_EKF_IMU_NOISE_DENSITY = 2.4e-4; // IMU increment noise (rad/sqrt(s)), heading sigma = this * sqrt(dt)
+constexpr double ODOM_EKF_IMU_BIAS_SIGMA = 0.005; // IMU heading drift (rad/s), heading sigma += this * dt
+
+// per-row outlier gate on nu^2 / S, chi-squared 1 DOF at 99%
+constexpr double ODOM_EKF_ROW_GATE = 6.63;
+
+/* - - - - - - - - - - - - - - [ODOM INPUTS] - - - - - - - - - - - - - - */
+// link sample -> OdomInputs (jetson-nano/src/localization/ekf/odomInputs.cpp)
+
+// slots in the link config, TODO: confirm against the config the Nano sends the brain
+constexpr int ODOM_LEFT_GROUP = 0; // left drive motor group
+constexpr int ODOM_RIGHT_GROUP = 1; // right drive motor group
+constexpr int ODOM_PAR_WHEEL = 0; // parallel tracking wheel rotation sensor
+constexpr int ODOM_PERP_WHEEL = 1; // perpendicular tracking wheel rotation sensor
+
+// sanity limits, faster than this can't be real motion
+constexpr double ODOM_INPUT_MAX_SPEED = 200.0; // in/s, 2 in per 10 ms
+constexpr double ODOM_INPUT_MAX_OMEGA = 20.0; // rad/s
+constexpr double ODOM_INPUT_STALL_DT = 0.8 * NANO_IMU_HISTORY_SEC; // s, longest gap the adapter bridges
+
+
+/* - - - - - - - - - - - - - - [FULL EKF] - - - - - - - - - - - - - - */
+// starting guesses, tune with robot logs (jetson-nano/src/localization/ekf/fullEkf.cpp)
+
+// extra process noise per predict, for what odometry can't see (collisions, being pushed)
+constexpr double FULL_EKF_Q_EXTRA_XY_SIGMA = 0.01; // per-cycle position std dev (in)
+constexpr double FULL_EKF_Q_EXTRA_THETA_SIGMA = 0.0005; // per-cycle heading std dev (rad)
+
+// update gate on d^2 = nu^T S^-1 nu, chi-squared 3 DOF at 99%
+constexpr double FULL_EKF_GATE = 11.34;
+
+// floor on the KISS-ICP measurement covariance
+constexpr double FULL_EKF_ICP_MIN_XY_SIGMA = 0.25; // position std dev (in)
+constexpr double FULL_EKF_ICP_MIN_THETA_SIGMA = 0.005; // heading std dev (rad), about 0.3 deg
+
+// recovery: after this many consecutive gate rejections, P is raised to the recovery covariance
+constexpr int FULL_EKF_RECOVERY_REJECTS = 5; // about 0.5 s of ICP
+constexpr double FULL_EKF_RECOVERY_XY_SIGMA = 12.0; // recovery position std dev (in)
+constexpr double FULL_EKF_RECOVERY_THETA_SIGMA = 0.26; // recovery heading std dev (rad)
+
+// history for late measurements, about 1 s at 10 ms cycles
+constexpr int FULL_EKF_HISTORY_SIZE = 100;
+
+// start pose covariance for setPose() at a known start position
+constexpr double FULL_EKF_INIT_XY_SIGMA = 1.0; // start position std dev (in)
+constexpr double FULL_EKF_INIT_THETA_SIGMA = 0.035; // start heading std dev (rad), about 2 deg
+
+/* - - - - - - - - - - - - - - [EKF LOOP] - - - - - - - - - - - - - - */
+// runs both EKFs on the Nano and feeds main_ekf_ to the MPC (jetson-nano/src/localization/ekf/ekfLoop.cpp)
+
+constexpr int EKF_LOOP_RATE_HZ = 100; // EKF cycle rate (Hz), the MPC runs at 1 / MPC_SAMPLE_PERIOD
+constexpr int64_t EKF_POSE_MAX_AGE_US = 30000; // normal pose age: link latency + up to two 10 ms periods, the EKF tick wait and the time since the last step (us)
+constexpr int64_t EKF_POSE_AGE_WARN_US = 1000000; // at most one pose-age warning per this long (us)
+constexpr int64_t EKF_STALE_US = 100000; // no sample, or no main_ekf_ update, for this long means unhealthy, so the MPC stops (us)
+
+
+/* - - - - - - - - - - - - - - [LIDAR] - - - - - - - - - - - - - - */
+// starting values from the LiDAR plan's parameter table; tune with the simulator and robot logs
+
+constexpr double LIDAR_TAU_0 = 6.0;       // starting ICP max match distance before any data (in)
+constexpr double LIDAR_DELTA_MIN = 0.5;   // ICP corrections smaller than this are ignored by the adaptive threshold (in)
+constexpr double LIDAR_R_MAX = 204.0;     // max range considered, ~ diagonal of a 12 ft field (in)
 
 #endif

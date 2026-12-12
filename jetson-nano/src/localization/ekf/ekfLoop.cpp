@@ -1,0 +1,177 @@
+#include "localization/ekf/ekfLoop.hpp"
+
+#include <chrono>
+#include <iostream>
+
+#include "config/constants.h"
+
+/**
+ * @brief Current Nano steady_clock time, the same clock as the link samples.
+ *
+ * @return int64_t Time (us).
+ */
+static int64_t nowUs() {
+    return std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+EkfLoop::EkfLoop(SerialLink& link, const BNO085& imu)
+    : m_link(link),
+      m_imu(imu),
+      m_main(FullEkfNoise{}) {
+    // every odom_ekf_ step moves main_ekf_ forward by the same increment
+    m_odom.onIncrement([this](const PoseIncrement& inc) {
+        m_main.predict(inc);
+    });
+}
+
+EkfLoop::~EkfLoop() {
+    stop();
+}
+
+bool EkfLoop::start(const Pose& startPose) {
+    if (m_running) {
+        return false;
+    }
+
+    // seed main_ekf_ at the start pose, reset() goes back to it at each auton start
+    m_startPose = startPose;
+    reset();
+
+    // forget any sample from before the start
+    m_adapter.reset();
+    m_seeded = true;
+
+    m_running = true;
+    m_thread = std::thread(&EkfLoop::run, this);
+    return true;
+}
+
+void EkfLoop::stop() {
+    // run() exits after its current cycle
+    m_running = false;
+
+    // the destructor calls this even if start() never ran
+    if (m_thread.joinable()) {
+        m_thread.join();
+    }
+
+    // no pose for the MPC once stopped
+    m_seeded = false;
+}
+
+std::optional<StampedPose> EkfLoop::mainPose(int64_t nowUs) const {
+    // read once, cycle() can write it at any time
+    const int64_t lastSampleUs = m_lastSampleUs;
+
+    // unhealthy: not started, link down, no sample yet, or the EKF stopped getting samples
+    if (!m_seeded || !m_link.linkUp() || lastSampleUs == 0 || nowUs - lastSampleUs > EKF_STALE_US) {
+        return std::nullopt;
+    }
+
+    // read once so the stamp checked is the one returned
+    const StampedPose latest = m_main.latest();
+
+    // if main_ekf_ stopped getting increments return nullopt (a still robot still moves the stamp forward)
+    if (nowUs - latest.tUs > EKF_STALE_US) {
+        return std::nullopt;
+    }
+
+    return latest;
+}
+
+Twist EkfLoop::odomTwist() const {
+    return m_odom.twist();
+}
+
+void EkfLoop::run() {
+    const std::chrono::microseconds period = std::chrono::microseconds(1000000 / EKF_LOOP_RATE_HZ);
+    std::chrono::steady_clock::time_point next = std::chrono::steady_clock::now();
+
+    while (m_running) {
+        cycle();
+
+        // fixed ticks, so the time cycle() takes doesn't slow the rate
+        next += period;
+
+        // after a stall, restart the ticks from now
+        if (std::chrono::steady_clock::now() > next) {
+            next = std::chrono::steady_clock::now();
+        }
+        std::this_thread::sleep_until(next);
+    }
+}
+
+void EkfLoop::cycle() {
+    // nothing from the brain yet
+    const std::optional<SerialLink::Sample> sample = m_link.latestSample();
+    if (!sample) {
+        return;
+    }
+
+    // newest sample time, for mainPose()'s stale check
+    if (sample->tNanoUs > m_lastSampleUs) {
+        m_lastSampleUs = sample->tNanoUs;
+    }
+
+    // the adapter skips repeats and restarts after a stall, onIncrement then feeds main_ekf_
+    const std::optional<OdomInputs> inputs = m_adapter.convert(*sample, m_imu);
+    if (inputs != std::nullopt) {
+        m_odom.step(*inputs);
+    }
+}
+
+void EkfLoop::reset() {
+    // seed main_ekf_ at the start pose with the known start uncertainty
+    const Eigen::Matrix3d cov = Eigen::Vector3d(FULL_EKF_INIT_XY_SIGMA * FULL_EKF_INIT_XY_SIGMA,
+                                                FULL_EKF_INIT_XY_SIGMA * FULL_EKF_INIT_XY_SIGMA,
+                                                FULL_EKF_INIT_THETA_SIGMA * FULL_EKF_INIT_THETA_SIGMA).asDiagonal();
+    // stamped at the newest sample, so the first increment after the reset starts at the stamp and isn't dropped.
+    // before the first sample, now
+    const int64_t lastSampleUs = m_lastSampleUs;
+    const StampedPose pose = {lastSampleUs != 0 ? lastSampleUs : nowUs(), m_startPose, cov};
+
+    // also clears main_ekf_'s history and queued measurements
+    m_main.setPose(pose);
+}
+
+std::optional<Pose> EkfLoop::latestPose() const {
+    // same clock as the link samples and main_ekf_'s stamps
+    const int64_t timeUs = nowUs();
+
+    // unhealthy or not started yet
+    const std::optional<StampedPose> stamped = mainPose(timeUs);
+    if (!stamped) {
+        return std::nullopt;
+    }
+
+    // if the pose is older than EKF_POSE_MAX_AGE_US, count it
+    const int64_t ageUs = timeUs - stamped->tUs;
+    if (ageUs > EKF_POSE_MAX_AGE_US) {
+        ++m_ageWarnsSinceLog;
+
+        // if nothing was printed yet or the last warning was EKF_POSE_AGE_WARN_US ago, print it with the count and reset the count
+        if (m_lastAgeWarnUs == 0 || timeUs - m_lastAgeWarnUs >= EKF_POSE_AGE_WARN_US) {
+            std::cerr << "EKF pose is " << ageUs << " us old, over the " << EKF_POSE_MAX_AGE_US << " us limit ("
+                      << m_ageWarnsSinceLog << " since the last warning)\n";
+            m_lastAgeWarnUs = timeUs;
+            m_ageWarnsSinceLog = 0;
+        }
+    }
+
+    return stamped->pose;
+}
+
+std::function<std::optional<Pose>()> EkfLoop::poseSource() {
+    // PathFollower calls this every MPC step
+    return [this]() {
+        return latestPose();
+    };
+}
+
+std::function<void()> EkfLoop::resetCallback() {
+    // Autonomous calls this at the start of each auton
+    return [this]() {
+        reset();
+    };
+}

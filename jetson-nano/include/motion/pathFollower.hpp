@@ -18,7 +18,7 @@ class PathFollower {
         /**
          * @brief Initializes the tracker with a motion controller
          * @param controller Motion controller to use to compute motor speeds
-         * @param link Brain link: drive speeds and battery in, drive commands out
+         * @param link Brain link: drive speeds and battery in, drive commands out, one slot per RobotDrive group
          * @param poseSource Where the robot's pose comes from (see Pose for the frame)
          */
         PathFollower(MotionController& controller, SerialLink& link, PoseSource poseSource);
@@ -26,6 +26,7 @@ class PathFollower {
 
         /**
          * @brief Loads new trajectory and resets parameters
+         * @note If the drive is still running from the last path, the controller keeps its last command (startPath()), otherwise it resets fully
          * @param path Splined path containing information along the path. must outlive the follower's use of it
          * @param flag Direction of travel
          */
@@ -34,11 +35,12 @@ class PathFollower {
         /**
          * @brief Executes a single clock step of the tracking controller
          * @returns Boolean true if path has reached the end of the path within tolerance
+         * @note Doesn't stop the drive at the end of the path, the last command keeps running. Call stop() after the last path
          */
         bool step();
 
         /**
-         * @brief Stops both drive groups (STOP, using the group's brake mode)
+         * @brief Stops every drive group (STOP, using the group's brake mode)
          */
         void stop();
 
@@ -58,4 +60,6 @@ class PathFollower {
         bool m_isFinished = false; /**< Boolean true if end of path reached */
 
         PathFlag flag = PathFlag::FORWARDS; /**< Direction config parameter */
+
+        bool m_driveStopped = true; ///< true if the last thing sent to the drive was STOP
 };

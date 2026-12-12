@@ -1,11 +1,12 @@
 #include <chrono>
 #include <iostream>
-#include <optional>
 #include <thread>
 #include <vector>
 
 #include "autonomous/autonomous.hpp"
 #include "config/constants.h"
+#include "localization/ekf/ekfLoop.hpp"
+#include "localization/imu/bno085.hpp"
 #include "localization/odometry.hpp"
 #include "motion/control/mpc.hpp"
 #include "motion/pathFollower.hpp"
@@ -16,21 +17,6 @@
 // The Nano runs everything: it reads the brain's STATE through SerialLink, runs the path
 // following controller and sends drive commands back in COMMAND. the brain only does I/O.
 
-/**
- * @brief the robot's latest pose, for the path follower
- *
- * the pose estimate (EKF) runs on the Nano but isn't part of this program yet.
- * replace the body with the EKF's latest pose: same frame as Pose (+x forward, +y left,
- * theta 0 along +y and pi/2 along +x) and the same field frame as the JerryIO paths
- * (seeded from the start pose Path::buildAllPathsFromJerryIO returns).
- * until then it returns nothing and the robot holds still
- *
- * @returns latest pose, or nothing if there isn't a good one
- */
- // TODO: remove this when EKF is addded
-static std::optional<Pose> latestPose() {
-    return std::nullopt;
-}
 
 int main() {
     // link and path file settings are in config/constants.h ([NANO])
@@ -45,18 +31,55 @@ int main() {
     const SerialProtocol::Transport transport = NANO_LINK_USE_USB ? SerialProtocol::Transport::USB : SerialProtocol::Transport::RS485;
     SerialLink link(NANO_LINK_DEVICE, NANO_LINK_BAUD, NANO_DE_GPIO, packets::buildLinkConfig(), transport);
 
+    BNO085 imu(BNO085::Config{});
+    EkfLoop ekfLoop(link, imu);
+
     // motion controllers (tuning in config/constants.h).
     MPC mpc;
-    PathFollower pathFollower(mpc, link, latestPose);
-    Autonomous autonomous(pathFollower, link, paths, pathFlags);
 
-    if (!link.start()) {
-        std::cerr << "Could not start the brain link\n";
-        return 1;
-    }
+    // main_ekf_'s pose in the field frame for the MPC
+    PathFollower pathFollower(mpc, link, ekfLoop.poseSource());
+
+    // reseeds main_ekf_ at the start pose when each auton starts
+    Autonomous autonomous(pathFollower, link, paths, pathFlags, ekfLoop.resetCallback());
+
     installShutdownHandlers();
 
+    // keep trying until the brain link opens
+    while (!link.start()) {
+        if (shutdownRequested()) {
+            return 0;
+        }
+        std::cerr << "Could not start the brain link, retrying\n";
+        std::this_thread::sleep_for(std::chrono::milliseconds(NANO_START_RETRY_MS));
+    }
+
+    // heading for odom_ekf_, tried NANO_IMU_START_TRIES times. if it never starts, run without it, odom_ekf_ marks
+    // the IMU invalid every cycle and uses the wheels, so a loose IMU cable doesn't stop the auton
+    bool imuStarted = false;
+    for (int attempt = 1; attempt <= NANO_IMU_START_TRIES && !imuStarted; ++attempt) {
+        if (shutdownRequested()) {
+            return 0;
+        }
+        imuStarted = imu.start();
+        if (!imuStarted && attempt < NANO_IMU_START_TRIES) {
+            std::cerr << "Could not start the BNO085 (try " << attempt << " of " << NANO_IMU_START_TRIES << "), retrying\n";
+            std::this_thread::sleep_for(std::chrono::milliseconds(NANO_START_RETRY_MS));
+        }
+    }
+    if (!imuStarted) {
+        std::cerr << "WARNING: the BNO085 didn't start after " << NANO_IMU_START_TRIES
+                  << " tries, running without the IMU (odometry heading from the wheels only)\n";
+    }
+
+    // start main_ekf_ at the auton's first pose
+    ekfLoop.start(startPose);
+
     autonomous.run();
+
+    // stop the loop before the IMU it reads
+    ekfLoop.stop();
+    imu.stop();
 
     // give the link a few ticks to send the final stop
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
