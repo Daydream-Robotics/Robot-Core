@@ -62,6 +62,18 @@ public:
     bool toggleThere() const;
 
     /**
+     * @brief Spins the toggle at TOGGLE_MV one way until it's told otherwise.
+     *
+     * @param forward true spins forward, false backward.
+     */
+    void toggleSpin(bool forward);
+
+    /**
+     * @brief Stops the toggle with its brake mode.
+     */
+    void toggleStop();
+
+    /**
      * @brief Spins the claw one way at CLAW_MV or stops it.
      *
      * @param direction Which way to spin.

@@ -49,6 +49,13 @@ class PathFollower {
         bool setTurn(double targetTheta);
 
         /**
+         * @brief setTurn() to the robot's heading plus an angle
+         * @param deltaTheta Angle to turn (rad), clockwise positive. the turn takes the shorter way round to the heading
+         * @returns false if there's no pose, so the turn didn't start
+         */
+        bool setTurnBy(double deltaTheta);
+
+        /**
          * @brief Executes a single clock step of the tracking controller
          * @returns Boolean true if the path, straight or turn is done
          * @note Doesn't stop the drive at the end, the last command keeps running. Call stop() after the last one

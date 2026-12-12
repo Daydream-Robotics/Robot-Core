@@ -72,6 +72,14 @@ bool PathFollower::setTurn(double targetTheta) {
     return true;
 }
 
+bool PathFollower::setTurnBy(double deltaTheta) {
+    const std::optional<Pose> pose = m_poseSource();
+    if (!pose) {
+        return false;
+    }
+    return setTurn(pose->theta + deltaTheta);
+}
+
 void PathFollower::stop() {
     for (std::size_t j = 0; j < packets::DRIVE_GROUPS; j++) {
         m_link.setGroup(packets::driveSlot(j), packets::GroupMode::STOP, 0);

@@ -43,9 +43,10 @@ constexpr int DEADZONE = 2;
 /* - - - - - - - - - - - - - - [CASCADE] - - - - - - - - - - - - - - */
 
 constexpr double CASCADE_MIN_DEG = 0.0; // lowest height, motor degrees from where it sat at startup
-constexpr double CASCADE_MAX_DEG = 2150.0; // highest height (motor deg)
+constexpr double CASCADE_MAX_DEG = 950.0; // highest height (motor deg)
 constexpr int CASCADE_MANUAL_MV = 12000; // voltage while an up or down button is held (mV)
 constexpr int CASCADE_AUTO_RPM = 200; // speed of a tap to max or min (rpm), the gearset's max: green 200, red 100, blue 600
+constexpr double CASCADE_DOWN_SCALE = 0.75; // speed going down as a share of going up, for holds, taps and auton moves
 constexpr bool CASCADE_LIMITS_ENABLED = true; // if true holding a button stops at CASCADE_MIN_DEG and CASCADE_MAX_DEG
 constexpr bool CASCADE_TAP_ENABLED = true; // if true a tap goes to max or min, if false a tap just moves while held
 constexpr int CASCADE_TAP_MS = 180; // a press released before this is a tap to max or min (ms)
@@ -176,6 +177,7 @@ constexpr double AUTON_TURN_TOLERANCE_RAD = 0.02; // heading within this of the 
 constexpr double AUTON_TURN_SETTLE_RAD_S = 0.2; // turn rate under this counts as stopped (rad/s)
 constexpr double AUTON_TURN_TIMEOUT_S = 1.0; // a turn ends this long after its profile does even if it isn't there (s)
 constexpr double AUTON_STRAIGHT_SPACING_IN = 0.25; // sample spacing of the path a straight builds (in)
+constexpr int AUTON_TRACK_WIDTH_SETTLE_MS = 250; // step::measureTrackWidth() holds still this long before and after each turn (ms)
 
 // mechanism moves the Nano sends over the link
 constexpr double AUTON_CASCADE_TOLERANCE_DEG = 20.0; // cascade within this of its target counts as there (motor deg)

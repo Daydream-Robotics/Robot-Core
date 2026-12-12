@@ -1,7 +1,9 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <functional>
+#include <optional>
 #include <vector>
 
 #include "autonomous/autonStep.hpp"
@@ -21,6 +23,9 @@ class Autonomous {
         /// @brief called once at the start of each autonomous period
         using StartCallback = std::function<void()>;
 
+        /// @brief IMU heading change between two steady_clock times (us), CW+ rad, nothing if the IMU doesn't have it
+        using HeadingIncrement = std::function<std::optional<double>(int64_t, int64_t)>;
+
         /**
          * @param pathFollower follower to drive the paths, straights and turns with
          * @param mechanisms the cascade, toggle and claw
@@ -29,9 +34,11 @@ class Autonomous {
          * @param flags direction of each path, same order as paths
          * @param routine steps to run in order, every autonomous period. empty runs every path in order
          * @param onStart called when each autonomous period starts, before the first step
+         * @param headingIncrement IMU heading change for step::measureTrackWidth(), which is skipped without it
          */
         Autonomous(PathFollower& pathFollower, Mechanisms& mechanisms, const SerialLink& link, const std::vector<ALS_Path>& paths,
-                   const std::vector<PathFlag>& flags, std::vector<AutonStep> routine, StartCallback onStart = {});
+                   const std::vector<PathFlag>& flags, std::vector<AutonStep> routine, StartCallback onStart = {},
+                   HeadingIncrement headingIncrement = {});
 
         /**
          * @brief runs until shutdown is requested: waits for autonomous, runs every step, holds still until it ends
@@ -84,13 +91,33 @@ class Autonomous {
          */
         bool holdUntil(const std::function<bool()>& done, int timeoutMs);
 
+        /**
+         * @brief waits for the next tick, then stops the toggle or the claw if its timed spin is over
+         */
+        void tick();
+
+        /**
+         * @brief forgets the toggle's and the claw's timed stops, for the end of an autonomous
+         */
+        void clearTimedStops();
+
+        /**
+         * @brief step::measureTrackWidth(): turns +90 and -90 deg in turn and prints the least-squares track width
+         * @param turns number of turns
+         * @returns false if autonomous ended or shutdown was requested first
+         */
+        bool measureTrackWidth(int turns);
+
         PathFollower& m_pathFollower; /**< drives the paths, straights and turns */
         Mechanisms& m_mechanisms; ///< the cascade, toggle and claw
         const SerialLink& m_link; /**< competition state */
         StartCallback m_onStart; /**< called when autonomous starts */
+        HeadingIncrement m_headingIncrement; ///< IMU heading change, for measureTrackWidth()
         const std::vector<ALS_Path>& m_paths; /**< paths, step::path() index order */
         const std::vector<PathFlag>& m_flags; /**< direction of each path */
         std::vector<AutonStep> m_routine; ///< steps, in run order
         Ticker m_ticker; /**< one tick per MPC_SAMPLE_PERIOD */
         bool m_linkLost = false; /**< no state from the brain right now, for the lost/back messages */
+        std::optional<std::chrono::steady_clock::time_point> m_toggleStopAt; ///< when a timed toggle spin stops, nothing if none is running
+        std::optional<std::chrono::steady_clock::time_point> m_clawStopAt; ///< when a timed claw spin stops, nothing if none is running
 };

@@ -50,7 +50,8 @@ void Cascade::control() {
         else {
             const uint32_t nowMs = pros::millis();
             handleButton(m_upButton.update(upHeld, nowMs, CASCADE_TAP_MS), CASCADE_MANUAL_MV, CASCADE_MAX_DEG);
-            handleButton(m_downButton.update(downHeld, nowMs, CASCADE_TAP_MS), -CASCADE_MANUAL_MV, CASCADE_MIN_DEG);
+            handleButton(m_downButton.update(downHeld, nowMs, CASCADE_TAP_MS),
+                         -static_cast<int>(std::lround(CASCADE_MANUAL_MV * CASCADE_DOWN_SCALE)), CASCADE_MIN_DEG);
         }
 
         pros::lcd::print(CASCADE_LCD_LINE, "Cascade: %.0f deg", height());
@@ -94,11 +95,12 @@ void Cascade::setVoltage(int mv) {
 
 void Cascade::moveTo(double deg) {
     const double distanceDeg = mechanisms::clampCascadeDeg(deg) - height();
+    const int rpm = mechanisms::cascadeMoveRpm(distanceDeg);
     // move each plugged in motor the same distance from where it is
     for (pros::Motor& motor : m_motorList) {
         const double positionDeg = motor.get_position();
         if (std::isfinite(positionDeg)) {
-            motor.move_absolute(positionDeg + distanceDeg, CASCADE_AUTO_RPM);
+            motor.move_absolute(positionDeg + distanceDeg, rpm);
         }
     }
 }

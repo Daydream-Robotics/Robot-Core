@@ -18,14 +18,17 @@ struct AutonStep {
         CASCADE, ///< moves the cascade, height in motor degrees in value
         TOGGLE, ///< turns the toggle mech to its next end angle, forward picks the way
         CLAW, ///< spins or stops the claw, claw picks the way
-        WAIT ///< holds the drive stopped, milliseconds in value
+        TOGGLE_FOR, ///< spins the toggle for a time then stops it, milliseconds in value, forward picks the way
+        CLAW_FOR, ///< spins the claw for a time then stops it, milliseconds in value, claw picks the way
+        WAIT, ///< holds the drive stopped, milliseconds in value
+        MEASURE_TRACK_WIDTH ///< turns in place back and forth and prints the drive's track width, number of turns in value
     };
 
     Type type = Type::WAIT; ///< what the step does
     double value = 0.0; ///< path index, inches, degrees or milliseconds, see Type
-    bool forward = true; ///< TOGGLE: true turns forward, false backward
-    bool waitForIt = true; ///< CASCADE and TOGGLE: true waits until it's there before the next step
-    Mechanisms::ClawDirection claw = Mechanisms::ClawDirection::Stopped; ///< CLAW: which way it spins
+    bool forward = true; ///< TOGGLE and TOGGLE_FOR: true turns forward, false backward
+    bool waitForIt = true; ///< CASCADE, TOGGLE, TOGGLE_FOR and CLAW_FOR: true waits until it's done before the next step
+    Mechanisms::ClawDirection claw = Mechanisms::ClawDirection::Stopped; ///< CLAW and CLAW_FOR: which way it spins
 };
 
 /// @brief functions that make each kind of AutonStep
@@ -114,6 +117,42 @@ inline AutonStep claw(Mechanisms::ClawDirection direction) {
 }
 
 /**
+ * @brief Spins the toggle at TOGGLE_MV for a time, then stops it.
+ *
+ * @param forward true spins forward, false backward.
+ * @param ms How long it spins (ms).
+ * @param waitForIt true waits until it stops before the next step, false goes on right away and it stops on its own,
+ * so it can spin while the robot drives.
+ * @return AutonStep The step.
+ */
+inline AutonStep toggleFor(bool forward, int ms, bool waitForIt = false) {
+    AutonStep s;
+    s.type = AutonStep::Type::TOGGLE_FOR;
+    s.forward = forward;
+    s.value = static_cast<double>(ms);
+    s.waitForIt = waitForIt;
+    return s;
+}
+
+/**
+ * @brief Spins the claw at CLAW_MV for a time, then stops it.
+ *
+ * @param direction Which way to spin.
+ * @param ms How long it spins (ms).
+ * @param waitForIt true waits until it stops before the next step, false goes on right away and it stops on its own,
+ * so it can spin while the robot drives.
+ * @return AutonStep The step.
+ */
+inline AutonStep clawFor(Mechanisms::ClawDirection direction, int ms, bool waitForIt = false) {
+    AutonStep s;
+    s.type = AutonStep::Type::CLAW_FOR;
+    s.claw = direction;
+    s.value = static_cast<double>(ms);
+    s.waitForIt = waitForIt;
+    return s;
+}
+
+/**
  * @brief Holds the drive stopped for a while. Mechanisms keep doing what they were told.
  *
  * @param ms How long (ms).
@@ -123,6 +162,23 @@ inline AutonStep wait(int ms) {
     AutonStep s;
     s.type = AutonStep::Type::WAIT;
     s.value = static_cast<double>(ms);
+    return s;
+}
+
+/**
+ * @brief Test step: turns in place +90 and -90 deg with the MPC, alternating, and prints the diff drive's track width.
+ *
+ * Each turn's heading change comes from the BNO085 and each side's travel from the drive IMEs. The track width is
+ * the least-squares fit of (left - right travel) = width * heading change over every turn, printed to stderr after
+ * each turn. Put TRACK_WIDTH in constants.h to the result.
+ *
+ * @param turns Number of turns, even so the +90 and -90 turns cancel out.
+ * @return AutonStep The step.
+ */
+inline AutonStep measureTrackWidth(int turns) {
+    AutonStep s;
+    s.type = AutonStep::Type::MEASURE_TRACK_WIDTH;
+    s.value = static_cast<double>(turns);
     return s;
 }
 

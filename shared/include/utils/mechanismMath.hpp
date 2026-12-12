@@ -49,6 +49,16 @@ inline double clampCascadeDeg(double deg) {
 }
 
 /**
+ * @brief The cascade's speed for a move, CASCADE_DOWN_SCALE of CASCADE_AUTO_RPM if it goes down.
+ *
+ * @param distanceDeg Signed distance to move (motor deg), positive raises.
+ * @return int Speed (rpm).
+ */
+inline int cascadeMoveRpm(double distanceDeg) {
+    return distanceDeg < 0.0 ? static_cast<int>(std::lround(CASCADE_AUTO_RPM * CASCADE_DOWN_SCALE)) : CASCADE_AUTO_RPM;
+}
+
+/**
  * @brief Whether the cascade is at a limit and the command would drive it further past it.
  *
  * @param heightDeg Current height (motor deg).
