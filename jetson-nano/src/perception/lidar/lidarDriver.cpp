@@ -75,8 +75,8 @@ bool LidarDriver::start(ScanCallback onScan) {
 #ifdef __linux__
     if (m_cfg.expectedSerial.empty() && (m_cfg.device.rfind("/dev/ttyUSB", 0) == 0 ||
                                          m_cfg.device.rfind("/dev/ttyACM", 0) == 0)) {
-        std::fprintf(stderr, "[LiDAR %u] use /dev/serial/by-path/ or specify expectedSerial\n",
-                     unsigned(m_cfg.sensorId));
+        std::fprintf(stderr, "[LiDAR %s] use /dev/serial/by-path/ or specify expectedSerial\n",
+                     lidarSensorName(m_cfg.sensorId));
         return false;
     }
 #endif
@@ -135,15 +135,15 @@ bool LidarDriver::connectAndStart() {
 
     auto channelResult = sl::createSerialPortChannel(device, m_cfg.baud);
     if (!channelResult || !*channelResult) {
-        std::fprintf(stderr, "[LiDAR %u] createSerialPortChannel failed: %s (%d baud)\n",
-                     unsigned(m_cfg.sensorId), device.c_str(), m_cfg.baud);
+        std::fprintf(stderr, "[LiDAR %s] createSerialPortChannel failed: %s (%d baud)\n",
+                     lidarSensorName(m_cfg.sensorId), device.c_str(), m_cfg.baud);
         return false;
     }
     m_channel = *channelResult;
 
     auto driverResult = sl::createLidarDriver();
     if (!driverResult || !*driverResult) {
-        std::fprintf(stderr, "[LiDAR %u] createLidarDriver failed\n", unsigned(m_cfg.sensorId));
+        std::fprintf(stderr, "[LiDAR %s] createLidarDriver failed\n", lidarSensorName(m_cfg.sensorId));
         shutdownConnection(false);
         return false;
     }
@@ -160,8 +160,8 @@ bool LidarDriver::connectAndStart() {
 
     const sl_result connectionResult = m_drv->connect(m_channel);
     if (SL_IS_FAIL(connectionResult)) {
-        std::fprintf(stderr, "[LiDAR %u] connect failed: 0x%08x\n",
-                     unsigned(m_cfg.sensorId), unsigned(connectionResult));
+        std::fprintf(stderr, "[LiDAR %s] connect failed: 0x%08x\n",
+                     lidarSensorName(m_cfg.sensorId), unsigned(connectionResult));
         shutdownConnection(false);
         return false;
     }
@@ -170,8 +170,8 @@ bool LidarDriver::connectAndStart() {
     sl_lidar_response_device_info_t info{};
     const sl_result infoResult = m_drv->getDeviceInfo(info, 300);
     if (SL_IS_FAIL(infoResult)) {
-        std::fprintf(stderr, "[LiDAR %u] getDeviceInfo failed: 0x%08x\n",
-                     unsigned(m_cfg.sensorId), unsigned(infoResult));
+        std::fprintf(stderr, "[LiDAR %s] getDeviceInfo failed: 0x%08x\n",
+                     lidarSensorName(m_cfg.sensorId), unsigned(infoResult));
         shutdownConnection(false);
         return false;
     }
@@ -179,11 +179,11 @@ bool LidarDriver::connectAndStart() {
     for (size_t i = 0; i < sizeof(info.serialnum); ++i) {
         std::snprintf(serial + 2 * i, 3, "%02X", unsigned(info.serialnum[i]));
     }
-    std::fprintf(stderr, "[LiDAR %u] %s C1 serial=%s\n", unsigned(m_cfg.sensorId), device.c_str(), serial);
+    std::fprintf(stderr, "[LiDAR %s] %s C1 serial=%s\n", lidarSensorName(m_cfg.sensorId), device.c_str(), serial);
     if (!m_cfg.expectedSerial.empty() &&
         !std::equal(m_cfg.expectedSerial.begin(), m_cfg.expectedSerial.end(), serial,
                     [](unsigned char a, char b) { return std::toupper(a) == b; })) {
-        std::fprintf(stderr, "[LiDAR %u] unexpected sensor serial, refusing scan\n", unsigned(m_cfg.sensorId));
+        std::fprintf(stderr, "[LiDAR %s] unexpected sensor serial, refusing scan\n", lidarSensorName(m_cfg.sensorId));
         shutdownConnection(false);
         return false;
     }
@@ -192,8 +192,8 @@ bool LidarDriver::connectAndStart() {
     sl_lidar_response_device_health_t devHealth{};
     const sl_result healthResult = m_drv->getHealth(devHealth, 300);
     if (SL_IS_FAIL(healthResult) || devHealth.status == SL_LIDAR_STATUS_ERROR) {
-        std::fprintf(stderr, "[LiDAR %u] getHealth failed: result=0x%08x status=%u\n",
-                     unsigned(m_cfg.sensorId), unsigned(healthResult), unsigned(devHealth.status));
+        std::fprintf(stderr, "[LiDAR %s] getHealth failed: result=0x%08x status=%u\n",
+                     lidarSensorName(m_cfg.sensorId), unsigned(healthResult), unsigned(devHealth.status));
         const bool fault = SL_IS_OK(healthResult) && devHealth.status == SL_LIDAR_STATUS_ERROR;
         shutdownConnection(fault && m_running);
         if (fault) sleepInterruptibly(m_running, 1000000); // allow reboot before retry
@@ -204,8 +204,8 @@ bool LidarDriver::connectAndStart() {
     m_motorRequested = true;
     const sl_result motorResult = m_drv->setMotorSpeed();
     if (SL_IS_FAIL(motorResult)) {
-        std::fprintf(stderr, "[LiDAR %u] setMotorSpeed failed: 0x%08x\n",
-                     unsigned(m_cfg.sensorId), unsigned(motorResult));
+        std::fprintf(stderr, "[LiDAR %s] setMotorSpeed failed: 0x%08x\n",
+                     lidarSensorName(m_cfg.sensorId), unsigned(motorResult));
         shutdownConnection(false);
         return false;
     }
@@ -214,8 +214,8 @@ bool LidarDriver::connectAndStart() {
     sl::LidarScanMode scanMode{};
     const sl_result scanResult = m_drv->startScan(false, true, 0, &scanMode);
     if (SL_IS_FAIL(scanResult) || !std::isfinite(scanMode.us_per_sample) || scanMode.us_per_sample <= 0.0f) {
-        std::fprintf(stderr, "[LiDAR %u] startScan failed: result=0x%08x us_per_sample=%.1f\n",
-                     unsigned(m_cfg.sensorId), unsigned(scanResult), double(scanMode.us_per_sample));
+        std::fprintf(stderr, "[LiDAR %s] startScan failed: result=0x%08x us_per_sample=%.1f\n",
+                     lidarSensorName(m_cfg.sensorId), unsigned(scanResult), double(scanMode.us_per_sample));
         shutdownConnection(false);
         return false;
     }
@@ -225,9 +225,9 @@ bool LidarDriver::connectAndStart() {
     m_connected = true;
     openUartCounters();
 
-    std::fprintf(stderr, "[LiDAR %u] scan started: port=%s baud=%d mode=%s ans_type=0x%02x us_per_sample=%.1f "
+    std::fprintf(stderr, "[LiDAR %s] scan started: port=%s baud=%d mode=%s ans_type=0x%02x us_per_sample=%.1f "
                          "(allowing %.1f s for first samples)\n",
-                 unsigned(m_cfg.sensorId), device.c_str(), m_cfg.baud, scanMode.scan_mode, unsigned(scanMode.ans_type),
+                 lidarSensorName(m_cfg.sensorId), device.c_str(), m_cfg.baud, scanMode.scan_mode, unsigned(scanMode.ans_type),
                  double(m_usPerSample), double(m_cfg.startupGraceUs) / 1000000.0);
 
     return true;
@@ -253,8 +253,8 @@ void LidarDriver::shutdownConnection(bool reset)
                 const auto motorStop = m_drv->setMotorSpeed(0);
 
                 std::fprintf(stderr,
-                    "[LiDAR %u] shutdown: scanStop=0x%08x motorStop=0x%08x\n",
-                    unsigned(m_cfg.sensorId),
+                    "[LiDAR %s] shutdown: scanStop=0x%08x motorStop=0x%08x\n",
+                    lidarSensorName(m_cfg.sensorId),
                     unsigned(scanStop),
                     unsigned(motorStop));
             }
@@ -295,8 +295,8 @@ void LidarDriver::run() {
             pthread_self(), SCHED_FIFO, &param);
         if (error != 0) {
             std::fprintf(stderr,
-                "[LiDAR %u] SCHED_FIFO priority %d unavailable (error=%d); using normal priority\n",
-                unsigned(m_cfg.sensorId), m_cfg.readThreadPriority, error);
+                "[LiDAR %s] SCHED_FIFO priority %d unavailable (error=%d); using normal priority\n",
+                lidarSensorName(m_cfg.sensorId), m_cfg.readThreadPriority, error);
         }
     }
     #endif
@@ -331,22 +331,22 @@ void LidarDriver::run() {
 
         if (SL_IS_OK(result) && count > 0) {
             if (!reportedData) {
-                std::fprintf(stderr, "[LiDAR %u] first SDK batch: %zu nodes, %llu ms after scan start\n",
-                             unsigned(m_cfg.sensorId), count,
+                std::fprintf(stderr, "[LiDAR %s] first SDK batch: %zu nodes, %llu ms after scan start\n",
+                             lidarSensorName(m_cfg.sensorId), count,
                              static_cast<unsigned long long>((rxUs - startedUs) / 1000));
                 reportedData = true;
             }
             m_lastDataRxUs = rxUs;
             onSamples(nodes, stamps, count, rxUs);
             if (m_tStartUs && !reportedSync) {
-                std::fprintf(stderr, "[LiDAR %u] first revolution sync observed\n",
-                             unsigned(m_cfg.sensorId));
+                std::fprintf(stderr, "[LiDAR %s] first revolution sync observed\n",
+                             lidarSensorName(m_cfg.sensorId));
                 reportedSync = true;
             }
         }
         else if (result != SL_RESULT_OPERATION_TIMEOUT && SL_IS_FAIL(result)) {
-            std::fprintf(stderr, "[LiDAR %u] interval SDK read failed: 0x%08x\n",
-                         unsigned(m_cfg.sensorId), unsigned(result));
+            std::fprintf(stderr, "[LiDAR %s] interval SDK read failed: 0x%08x\n",
+                         lidarSensorName(m_cfg.sensorId), unsigned(result));
             {
                 std::lock_guard<std::mutex> lock(m_healthMutex);
                 ++m_health.readErrors;
@@ -367,9 +367,9 @@ void LidarDriver::run() {
         const bool noSync = !m_tStartUs || rxUs - m_lastSyncRxUs > m_cfg.timeoutUs;
         if (noData || noSync) {
             std::fprintf(stderr,
-                         "[LiDAR %u] stream timeout: noData=%d noSync=%d "
+                         "[LiDAR %s] stream timeout: noData=%d noSync=%d "
                          "msSinceData=%llu msSinceSync=%llu -> reconnecting\n",
-                         unsigned(m_cfg.sensorId), int(noData), int(noSync),
+                         lidarSensorName(m_cfg.sensorId), int(noData), int(noSync),
                          static_cast<unsigned long long>((rxUs - m_lastDataRxUs) / 1000),
                          static_cast<unsigned long long>((rxUs - m_lastSyncRxUs) / 1000));
             {
@@ -565,9 +565,9 @@ void LidarDriver::openUartCounters() {
 
     if (!m_reportedUartCountersUnavailable) {
         std::fprintf(stderr,
-            "[LiDAR %u] UART TIOCGICOUNT counters unavailable for %s; "
+            "[LiDAR %s] UART TIOCGICOUNT counters unavailable for %s; "
             "framing/parity/overrun counts cannot be measured\n",
-            unsigned(m_cfg.sensorId), m_cfg.device.c_str());
+            lidarSensorName(m_cfg.sensorId), m_cfg.device.c_str());
         m_reportedUartCountersUnavailable = true;
     }
     #endif

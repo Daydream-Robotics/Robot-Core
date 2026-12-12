@@ -33,7 +33,8 @@ uint64_t ScanMerger::deskewScan(const RobotScan& scan, const PoseBuffer& poses, 
 
 void ScanMerger::addScan(const RobotScan& scan) {
     // drop an empty scan or unknown sensor
-    if (scan.points.empty() || scan.sensorId >= LIDAR_NUM_SENSORS) {
+    const auto slot = static_cast<std::size_t>(scan.sensorId);
+    if (scan.points.empty() || slot >= LIDAR_NUM_SENSORS) {
         return;
     }
 
@@ -41,13 +42,13 @@ void ScanMerger::addScan(const RobotScan& scan) {
     std::lock_guard<std::mutex> lock(m_mutex);
 
     // drop sweep that isn't newer than the stored one
-    const std::optional<RobotScan>& stored = m_latest[scan.sensorId];
+    const std::optional<RobotScan>& stored = m_latest[slot];
     if (stored.has_value() && scan.tEndUs <= stored->tEndUs) {
         return;
     }
 
     // keep this sensor's newest sweep
-    m_latest[scan.sensorId] = scan;
+    m_latest[slot] = scan;
 }
 
 std::optional<DeskewedCloud> ScanMerger::build(const PoseBuffer& poses) {

@@ -30,7 +30,7 @@ struct LidarRobotFootprint {
  * @brief One sensor's mount and self-filter settings.
  */
 struct LidarMount {
-    uint8_t sensorId = 0; ///< matches Scan::sensorId
+    LidarSensor sensorId = LidarSensor::A; ///< matches Scan::sensorId
     double xIn = 0.0; ///< sensor position, robot frame, sideways (+X at heading 0) (in)
     double yIn = 0.0; ///< sensor position, robot frame, forward (+Y at heading 0) (in)
     double psiRad = 0.0; ///< sensor yaw in the robot frame, CW+, includes the C1's 0 deg offset (rad)
@@ -47,7 +47,7 @@ struct LidarMount {
 /**
  * @brief Every sensor's mount and self-filter settings, from the [LIDAR] section of constants.h.
  *
- * @return std::vector<LidarMount> One mount per sensor, in sensorId order.
+ * @return std::vector<LidarMount> One mount per sensor, in sensorId order (A, B).
  */
 std::vector<LidarMount> lidarMounts();
 

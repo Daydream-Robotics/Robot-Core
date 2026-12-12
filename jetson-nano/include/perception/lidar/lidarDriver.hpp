@@ -19,7 +19,7 @@
 struct LidarConfig {
     std::string device; // stable /dev/serial/by-path/... or named udev link on Linux
     int baud = 460800;
-    uint8_t sensorId = 0;
+    LidarSensor sensorId = LidarSensor::A; // picks the mount (LIDAR_0_* or LIDAR_1_*)
     uint64_t latencyUs = 0;       // calibrate on the actual UART; zero = uncalibrated
     uint64_t timeoutUs = 500000; // no data or sync for 0.5 s -> recovery
     std::size_t minPoints = 50;   // tune after measuring your sensor's valid return count
