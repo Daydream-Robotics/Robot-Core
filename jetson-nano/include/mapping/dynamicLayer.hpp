@@ -41,13 +41,21 @@ public:
     void update(const std::vector<DeskewedPoint>& merge, const Pose& pose, uint64_t tUs);
 
     /**
-     * @brief Drops voxels farther than rangeMaxIn from the robot or not seen for LIDAR_DYN_TTL_US.
+     * @brief Drops voxels farther than rangeMaxIn from the robot. Needs a trusted pose, so call it only after a frame
+     * passes. The TTL is enforced separately by expire().
      *
      * @param pose Current field pose of the robot.
      * @param rangeMaxIn r_max, max distance from the robot to keep a voxel (in).
+     */
+    void pruneOutside(const Pose& pose, double rangeMaxIn);
+
+    /**
+     * @brief Drops voxels not seen for LIDAR_DYN_TTL_US. Needs no pose, so call it every frame before ICP, so
+     * rejected or warm-up frames can't leave stale voxels (moved robots or game pieces) in the map.
+     *
      * @param tUs Current time (us).
      */
-    void pruneOutside(const Pose& pose, double rangeMaxIn, uint64_t tUs);
+    void expire(uint64_t tUs);
 
     /**
      * @brief Nearest map point to q within maxDist, searching the cells around q.

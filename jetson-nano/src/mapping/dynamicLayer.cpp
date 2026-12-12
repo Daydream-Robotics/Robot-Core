@@ -35,7 +35,7 @@ void DynamicLayer::update(const std::vector<DeskewedPoint>& merge, const Pose& p
     }
 }
 
-void DynamicLayer::pruneOutside(const Pose& pose, double rangeMaxIn, uint64_t tUs) {
+void DynamicLayer::pruneOutside(const Pose& pose, double rangeMaxIn) {
     const double rangeMaxSq = rangeMaxIn * rangeMaxIn;
 
     for (auto it = m_voxels.begin(); it != m_voxels.end();) {
@@ -45,12 +45,26 @@ void DynamicLayer::pruneOutside(const Pose& pose, double rangeMaxIn, uint64_t tU
         const double dx = voxel.points[0].x() - pose.x;
         const double dy = voxel.points[0].y() - pose.y;
         const double distSq = dx * dx + dy * dy;
-        const bool tooFar = distSq > rangeMaxSq; // outside the max range
-        
+
+        // outside the max range
+        if (distSq > rangeMaxSq) {
+            m_pointCount -= voxel.points.size();
+            it = m_voxels.erase(it);
+        }
+        else {
+            ++it;
+        }
+    }
+}
+
+void DynamicLayer::expire(uint64_t tUs) {
+    for (auto it = m_voxels.begin(); it != m_voxels.end();) {
+        const Voxel& voxel = it->second;
+
         // not re-observed recently, likely a robot or game piece that moved
         const bool expired = tUs > voxel.lastSeenUs && tUs - voxel.lastSeenUs > LIDAR_DYN_TTL_US;
 
-        if (tooFar || expired) {
+        if (expired) {
             m_pointCount -= voxel.points.size();
             it = m_voxels.erase(it);
         }

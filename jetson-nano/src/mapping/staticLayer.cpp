@@ -4,6 +4,8 @@
 #include <cmath>
 #include <algorithm>
 #include <iostream>
+#include <limits>
+#include <unordered_map>
 #include <yaml-cpp/yaml.h>
 #include <utility>
 
@@ -203,7 +205,9 @@ bool StaticLayer::load(const std::string& fieldFile, const std::string& override
             }
         }
 
-        newMap.buildGrid();
+        if (!newMap.buildGrid()) {
+            return false;
+        }
         *this = std::move(newMap);
         return true;
     }
@@ -288,44 +292,196 @@ StaticLayer::CellKey StaticLayer::cellForPoint(const Eigen::Vector2d& point) con
 }
 
 /**
- * @brief Builds the spatial hash grid from sampled points.
+ * @brief Builds the dense grid and the nearest-point distance of each cell from the sampled points.
  */
-void StaticLayer::buildGrid() {
-    m_grid.clear();
-    for (size_t i = 0; i < m_points.size(); ++i) {
-        m_grid[cellForPoint(m_points[i])].push_back(i);
+bool StaticLayer::buildGrid() {
+    m_cellStart.clear();
+    m_cellPoints.clear();
+    m_cellNearestIn.clear();
+    m_gridWidth = 0;
+    m_gridHeight = 0;
+    if (m_points.empty()) {
+        return true;
     }
+
+    // the nearest-distance table is exact out to the margin, a whole number of cells past the widest search radius
+    const int64_t reachCells = static_cast<int64_t>(std::ceil(std::max(LIDAR_TAU_MAX, LIDAR_RELOC_TAU_IN) / m_voxelSizeIn)) + 1;
+    m_gridMarginIn = static_cast<double>(reachCells) * m_voxelSizeIn;
+
+    // the points' bounding box plus the margin and a cell, so every cell within the margin of a point is in the grid
+    Eigen::Vector2d lo = m_points[0];
+    Eigen::Vector2d hi = m_points[0];
+    for (const Eigen::Vector2d& p : m_points) {
+        lo = lo.cwiseMin(p);
+        hi = hi.cwiseMax(p);
+    }
+    const Eigen::Vector2d margin(m_gridMarginIn + m_voxelSizeIn, m_gridMarginIn + m_voxelSizeIn);
+    m_gridOrigin = cellForPoint(lo - margin);
+    const CellKey last = cellForPoint(hi + margin);
+    m_gridWidth = last.x - m_gridOrigin.x + 1;
+    m_gridHeight = last.y - m_gridOrigin.y + 1;
+
+    // if the points spread too far for the grid, fail the load instead of allocating it
+    if (m_gridWidth * m_gridHeight > LIDAR_STATIC_MAX_GRID_CELLS) {
+        std::cerr << "Static map: points span " << (hi - lo).x() << " by " << (hi - lo).y() << " in, a " << m_gridWidth << " by "
+                  << m_gridHeight << " cell grid is over LIDAR_STATIC_MAX_GRID_CELLS (" << LIDAR_STATIC_MAX_GRID_CELLS
+                  << "). Check the map and venue file for a point far off the field\n";
+        m_gridWidth = 0;
+        m_gridHeight = 0;
+        return false;
+    }
+    const size_t cellCount = static_cast<size_t>(m_gridWidth * m_gridHeight);
+
+    // point indices grouped by cell: count each cell's points, turn the counts into start offsets, then fill
+    m_cellStart.assign(cellCount + 1, 0);
+    for (const Eigen::Vector2d& p : m_points) {
+        ++m_cellStart[*cellIndex(cellForPoint(p)) + 1];
+    }
+    for (size_t c = 0; c < cellCount; ++c) {
+        m_cellStart[c + 1] += m_cellStart[c];
+    }
+    m_cellPoints.resize(m_points.size());
+    std::vector<uint32_t> fill(m_cellStart.begin(), m_cellStart.end() - 1);
+    for (size_t i = 0; i < m_points.size(); ++i) {
+        m_cellPoints[fill[*cellIndex(cellForPoint(m_points[i]))]++] = static_cast<uint32_t>(i);
+    }
+
+    // distance from each cell's center to its nearest point. a point within the margin of a center is at most reachCells
+    // cells from it, so checking those cells for every point gives the exact distance up to the margin
+    m_cellNearestIn.assign(cellCount, std::numeric_limits<float>::infinity());
+    for (const Eigen::Vector2d& p : m_points) {
+        const CellKey home = cellForPoint(p);
+        for (int64_t x = home.x - reachCells; x <= home.x + reachCells; ++x) {
+            for (int64_t y = home.y - reachCells; y <= home.y + reachCells; ++y) {
+                const std::optional<size_t> c = cellIndex({x, y});
+                if (!c) {
+                    continue;
+                }
+                const Eigen::Vector2d center((static_cast<double>(x) + 0.5) * m_voxelSizeIn, (static_cast<double>(y) + 0.5) * m_voxelSizeIn);
+                m_cellNearestIn[*c] = std::min(m_cellNearestIn[*c], static_cast<float>((p - center).norm()));
+            }
+        }
+    }
+
+    // past the margin a point outside those cells could be nearer, so the distance isn't known there
+    for (float& d : m_cellNearestIn) {
+        if (d > m_gridMarginIn) {
+            d = std::numeric_limits<float>::infinity();
+        }
+    }
+    return true;
+}
+
+/**
+ * @brief Index of a cell in the dense grid.
+ */
+std::optional<size_t> StaticLayer::cellIndex(const CellKey& cell) const {
+    const int64_t x = cell.x - m_gridOrigin.x;
+    const int64_t y = cell.y - m_gridOrigin.y;
+    if (x < 0 || y < 0 || x >= m_gridWidth || y >= m_gridHeight) {
+        return std::nullopt;
+    }
+    return static_cast<size_t>(y * m_gridWidth + x);
 }
 
 /**
  * @brief Finds the closest static map point within maxDist.
  */
 std::optional<MapPoint> StaticLayer::nearest(const Eigen::Vector2d& q, double maxDist) const {
-    if (!q.allFinite() || !std::isfinite(maxDist) || maxDist < 0.0 || m_grid.empty()) {
+    if (!q.allFinite() || !std::isfinite(maxDist) || maxDist < 0.0 || m_points.empty()) {
         return std::nullopt;
     }
 
-    // cells covering the square of side 2 * maxDist around q
-    const Eigen::Vector2d reach(maxDist, maxDist);
-    const CellKey minCell = cellForPoint(q - reach);
-    const CellKey maxCell = cellForPoint(q + reach);
+    // q's nearest point is within halfDiag of its cell's nearest distance, either way
+    const double halfDiag = m_voxelSizeIn * std::sqrt(0.5);
+    const CellKey home = cellForPoint(q);
+    const std::optional<size_t> homeIndex = cellIndex(home);
+    const double cellNearest = homeIndex ? static_cast<double>(m_cellNearestIn[*homeIndex]) : std::numeric_limits<double>::infinity();
 
+    // if q is outside the grid or its cell has no point within the margin, the nearest point is over the margin from
+    // the cell's center, so over the margin minus halfDiag from q
+    if (!std::isfinite(cellNearest)) {
+        if (maxDist <= m_gridMarginIn - halfDiag) {
+            return std::nullopt;
+        }
+        return nearestBruteForce(q, maxDist);
+    }
+
+    // if even the closest a point could be is past maxDist, return nothing
+    if (cellNearest - halfDiag > maxDist) {
+        return std::nullopt;
+    }
+
+    // search out to the nearest point's furthest possible distance (with a little slack for the float table), ring by
+    // ring around q's cell, and stop once no point in the next ring can beat the best so far
+    const double searchIn = std::min(maxDist, cellNearest + halfDiag + 1e-3);
+    const int64_t rings = static_cast<int64_t>(std::ceil(searchIn / m_voxelSizeIn));
     std::optional<size_t> nearestIndex = std::nullopt;
     double bestDistSquared = maxDist * maxDist;
 
-    for (int64_t x = minCell.x; x <= maxCell.x; ++x) {
-        for (int64_t y = minCell.y; y <= maxCell.y; ++y) {
-            const auto it = m_grid.find({x, y});
-            if (it == m_grid.end()) {
-                continue;
+    auto searchCell = [&](int64_t x, int64_t y) {
+        const std::optional<size_t> c = cellIndex({x, y});
+        if (!c) {
+            return;
+        }
+        for (uint32_t k = m_cellStart[*c]; k < m_cellStart[*c + 1]; ++k) {
+            const size_t index = m_cellPoints[k];
+            const double distSquared = (m_points[index] - q).squaredNorm();
+            if (distSquared <= bestDistSquared) {
+                bestDistSquared = distSquared;
+                nearestIndex = index;
             }
-            for (const size_t index : it->second) {
-                const double distSquared = (m_points[index] - q).squaredNorm();
-                if (distSquared <= bestDistSquared) {
-                    bestDistSquared = distSquared;
-                    nearestIndex = index;
-                }
+        }
+    };
+
+    for (int64_t ring = 0; ring <= rings; ++ring) {
+        // cells whose larger offset from q's cell is exactly ring
+        if (ring == 0) {
+            searchCell(home.x, home.y);
+        }
+        else {
+            for (int64_t d = -ring; d <= ring; ++d) {
+                searchCell(home.x + d, home.y - ring);
+                searchCell(home.x + d, home.y + ring);
             }
+            for (int64_t d = -ring + 1; d <= ring - 1; ++d) {
+                searchCell(home.x - ring, home.y + d);
+                searchCell(home.x + ring, home.y + d);
+            }
+        }
+
+        // points in the next ring are at least ring cells away from q
+        const double nextRingIn = static_cast<double>(ring) * m_voxelSizeIn;
+        if (nearestIndex && bestDistSquared <= nextRingIn * nextRingIn) {
+            break;
+        }
+    }
+
+    // if nothing was within maxDist, return nothing
+    if (!nearestIndex) {
+        return std::nullopt;
+    }
+
+    MapPoint match;
+    match.p = m_points[*nearestIndex];
+    match.normal = m_normals[*nearestIndex];
+    match.hasNormal = !match.normal.isZero();
+    match.isStatic = true;
+
+    return match;
+}
+
+/**
+ * @brief Finds the closest static map point within maxDist by checking every point.
+ */
+std::optional<MapPoint> StaticLayer::nearestBruteForce(const Eigen::Vector2d& q, double maxDist) const {
+    std::optional<size_t> nearestIndex = std::nullopt;
+    double bestDistSquared = maxDist * maxDist;
+    for (size_t index = 0; index < m_points.size(); ++index) {
+        const double distSquared = (m_points[index] - q).squaredNorm();
+        if (distSquared <= bestDistSquared) {
+            bestDistSquared = distSquared;
+            nearestIndex = index;
         }
     }
 
