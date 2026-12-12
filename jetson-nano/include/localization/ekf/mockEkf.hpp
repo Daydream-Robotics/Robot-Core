@@ -12,7 +12,8 @@
 #include "localization/odometry.hpp"
 
 /**
- * @brief Stand-in for odom_ekf_ driven by ground truth, with a real FullEkf as main_ekf_, for LiDAR tests and the simulator.
+ * @brief Stand-in for odom_ekf_ driven by ground truth, with a real FullEkf as main_ekf_, for LiDAR tests and the
+ * simulator.
  *
  * odom_ekf_ is truth plus drift. main_ekf_ is a FullEkf fed the same drifted motion as increments, so
  * LiDAR measurements are queued, NIS-gated and covariance-weighted exactly as on the robot (DualEkf).
@@ -37,7 +38,8 @@ public:
      * @param noise main_ekf_'s noise and gate settings, the robot's by default.
      * @param seed Random walk seed, fixed so tests repeat.
      */
-    MockEkf(const DriftConfig& drift, double odomRateHz = MOCK_EKF_ODOM_RATE_HZ, const FullEkfNoise& noise = FullEkfNoise{}, uint32_t seed = 0);
+    MockEkf(const DriftConfig& drift, double odomRateHz = MOCK_EKF_ODOM_RATE_HZ,
+            const FullEkfNoise& noise = FullEkfNoise{}, uint32_t seed = 0);
 
     /**
      * @brief Feeds the next ground-truth pose, from the simulator (#152) or a log.

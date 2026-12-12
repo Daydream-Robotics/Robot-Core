@@ -1,8 +1,5 @@
-#include <atomic>
 #include <chrono>
-#include <filesystem>
 #include <iostream>
-#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -26,6 +23,10 @@
 #include "utils/helpers.hpp"
 
 #ifdef ROBOTCORE_HAVE_LIDAR_DRIVER
+#include <atomic>
+#include <filesystem>
+#include <memory>
+
 #include "perception/lidar/lidarDriver.hpp"
 #endif
 
@@ -147,7 +148,6 @@ private:
 };
 #endif
 
-
 int main() {
     // static field map, the slice at the LiDARs' scan height (settings in config/constants.h [LIDAR])
     // if it doesn't load, warn and keep running without LiDAR localization
@@ -194,7 +194,8 @@ int main() {
 #endif
     if (!LIDAR_ENABLED) {
         lidarOff = "LIDAR_ENABLED is false";
-    } else if (!mapLoaded) {
+    }
+    else if (!mapLoaded) {
         lidarOff = "the static map didn't load";
     }
     if (lidarOff.empty()) {
@@ -262,7 +263,8 @@ int main() {
 #endif
     if (lidarOff.empty()) {
         std::cout << "LiDAR localization is on\n";
-    } else {
+    }
+    else {
         std::cerr << "WARNING: LiDAR localization is off, " << lidarOff << ", main_ekf_ runs on odometry only\n";
     }
 
