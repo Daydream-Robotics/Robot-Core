@@ -47,7 +47,7 @@ constexpr int DRIVE_CURRENT_LIMIT_MA = 1500;
 
 constexpr double CASCADE_MIN_DEG = 0.0; // lowest height, motor degrees from where it sat at startup
 constexpr double CASCADE_MAX_DEG = 950.0; // highest height (motor deg)
-constexpr bool CASCADE_MIXED_CARTRIDGES = true; // if true the CASCADE_RED_PORTS motors are red cartridges, if false every cascade motor is green
+constexpr bool CASCADE_MIXED_CARTRIDGES = false; // if true the CASCADE_RED_PORTS motors are red cartridges, if false every cascade motor is green
 constexpr int CASCADE_RPM = CASCADE_MIXED_CARTRIDGES ? 100 : 200; // speed of every cascade motor going up, held or moving to a height (rpm), the red max if mixed so the greens don't outrun the reds
 constexpr double CASCADE_DOWN_SCALE = 0.75; // speed going down as a share of going up, for holds, double taps and auton moves
 constexpr bool CASCADE_LIMITS_ENABLED = true; // if true holding a button stops at CASCADE_MIN_DEG and CASCADE_MAX_DEG
@@ -72,6 +72,7 @@ constexpr int TOGGLE_CURRENT_LIMIT_MA = 1200; // current limit on the toggle mot
 /* - - - - - - - - - - - - - - [CLAW] - - - - - - - - - - - - - - */
 
 constexpr int CLAW_MV = 12000; // voltage while in or out is held (mV)
+constexpr int CLAW_IDLE_MV = 3000; // voltage pulling in during driver control while neither button is held (mV)
 constexpr int CLAW_LOOP_MS = 10; // control loop period (ms)
 
 /* - - - - - - - - - - - - - - [GENERAL] - - - - - - - - - - - - - - */

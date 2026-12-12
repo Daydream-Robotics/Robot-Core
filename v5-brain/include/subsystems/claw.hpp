@@ -8,7 +8,8 @@ namespace daydream {
 
 /**
  * @class Claw
- * @brief The claw, run like an intake. Hold one button to pull in, the other to push out, let go to stop.
+ * @brief The claw, run like an intake. Hold one button to pull in, the other to push out. With neither held it pulls
+ * in gently at CLAW_IDLE_MV, with both held it stops.
  */
 class Claw : public Subsystem {
 public:
@@ -16,7 +17,8 @@ public:
     enum class Direction {
         Stopped, ///< not spinning
         In,      ///< pulling in
-        Out      ///< pushing out
+        Out,     ///< pushing out
+        IdleIn   ///< pulling in gently at CLAW_IDLE_MV
     };
 
     /**
