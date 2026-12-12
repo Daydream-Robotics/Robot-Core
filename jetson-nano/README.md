@@ -44,9 +44,10 @@ For a clean rebuild: rm -rf build
 
 ## C1 LiDAR setup
 
-main.cpp starts both C1s, the pose buffer, the pipeline and a 10 Hz registration
-thread when `LIDAR_ENABLED` is on, the static map loads and the driver is built
-(Slamtec SDK present). It prints whether LiDAR localization is on, or why not.
+`LidarLocalization` (perception/lidar/lidarLocalization.hpp) owns the maps, the pose
+buffer, the pipeline, both C1 drivers and the 10 Hz registration thread. It runs when
+`LIDAR_ENABLED` is on, the static map loads and the driver is built (Slamtec SDK
+present), and prints at startup whether LiDAR localization is on, or why not.
 
 Set `LIDAR_0_DEVICE` (sensor A) and `LIDAR_1_DEVICE` (sensor B) in the [LIDAR]
 section of constants.h to the links from `ls -l /dev/serial/by-path/`. An empty

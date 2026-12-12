@@ -1,0 +1,186 @@
+#include "perception/lidar/lidarLocalization.hpp"
+
+#include <chrono>
+#include <iostream>
+#include <stdexcept>
+
+#include "config/constants.h"
+#include "utils/helpers.hpp"
+
+#ifdef ROBOTCORE_HAVE_LIDAR_DRIVER
+#include <filesystem>
+
+#include "perception/lidar/lidarDriver.hpp"
+
+/**
+ * @brief The C1 drivers. Each sweep goes through its sensor's transform into the pipeline.
+ */
+struct LidarLocalization::Drivers {
+    static constexpr bool BUILT = true; ///< the Slamtec driver is linked
+
+    /**
+     * @brief Starts a driver for every sensor with a port in constants.h. Either can fail, the pipeline runs on one.
+     *
+     * @param pipeline Gets every sweep. Must outlive the drivers.
+     * @param transforms One per sensor. Must outlive the drivers.
+     * @return std::size_t Drivers started.
+     */
+    std::size_t start(LidarPipeline& pipeline, const std::vector<LidarTransform>& transforms) {
+        for (const LidarTransform& transform : transforms) {
+            const LidarSensor sensor = transform.sensorId();
+            const bool isA = sensor == LidarSensor::A;
+            const char* name = lidarSensorName(sensor);
+
+            LidarConfig cfg;
+            cfg.device = isA ? LIDAR_0_DEVICE : LIDAR_1_DEVICE;
+            cfg.baud = LIDAR_BAUD;
+            cfg.sensorId = sensor;
+            cfg.latencyUs = isA ? LIDAR_0_LATENCY_US : LIDAR_1_LATENCY_US;
+            cfg.expectedSerial = isA ? LIDAR_0_SERIAL : LIDAR_1_SERIAL;
+
+            // no port set, skip this sensor
+            if (cfg.device.empty()) {
+                std::cerr << "LiDAR " << name << " has no port (LIDAR_" << (isA ? 0 : 1) << "_DEVICE), skipping it\n";
+                continue;
+            }
+
+            // started anyway, the driver keeps retrying until it's plugged in
+            if (!std::filesystem::exists(cfg.device)) {
+                std::cerr << "LiDAR " << name << " port " << cfg.device << " doesn't exist yet, check ls -l /dev/serial/by-path/\n";
+            }
+
+            auto driver = std::make_unique<LidarDriver>(cfg);
+            const bool started = driver->start([&pipeline, &transform](const Scan& scan) {
+                pipeline.addScan(transform.toRobotFrame(scan));
+            });
+            if (!started) {
+                std::cerr << "Could not start LiDAR " << name << " on " << cfg.device << ", running without it\n";
+                continue;
+            }
+            m_started.push_back(std::move(driver));
+        }
+        return m_started.size();
+    }
+
+    /**
+     * @brief Stops every started driver, no new sweeps after this.
+     */
+    void stop() {
+        for (const std::unique_ptr<LidarDriver>& driver : m_started) {
+            driver->stop();
+        }
+        m_started.clear();
+    }
+
+    std::vector<std::unique_ptr<LidarDriver>> m_started; ///< the drivers that started
+};
+#else
+/**
+ * @brief No Slamtec SDK in this build, so no drivers. The constructor turns LiDAR localization off.
+ */
+struct LidarLocalization::Drivers {
+    static constexpr bool BUILT = false; ///< the Slamtec driver isn't linked
+
+    std::size_t start(LidarPipeline&, const std::vector<LidarTransform>&) { return 0; }
+    void stop() {}
+};
+#endif
+
+LidarLocalization::LidarLocalization() : m_drivers(std::make_unique<Drivers>()) {
+    if (!LIDAR_ENABLED) {
+        turnOff("LIDAR_ENABLED is false");
+        return;
+    }
+    if (!Drivers::BUILT) {
+        turnOff("the LiDAR driver wasn't built (no Slamtec SDK)");
+        return;
+    }
+
+    // static field map, the slice at the LiDARs' scan height (settings in config/constants.h [LIDAR])
+    if (!m_staticMap.load(LIDAR_0_HEIGHT_IN)) {
+        turnOff(std::string("the static field map didn't load from ") + LIDAR_STATIC_MAP_FILE + " (run from jetson-nano/)");
+        return;
+    }
+
+    // one transform per mount, a bad mount in constants.h throws
+    try {
+        for (const LidarMount& mount : lidarMounts()) {
+            m_transforms.emplace_back(mount);
+        }
+    }
+    catch (const std::invalid_argument& e) {
+        m_transforms.clear();
+        turnOff(std::string("a LiDAR mount in constants.h is invalid: ") + e.what());
+    }
+}
+
+LidarLocalization::~LidarLocalization() {
+    stop();
+}
+
+void LidarLocalization::attach(EkfInterface& ekf) {
+    // off, or already attached
+    if (!m_offReason.empty() || m_pipeline) {
+        return;
+    }
+
+    // the pipeline subscribes to pose resets in its constructor
+    m_poseBuffer.subscribe(ekf);
+    m_pipeline.emplace(ekf, m_poseBuffer, &m_staticMap, &m_localMap);
+}
+
+bool LidarLocalization::start() {
+    // already running
+    if (m_running) {
+        return true;
+    }
+
+    if (m_offReason.empty() && !m_pipeline) {
+        turnOff("attach() wasn't called before start()");
+    }
+    if (m_offReason.empty() && m_drivers->start(*m_pipeline, m_transforms) == 0) {
+        turnOff("no LiDAR driver started (check LIDAR_0_DEVICE and LIDAR_1_DEVICE)");
+    }
+
+    // one registration frame per sweep
+    if (m_offReason.empty()) {
+        m_running = true;
+        m_thread = std::thread(&LidarLocalization::run, this);
+        std::cout << "LiDAR localization is on\n";
+        return true;
+    }
+
+    std::cerr << "WARNING: LiDAR localization is off, " << m_offReason << ", main_ekf_ runs on odometry only\n";
+    return false;
+}
+
+void LidarLocalization::stop() {
+    // no new sweeps once the drivers stop
+    m_drivers->stop();
+
+    // run() exits after its current frame
+    m_running = false;
+    if (m_thread.joinable()) {
+        m_thread.join();
+    }
+}
+
+const std::string& LidarLocalization::offReason() const {
+    return m_offReason;
+}
+
+void LidarLocalization::turnOff(const std::string& reason) {
+    if (m_offReason.empty()) {
+        m_offReason = reason;
+    }
+}
+
+void LidarLocalization::run() {
+    Ticker ticker(static_cast<double>(LIDAR_SWEEP_US) / 1e6);
+    while (m_running) {
+        // same clock as the scans and the EKF
+        m_pipeline->step(std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count());
+        ticker.wait();
+    }
+}
