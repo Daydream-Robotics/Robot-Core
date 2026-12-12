@@ -205,3 +205,7 @@ std::function<void()> EkfLoop::resetCallback() {
         reset();
     };
 }
+
+EkfInterface& EkfLoop::dualEkf() {
+    return m_dual;
+}

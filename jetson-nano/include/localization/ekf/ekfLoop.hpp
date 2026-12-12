@@ -6,6 +6,7 @@
 #include <optional>
 #include <thread>
 
+#include "localization/ekf/dualEkf.hpp"
 #include "localization/ekf/fullEkf.hpp"
 #include "localization/ekf/log/ekfLog.hpp"
 #include "localization/ekf/odomEkf.hpp"
@@ -18,7 +19,7 @@
  *
  * A thread at EKF_LOOP_RATE_HZ takes the newest link sample, converts it with
  * OdomInputAdapter, steps odom_ekf_, and feeds its increments to main_ekf_'s predict().
- * mainPose() may be called from any thread.
+ * mainPose() may be called from any thread. dualEkf() gives the LiDAR pipeline both filters.
  */
 class EkfLoop {
 public:
@@ -90,6 +91,16 @@ public:
      */
     std::function<void()> resetCallback();
 
+    /**
+     * @brief Both filters behind the LiDAR pipeline's EkfInterface. Must not outlive this EkfLoop.
+     *
+     * Subscribe the PoseBuffer and build the LidarPipeline on it before start(), so the buffer gets
+     * every odom_ekf_ pose from the first cycle and the pipeline sees the start pose's reset.
+     *
+     * @return EkfInterface& A DualEkf over odom_ekf_ and main_ekf_.
+     */
+    EkfInterface& dualEkf();
+
 private:
     /**
      * @brief The EKF thread: one cycle every 1 / EKF_LOOP_RATE_HZ until stop().
@@ -108,6 +119,7 @@ private:
     OdomInputAdapter m_adapter; ///< link samples to OdomInputs
     OdomEkf m_odom; ///< odom_ekf_
     FullEkf m_main; ///< main_ekf_
+    DualEkf m_dual{m_odom, m_main}; ///< both filters for the LiDAR pipeline, declared after them so they exist first
     Pose m_startPose{0.0, 0.0, 0.0}; ///< pose from start(), reset() goes back to it
     std::thread m_thread; ///< runs run()
     std::atomic<bool> m_running{false}; ///< true while the thread should keep going

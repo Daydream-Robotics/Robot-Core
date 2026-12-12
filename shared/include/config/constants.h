@@ -338,6 +338,16 @@ constexpr double LIDAR_1_HEIGHT_IN = 1.5; // scan plane height, below the field 
 // both scans are merged and matched against one static map slice, so the mounts have to be at the same height
 static_assert(LIDAR_0_HEIGHT_IN == LIDAR_1_HEIGHT_IN, "both LiDARs must be at the same height");
 
+// sensor ports and driver settings, used by main.cpp
+constexpr bool LIDAR_ENABLED = true; // false runs without LiDAR localization even when the static map loads
+constexpr const char* LIDAR_0_DEVICE = ""; // sensor A's port, its /dev/serial/by-path/ link (ls -l /dev/serial/by-path/ on the Nano), "" skips sensor A. TODO: fill in
+constexpr const char* LIDAR_1_DEVICE = ""; // sensor B's port, its /dev/serial/by-path/ link, "" skips sensor B. TODO: fill in
+constexpr const char* LIDAR_0_SERIAL = ""; // sensor A's C1 serial (32 hex digits, not the USB adapter's), the driver refuses another C1, "" skips the check
+constexpr const char* LIDAR_1_SERIAL = ""; // sensor B's C1 serial, "" skips the check
+constexpr int LIDAR_BAUD = 460800; // C1 UART baud
+constexpr uint64_t LIDAR_0_LATENCY_US = 0; // sensor A's UART latency from the bench's latency test (us), 0 = uncalibrated
+constexpr uint64_t LIDAR_1_LATENCY_US = 0; // sensor B's UART latency from the bench's latency test (us), 0 = uncalibrated
+
 // odom_ekf_ pose buffer
 constexpr int LIDAR_POSE_BUFFER_CAPACITY = 200; // poses kept, 1 s at 200 Hz
 constexpr int64_t LIDAR_POSE_EXTRAPOLATE_US = 5000; // poseAt() extrapolates at constant velocity up to this far past the newest pose (us)
@@ -356,14 +366,17 @@ constexpr const char* LIDAR_STATIC_MAP_FILE = "config/field_3d_2026_2027.yaml"; 
 constexpr const char* LIDAR_STATIC_VENUE_FILE = ""; // venue wall offsets (config/field_overrides/<venue>.yaml), "" for none
 
 /* - - - - - - - - - - - - - - [MOCK EKF] - - - - - - - - - - - - - - */
-// stand-in EKF for LiDAR tests and the simulator (jetson-nano/src/localization/ekf/mockEkf.cpp)
+// stand-in odom_ekf_ for LiDAR tests and the simulator, with a real FullEkf as main_ekf_ (jetson-nano/src/localization/ekf/mockEkf.cpp)
 
 constexpr double MOCK_EKF_ODOM_RATE_HZ = 100.0; // default odom_ekf_ publish rate (A2)
-constexpr int64_t MOCK_EKF_HISTORY_US = 1000000; // how far back mainPoseAt() can look (us)
 
-// fixed covariance put on every mock pose
+// fixed covariance put on every mock odom_ekf_ pose
 constexpr double MOCK_EKF_POSE_SIGMA_IN = 0.5; // position std dev (in)
 constexpr double MOCK_EKF_POSE_SIGMA_RAD = 0.01; // heading std dev (rad)
+
+// floor on each step's increment std dev fed to main_ekf_, so drift-free odometry still has a valid covariance
+constexpr double MOCK_EKF_STEP_SIGMA_IN = 0.001; // position (in)
+constexpr double MOCK_EKF_STEP_SIGMA_RAD = 1e-5; // heading (rad)
 
 // deskew and scan merge
 constexpr uint64_t LIDAR_SWEEP_US = 100000; // one C1 sweep at 10 Hz (us)
