@@ -90,6 +90,7 @@ add_library(robotcore_lidar STATIC
     src/perception/lidar/poseBuffer.cpp
     src/perception/lidar/deskew.cpp
     src/perception/lidar/voxelDownsample.cpp
+    src/perception/lidar/lidarExtrinsics.cpp
     src/perception/lidar/icp.cpp
     src/perception/lidar/lidarPipeline.cpp
     src/mapping/staticLayer.cpp
@@ -177,7 +178,6 @@ option(ROBOTCORE_BUILD_LIDAR_DRIVER
         "Build the Slamtec SDK LiDAR driver" ${_robotcore_top_level})
 
 # The SDK is needed only on supported host platforms when requested.
-# The original platform-independent lidar target remains unchanged.
 if((WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
         AND ROBOTCORE_BUILD_LIDAR_DRIVER)
 
@@ -194,57 +194,32 @@ if((WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
         )
     endif()
 
-    # Apply the required SDK queue safety fix (also exposes the checksum error count).
-    # Safe to run on both fresh and previously configured builds.
     find_package(Git REQUIRED)
-
-    set(SLAMTEC_SDK_PATCH
-            "${EXTERNAL}/patches/rplidar_sdk-empty-queue.patch"
-    )
-
-    if(NOT EXISTS "${SLAMTEC_SDK_PATCH}")
-        message(FATAL_ERROR
-                "Missing SDK patch: ${SLAMTEC_SDK_PATCH}")
-    endif()
-
-    # A successful reverse check means the patch is already applied.
-    execute_process(
-            COMMAND "${GIT_EXECUTABLE}" -C "${SLAMTEC_SDK_ROOT}"
-            apply --reverse --check "${SLAMTEC_SDK_PATCH}"
-            RESULT_VARIABLE SDK_ALREADY_PATCHED
-            OUTPUT_QUIET
-            ERROR_QUIET
-    )
-
-    if(SDK_ALREADY_PATCHED EQUAL 0)
-        message(STATUS "Slamtec SDK safety patch already applied")
+    set(SLAMTEC_SDK_PATCH "${EXTERNAL}/patches/rplidar_sdk-empty-queue.patch")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SLAMTEC_SDK_PATCH}")
+    # Older builds patched the checkout in place. Use committed sources even
+    # when those edits are still present. Also support clean SDK exports.
+    set(sdk_build "${CMAKE_CURRENT_BINARY_DIR}/rplidar_sdk")
+    file(MAKE_DIRECTORY "${sdk_build}")
+    if(EXISTS "${SLAMTEC_SDK_ROOT}/.git")
+        execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${SLAMTEC_SDK_ROOT}"
+                archive --format=tar --output=${sdk_build}/sdk.tar HEAD sdk
+                RESULT_VARIABLE archive_result)
+        if(archive_result)
+            message(FATAL_ERROR "Cannot export the checked-out Slamtec SDK revision")
+        endif()
+        file(ARCHIVE_EXTRACT INPUT "${sdk_build}/sdk.tar" DESTINATION "${sdk_build}")
     else()
-        # Check compatibility before changing the SDK.
-        execute_process(
-                COMMAND "${GIT_EXECUTABLE}" -C "${SLAMTEC_SDK_ROOT}"
-                apply --check "${SLAMTEC_SDK_PATCH}"
-                RESULT_VARIABLE SDK_PATCH_CHECK
-                ERROR_VARIABLE SDK_PATCH_ERROR
-        )
-
-        if(NOT SDK_PATCH_CHECK EQUAL 0)
-            message(FATAL_ERROR
-                    "Slamtec SDK patch incompatible: ${SDK_PATCH_ERROR}")
-        endif()
-
-        execute_process(
-                COMMAND "${GIT_EXECUTABLE}" -C "${SLAMTEC_SDK_ROOT}"
-                apply "${SLAMTEC_SDK_PATCH}"
-                RESULT_VARIABLE SDK_PATCH_RESULT
-                ERROR_VARIABLE SDK_PATCH_ERROR
-        )
-
-        if(NOT SDK_PATCH_RESULT EQUAL 0)
-            message(FATAL_ERROR
-                    "Failed to patch Slamtec SDK: ${SDK_PATCH_ERROR}")
-        endif()
-
-        message(STATUS "Slamtec SDK safety patch applied")
+        file(COPY "${SLAMTEC_SDK_ROOT}/sdk" DESTINATION "${sdk_build}")
+    endif()
+    set(SLAMTEC_SDK_ROOT "${sdk_build}")
+    # Git otherwise silently skips SDK paths when the build is inside Robot-Core.
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E env
+            "GIT_CEILING_DIRECTORIES=${CMAKE_CURRENT_BINARY_DIR}"
+            "${GIT_EXECUTABLE}" apply --no-index "${SLAMTEC_SDK_PATCH}"
+            WORKING_DIRECTORY "${sdk_build}" RESULT_VARIABLE patch_result)
+    if(patch_result)
+        message(FATAL_ERROR "Cannot patch SDK build copy. Check the pinned SDK revision and use a clean SDK export.")
     endif()
 
     set(SLAMTEC_SDK_SOURCES
@@ -304,11 +279,8 @@ if((WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_compile_definitions(slamtec_lidar_sdk PRIVATE WIN32)
     endif()
 
-    # Robot-frame transformation belongs to our driver/perception library,
-    # not to the third-party Slamtec SDK or a test executable.
     add_library(robotcore_lidar_driver STATIC
             src/perception/lidar/lidarDriver.cpp
-            src/perception/lidar/lidarExtrinsics.cpp
     )
 
     target_include_directories(robotcore_lidar_driver PUBLIC
@@ -317,12 +289,11 @@ if((WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     )
 
     target_link_libraries(robotcore_lidar_driver PUBLIC
+            robotcore_lidar
             slamtec_lidar_sdk
             Threads::Threads
     )
 
-    # The Nano executable may call lidarMounts() / LidarTransform.
-    # Linking is harmless until those functions are called from main.cpp.
     if(TARGET MPCController)
         target_link_libraries(MPCController PRIVATE robotcore_lidar_driver)
     endif()
@@ -331,4 +302,15 @@ if((WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_compile_definitions(robotcore_lidar_driver PRIVATE __jetson_nano__)
     endif()
+endif()
+
+if(_robotcore_top_level AND BUILD_TESTING)
+    enable_testing()
+    add_executable(lidar_reliability_test tests/lidarReliability.cpp)
+    target_link_libraries(lidar_reliability_test PRIVATE robotcore_lidar)
+    if(TARGET robotcore_lidar_driver)
+        target_compile_definitions(lidar_reliability_test PRIVATE TEST_LIDAR_DRIVER)
+        target_link_libraries(lidar_reliability_test PRIVATE robotcore_lidar_driver)
+    endif()
+    add_test(NAME lidar_reliability COMMAND lidar_reliability_test)
 endif()

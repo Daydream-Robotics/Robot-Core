@@ -42,8 +42,33 @@ It needs a pose source: latestPose() in src/main.cpp has to return the EKF pose 
 Only rebuild after code changes; the program stays in build/.
 For a clean rebuild: rm -rf build
 
+## C1 LiDAR setup
 
+Set each `LidarConfig::device` to the corresponding link from
+`ls -l /dev/serial/by-path/`. Keep each mount on its assigned USB port.
+For an additional identity check, set `expectedSerial` to the 32 hex digits
+logged by the driver for the physical C1. Verify the mount assignment first.
+Linux requires this check when using a numbered ttyUSB or ttyACM device.
+A mismatch prevents scanning and is checked again on every reconnect.
 
+Set `LIDAR_0_INVERTED` or `LIDAR_1_INVERTED` for upside-down mounts.
+Masks use clockwise bearings after inversion, before mounting yaw.
+Check a target to the left of the sensor's forward axis at about −90°.
 
+The reader waits up to 5 ms for SDK samples. It fits revolution boundaries
+using SDK decode times and interpolates point times by acquisition order.
+Calibrate `latencyUs` separately for residual transport delay. Standard mode
+reports framing and angle failures through `standardErrors`. Only modes
+with packet checksums can increment `checksumErrors`.
 
+CMake patches a build copy of the SDK's Git HEAD. Local SDK edits are
+ignored and left in place. A source export without Git metadata must be
+unpatched. To run the regression test from this directory, use
 
+```sh
+cmake -S . -B build -DBUILD_TESTING=ON -DROBOTCORE_BUILD_LIDAR_DRIVER=ON
+cmake --build build --target lidar_reliability_test
+(cd build && ctest -R lidar_reliability --output-on-failure)
+```
+
+With the driver option off, the same test covers the portable transform.

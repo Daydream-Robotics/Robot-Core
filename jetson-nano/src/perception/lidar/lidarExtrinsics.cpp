@@ -43,8 +43,8 @@ std::vector<LidarMount> lidarMounts() {
 
     // TODO: add blocked bearings once the chassis and brackets exist
     std::vector<LidarMount> mounts = {
-        {0, LIDAR_0_X_IN, LIDAR_0_Y_IN, LIDAR_0_PSI_RAD, LIDAR_R_MIN_IN, LIDAR_R_MAX, LIDAR_0_HEIGHT_IN, {}, footprint},
-        {1, LIDAR_1_X_IN, LIDAR_1_Y_IN, LIDAR_1_PSI_RAD, LIDAR_R_MIN_IN, LIDAR_R_MAX, LIDAR_1_HEIGHT_IN, {}, footprint},
+        {LidarSensor::A, LIDAR_0_X_IN, LIDAR_0_Y_IN, LIDAR_0_PSI_RAD, LIDAR_R_MIN_IN, LIDAR_R_MAX, LIDAR_0_HEIGHT_IN, {}, footprint, LIDAR_0_INVERTED},
+        {LidarSensor::B, LIDAR_1_X_IN, LIDAR_1_Y_IN, LIDAR_1_PSI_RAD, LIDAR_R_MIN_IN, LIDAR_R_MAX, LIDAR_1_HEIGHT_IN, {}, footprint, LIDAR_1_INVERTED},
     };
     for (const LidarMount& mount : mounts) {
         validate(mount);
@@ -59,8 +59,8 @@ LidarTransform::LidarTransform(LidarMount mount) : m_mount(std::move(mount)) {
 
 RobotScan LidarTransform::toRobotFrame(const Scan& scan) const {
     if (scan.sensorId != m_mount.sensorId) {
-        std::fprintf(stderr, "[LiDAR %u] scan sent to the transform for sensor %u, dropped\n",
-                     unsigned(scan.sensorId), unsigned(m_mount.sensorId));
+        std::fprintf(stderr, "[LiDAR %s] scan sent to the transform for sensor %s, dropped\n",
+                     lidarSensorName(scan.sensorId), lidarSensorName(m_mount.sensorId));
         return RobotScan{};
     }
 
@@ -74,16 +74,15 @@ RobotScan LidarTransform::toRobotFrame(const Scan& scan) const {
     const double s = std::sin(m_mount.psiRad);
 
     for (const auto& point : scan.points) {
-        // bearingRad is already CW-positive
         const double r = point.rangeIn;
-        const double beta = point.bearingRad;
+        const double beta = m_mount.inverted ? -point.bearingRad : point.bearingRad;
         if (!std::isfinite(r) || !std::isfinite(beta) ||
             r < m_mount.rMinIn || r > m_mount.rMaxIn) {
             continue;
         }
 
         // masks are in the sensor frame
-        if (masked(beta)) {
+        if (masked(point.bearingRad)) {
             continue;
         }
 
@@ -102,7 +101,7 @@ RobotScan LidarTransform::toRobotFrame(const Scan& scan) const {
 }
 
 bool LidarTransform::masked(double bearingRad) const {
-    const double angle = utils::wrapAngle(bearingRad);
+    const double angle = utils::wrapAngle(m_mount.inverted ? -bearingRad : bearingRad);
     for (const auto& mask : m_mount.blockedBearings) {
         // a -180 to 180 mask blocks the whole circle
         if ((mask.startRad == -utils::PI && mask.endRad == utils::PI) ||
