@@ -461,7 +461,7 @@ canvas.dragging { cursor: grabbing; }
 
   <div class="card plan">
     <h2>G. Every LiDAR and EKF constant<span id="constProgress"></span></h2>
-    <p class="hint" style="margin-top:0">Every constant in the <code>[LIDAR]</code>, <code>[ODOM EKF]</code>, <code>[ODOM INPUTS]</code> and <code>[FULL EKF]</code> sections of <code>constants.h</code>, with its value now and where its final value comes from. Tick one once it's set for this robot, a <span class="tag">keep</span> one once you've checked the default holds. LiDAR values are from <code>dev/LiDAR</code>, EKF values from <code>dev/integration</code>, as of 2026-12-13.</p>
+    <p class="hint" style="margin-top:0">Every constant in the <code>[LIDAR]</code>, <code>[ODOM EKF]</code>, <code>[ODOM INPUTS]</code> and <code>[FULL EKF]</code> sections of <code>constants.h</code>, with its value now and where its final value comes from. Tick one once it's set for this robot, a <span class="tag">keep</span> one once you've checked the default holds. LiDAR values are from <code>dev/LiDAR</code>, EKF values from <code>dev/integration</code>, as of 2026-12-13 (`a751a80`).</p>
     <p class="hint"><span class="tag ctag-test">test</span> a robot test above sets it, <span class="tag ctag-replay">replay</span> fit from logs with <code>ekf_sweep</code> or the NIS, <span class="tag ctag-logs">logs</span> check against robot or field logs and change only if they show a problem, <span class="tag">keep</span> a design choice or a statistic, no tuning.</p>
     <div id="constList"></div>
   </div>
@@ -625,11 +625,13 @@ const CONSTS = [
     ["LIDAR_FOOTPRINT_LEFT_IN", "9.0", "test", "11"],
     ["LIDAR_FOOTPRINT_RIGHT_IN", "9.0", "test", "11"],
     ["LIDAR_FOOTPRINT_MARGIN_IN", "1.0", "test", "11, keep 1.0 unless returns sit just outside"],
-    ["LIDAR_R_MIN_IN", "2.0", "test", "12, 2.5 measured on the 15 in bot"],
+    ["LIDAR_R_MIN_IN", "2.5", "test", "12, measured on the 15 in bot"],
+    ["LIDAR_0_MASKS_DEG", "3 masks", "test", "10, front-right C1 (A), read by lidarMounts()"],
+    ["LIDAR_1_MASKS_DEG", "5 masks", "test", "10, back-left C1 (B), read by lidarMounts()"],
     ["LIDAR_MASK_EPSILON_RAD", "1e-12", "keep", "float tolerance"],
   ]],
   ["LiDAR: driver and timing", [
-    ["LIDAR_MAX_SCAN_SAMPLES", "4096", "test", "2 and 3, health suggested 764, 4096 is safe"],
+    ["LIDAR_MAX_SCAN_SAMPLES", "1024", "test", "2 and 3, the robot health runs needed 764"],
     ["LIDAR_SYNC_FIT_WINDOW", "16", "keep", "health showed no sync losses"],
     ["LIDAR_SYNC_MAX_SLOPE_ERROR", "0.02", "keep", "health showed no sync losses"],
     ["LIDAR_SYNC_RESYNC_US", "3000.0", "keep", "health showed no sync losses"],
@@ -766,16 +768,34 @@ function constProgress() {
 $$("#constList tr").forEach((r) => {
   const box = r.querySelector("input");
   box.addEventListener("change", () => {
-    planChecks["c:" + r.dataset.const] = box.checked;
-    localStorage.setItem(planKey(), JSON.stringify(planChecks));
+    saveTick("c:" + r.dataset.const, box.checked);
     r.classList.toggle("done", box.checked);
     constProgress();
   });
 });
 
+// ticks for every robot from the server's robot_checks.json, null if the server couldn't be reached
+let serverChecks = null;
+
+// saves one tick to the server, and to this browser in case the server is down
+function saveTick(id, checked) {
+  planChecks[id] = checked;
+  localStorage.setItem(planKey(), JSON.stringify(planChecks));
+  if (serverChecks) {
+    serverChecks[planRobot] = planChecks;
+  }
+  api("/api/checks", {robot: planRobot, checks: {[id]: checked}}).catch((e) => status("tick not saved on the Nano: " + e.message, true));
+}
+
 // loads the picked robot's ticks into the boxes
 function planLoad() {
-  planChecks = JSON.parse(localStorage.getItem(planKey()) || "{}");
+  // if the server answered use its ticks, otherwise this browser's
+  if (serverChecks) {
+    planChecks = {...(serverChecks[planRobot] || {})};
+  }
+  else {
+    planChecks = JSON.parse(localStorage.getItem(planKey()) || "{}");
+  }
   $("#planBot").textContent = planRobot + " in bot";
   $$(".plan details").forEach((d) => {
     const box = d.querySelector("summary input");
@@ -795,8 +815,7 @@ $$(".plan details").forEach((d) => {
   // a click on the box ticks it without opening or closing the test
   box.addEventListener("click", (e) => e.stopPropagation());
   box.addEventListener("change", () => {
-    planChecks[d.dataset.id] = box.checked;
-    localStorage.setItem(planKey(), JSON.stringify(planChecks));
+    saveTick(d.dataset.id, box.checked);
     d.classList.toggle("done", box.checked);
     planProgress();
   });
@@ -807,7 +826,30 @@ $("#planRobot").addEventListener("change", () => {
   localStorage.setItem("planRobot", planRobot);
   planLoad();
 });
-planLoad();
+
+// gets the server's ticks, copies over any this browser has that the server doesn't, then fills the boxes
+async function planStart() {
+  planLoad();
+  try {
+    serverChecks = await api("/api/checks");
+    for (const robot of ["15", "24"]) {
+      const key = robot === "15" ? "robotChecks" : "robotChecks" + robot;
+      const local = JSON.parse(localStorage.getItem(key) || "{}");
+      const server = serverChecks[robot] || {};
+      const missing = Object.fromEntries(Object.entries(local).filter(([id, on]) => on && !(id in server)));
+      // if this browser has ticks the server hasn't seen send them
+      if (Object.keys(missing).length) {
+        serverChecks[robot] = await api("/api/checks", {robot, checks: missing});
+      }
+    }
+  }
+  catch (e) {
+    serverChecks = null;
+    status("ticks are only saved in this browser, the Nano didn't answer: " + e.message, true);
+  }
+  planLoad();
+}
+planStart();
 
 // the saved theme, else the system's
 document.documentElement.dataset.theme = localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");

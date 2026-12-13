@@ -92,6 +92,39 @@ class App:
         os.makedirs(self.runs_dir, exist_ok=True)
         self.allowed_dirs = [os.path.realpath(self.runs_dir), CHECKOUT] + [
             os.path.realpath(os.path.expanduser(d)) for d in (opts.allow_dir or [])]
+        # Robot tests ticks, one map per robot ("15", "24"), kept in the runs folder so every browser sees the same
+        self.checks_path = os.path.join(self.runs_dir, "robot_checks.json")
+        self.checks_lock = threading.Lock()
+
+    def read_checks(self):
+        # if there's no ticks file yet nothing is ticked
+        if not os.path.isfile(self.checks_path):
+            return {}
+        with open(self.checks_path) as f:
+            return json.load(f)
+
+    def checks(self):
+        with self.checks_lock:
+            return self.read_checks()
+
+    def set_checks(self, body):
+        # body: {"robot": "15", "checks": {"<test or c:CONSTANT id>": true or false, ...}}
+        robot = str(body.get("robot", ""))
+        if not re.match(r"^[0-9]{1,3}$", robot):
+            raise ValueError("bad robot: %r" % (robot,))
+        checks = body.get("checks")
+        if not isinstance(checks, dict) or not all(isinstance(k, str) and len(k) < 100 for k in checks):
+            raise ValueError("checks must map ids to true or false")
+
+        with self.checks_lock:
+            data = self.read_checks()
+            data.setdefault(robot, {}).update({k: bool(v) for k, v in checks.items()})
+            # write a temp file and swap it in so a crash can't leave half a file
+            tmp = self.checks_path + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(data, f, indent=1, sort_keys=True)
+            os.replace(tmp, self.checks_path)
+            return data[robot]
 
     def allowed_path(self, key, value):
         # the path as the bench would open it (relative to this server's folder), links followed
@@ -271,6 +304,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_json(job.state())
             elif url.path == "/api/view":
                 self.send(200, self.app.view(query))
+            elif url.path == "/api/checks":
+                self.send_json(self.app.checks())
             else:
                 self.send_json({"error": "not found"}, 404)
         except Exception as e:  # noqa: BLE001, every error goes back to the page
@@ -285,6 +320,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(self.app.start_bench(body))
             elif url.path == "/api/record":
                 self.send_json(self.app.start_record(body))
+            elif url.path == "/api/checks":
+                self.send_json(self.app.set_checks(body))
             elif url.path == "/api/stop":
                 job = self.app.jobs.get(body.get("id", ""))
                 if job:
