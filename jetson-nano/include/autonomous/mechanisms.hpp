@@ -8,8 +8,9 @@
  * @class Mechanisms
  * @brief Drives the cascade, toggle and claw through their link groups during autonomous.
  *
- * Positions come from the brain's IME readings since the link config, which the brain applies right after its Cascade
- * and Toggle zero themselves at startup, so they use the same zero as the brain's own code.
+ * Positions are the motors' own IME positions from the brain (SerialLink::Sample::positionDeg), on the zero the brain's
+ * Cascade and Toggle set at startup. That's the same frame the brain's move_absolute() runs POSITION commands in, so
+ * targets and positions agree even if the Nano's link started after the mechanisms moved.
  */
 class Mechanisms {
 public:
@@ -88,10 +89,10 @@ public:
 
 private:
     /**
-     * @brief A group's IME position from the latest state.
+     * @brief A group's IME position on the motors' own zero, from the latest state.
      *
      * @param slot Group packet slot.
-     * @return std::optional<double> Position (motor deg), nothing if there's no state for that group.
+     * @return std::optional<double> Position (motor deg), nothing if there's no state for that group or no motor read.
      */
     std::optional<double> positionDeg(uint8_t slot) const;
 

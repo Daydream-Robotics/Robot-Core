@@ -159,9 +159,10 @@ namespace packets {
         uint8_t nRotations;
     };
 
-    /// @brief one group in state (9 bytes). values are averaged over the group's working motors
+    /// @brief one group in state (13 bytes). values are averaged over the group's working motors
     struct GroupState {
         float imeDeltaRad; ///< IME change since deltaBaseSeq, in radians at the output shaft. reversal already applied
+        float positionDeg; ///< IME position on the motors' own zero, degrees at the output shaft, the frame POSITION commands use (the brain's subsystems tare it at startup). reversal applied, NaN if no motor read
         float omegaRadS; ///< rad/s at the output shaft. multiply by the external gear ratio to get wheel ω
         uint8_t flags; ///< fault:: bits
     };
@@ -196,7 +197,7 @@ namespace packets {
 
     // layout checks: fail the build if packing or a field type changes a wire size
     static_assert(sizeof(ConfigFixed) == 13 && sizeof(GroupCfg) == 11 && sizeof(RotationCfg) == 2);
-    static_assert(sizeof(StateFixed) == 30 && sizeof(GroupState) == 9 && sizeof(RotationState) == 5);
+    static_assert(sizeof(StateFixed) == 30 && sizeof(GroupState) == 13 && sizeof(RotationState) == 5);
     static_assert(sizeof(CommandFixed) == 17 && sizeof(GroupCmd) == 7);
     static_assert(sizeof(float) == 4, "float fields must be IEEE-754 binary32");
 

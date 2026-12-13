@@ -34,10 +34,14 @@ void PathFollower::setPath(const ALS_Path& path, PathFlag flag) {
     startMove();
 }
 
-bool PathFollower::setStraight(double distanceIn) {
+PathFollower::StraightStart PathFollower::setStraight(double distanceIn) {
+    // 0 or NaN gives duplicate or invalid points, which never build
+    if (!std::isfinite(distanceIn) || distanceIn == 0.0) {
+        return StraightStart::BAD_DISTANCE;
+    }
     const std::optional<Pose> pose = m_poseSource();
     if (!pose) {
-        return false;
+        return StraightStart::NO_POSE;
     }
     // the robot faces (sin theta, cos theta) in the field frame, 0 along +y
     const double dirX = std::sin(pose->theta);
@@ -46,12 +50,13 @@ bool PathFollower::setStraight(double distanceIn) {
         {pose->x, pose->y, 0.0},
         {pose->x + 0.5 * distanceIn * dirX, pose->y + 0.5 * distanceIn * dirY, 0.0},
         {pose->x + distanceIn * dirX, pose->y + distanceIn * dirY, 0.0}};
+    // the pose is there, so a path that doesn't build is the distance's fault (too short for the sample spacing)
     if (!m_straightPath.buildFromPoints(points, AUTON_STRAIGHT_SPACING_IN) || !m_straightPath.isValid()) {
-        return false;
+        return StraightStart::BAD_DISTANCE;
     }
     // if the distance is negative the path points behind the robot, so it drives it in reverse
     setPath(m_straightPath, distanceIn < 0.0 ? PathFlag::REVERSE : PathFlag::FORWARDS);
-    return true;
+    return StraightStart::STARTED;
 }
 
 bool PathFollower::setTurn(double targetTheta) {
@@ -71,6 +76,7 @@ bool PathFollower::setTurn(double targetTheta) {
         std::chrono::steady_clock::now().time_since_epoch()).count();
     m_lastTurnUs = 0;
     m_turnRate = 0.0;
+    m_turnPausedAtUs = 0;
     startMove();
     return true;
 }
@@ -222,7 +228,19 @@ bool PathFollower::stepTurn() {
     DriveState drive;
     int64_t nowUs = 0;
     if (!readState(currentPose, drive, nowUs)) {
+        // the drive is stopped while there's no state or pose, so pause the profile's clock until they're back.
+        // otherwise a long dropout runs the profile and its timeout out and the turn ends on the old heading
+        if (m_turnPausedAtUs == 0) {
+            m_turnPausedAtUs = std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count();
+        }
         return false;
+    }
+    // back from a pause: move the start later by its length, and skip the turn rate across the gap
+    if (m_turnPausedAtUs != 0) {
+        m_turnStartUs += nowUs - m_turnPausedAtUs;
+        m_turnPausedAtUs = 0;
+        m_lastTurnUs = 0;
     }
 
     // turn rate from the heading change since the last step
@@ -236,9 +254,16 @@ bool PathFollower::stepTurn() {
     const double elapsed = (nowUs - m_turnStartUs) / 1e6;
     const double duration = m_turnProfile.duration();
     if (elapsed >= duration) {
-        const bool there = std::abs(utils::wrapAngle(m_turnTarget - currentPose.theta)) <= AUTON_TURN_TOLERANCE_RAD;
+        const double error = utils::wrapAngle(m_turnTarget - currentPose.theta);
+        const bool there = std::abs(error) <= AUTON_TURN_TOLERANCE_RAD;
         const bool settled = std::abs(m_turnRate) <= AUTON_TURN_SETTLE_RAD_S;
-        if ((there && settled) || elapsed >= duration + AUTON_TURN_TIMEOUT_S) {
+        if (there && settled) {
+            m_isFinished = true;
+            return true;
+        }
+        if (elapsed >= duration + AUTON_TURN_TIMEOUT_S) {
+            std::fprintf(stderr, "Turn timed out %.1f deg from its target, turning %.2f rad/s, going on\n",
+                         error * 180.0 / M_PI, m_turnRate);
             m_isFinished = true;
             return true;
         }

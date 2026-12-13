@@ -99,9 +99,11 @@ class Autonomous {
          * @brief waits until done() is true or a timeout runs out, with the drive held by holdDrive()
          * @param done returns true once the wait is over
          * @param timeoutMs longest to wait (ms)
-         * @returns false if autonomous ended or shutdown was requested first
+         * @param what what's being waited for, logged if the timeout runs out first. nullptr for a plain wait, which
+         * is meant to run to its timeout
+         * @returns false if autonomous ended or shutdown was requested first. a timeout still returns true, the routine goes on
          */
-        bool holdUntil(const std::function<bool()>& done, int timeoutMs);
+        bool holdUntil(const std::function<bool()>& done, int timeoutMs, const char* what = nullptr);
 
         /**
          * @brief waits for the next tick, steps the running move, then stops the toggle or the claw if its timed spin is over

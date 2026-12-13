@@ -370,6 +370,7 @@ void SerialLink::handleState(const SerialProtocol::Frame& frame, Clock::time_poi
         packets::GroupState state;
         reader.get(state);
         delta[i] = state.imeDeltaRad;
+        sample.positionDeg.push_back(state.positionDeg);
         sample.omegaRadS.push_back(state.omegaRadS);
         sample.groupFlags.push_back(state.flags);
     }

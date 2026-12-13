@@ -115,9 +115,16 @@ void Autonomous::holdDrive() {
     }
 }
 
-bool Autonomous::holdUntil(const std::function<bool()>& done, int timeoutMs) {
+bool Autonomous::holdUntil(const std::function<bool()>& done, int timeoutMs, const char* what) {
     const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
-    while (!done() && std::chrono::steady_clock::now() < end) {
+    while (!done()) {
+        // out of time, say so if it was waiting for something, then go on with the routine
+        if (std::chrono::steady_clock::now() >= end) {
+            if (what != nullptr) {
+                std::cerr << what << " timed out after " << timeoutMs << " ms, going on\n";
+            }
+            return true;
+        }
         holdDrive();
         tick();
         if (autonOver()) {
@@ -148,17 +155,25 @@ bool Autonomous::runStep(const AutonStep& s) {
             m_pathFollower.setPath(m_paths[index], flag);
             return startMove("Path", s.async);
         }
-        case AutonStep::Type::STRAIGHT:
+        case AutonStep::Type::STRAIGHT: {
             // if there's no pose yet hold until there is one
-            while (!m_pathFollower.setStraight(s.value)) {
+            PathFollower::StraightStart started = m_pathFollower.setStraight(s.value);
+            while (started == PathFollower::StraightStart::NO_POSE) {
                 m_pathFollower.stop();
                 tick();
                 if (autonOver()) {
                     return false;
                 }
+                started = m_pathFollower.setStraight(s.value);
+            }
+            // a distance that can't make a path never will, so skip it instead of holding
+            if (started == PathFollower::StraightStart::BAD_DISTANCE) {
+                std::cerr << "Straight " << s.value << " in can't be driven (0, not finite, or too short), skipped\n";
+                return true;
             }
             std::cerr << "Straight " << s.value << " in started\n";
             return startMove("Straight", s.async);
+        }
         case AutonStep::Type::TURN:
             // if there's no pose yet hold until there is one
             while (!m_pathFollower.setTurn(s.value * M_PI / 180.0)) {
@@ -198,7 +213,7 @@ bool Autonomous::runStep(const AutonStep& s) {
             if (!s.waitForIt) {
                 return true;
             }
-            return holdUntil([this] { return m_mechanisms.cascadeThere(); }, AUTON_CASCADE_TIMEOUT_MS);
+            return holdUntil([this] { return m_mechanisms.cascadeThere(); }, AUTON_CASCADE_TIMEOUT_MS, "Cascade move");
         case AutonStep::Type::TOGGLE:
             // a new toggle command replaces a timed spin
             m_toggleStopAt.reset();
@@ -211,7 +226,7 @@ bool Autonomous::runStep(const AutonStep& s) {
             if (!s.waitForIt) {
                 return true;
             }
-            return holdUntil([this] { return m_mechanisms.toggleThere(); }, AUTON_TOGGLE_TIMEOUT_MS);
+            return holdUntil([this] { return m_mechanisms.toggleThere(); }, AUTON_TOGGLE_TIMEOUT_MS, "Toggle turn");
         case AutonStep::Type::CLAW:
             // a new claw command replaces a timed spin
             m_clawStopAt.reset();
@@ -225,7 +240,7 @@ bool Autonomous::runStep(const AutonStep& s) {
             if (!s.waitForIt) {
                 return true;
             }
-            return holdUntil([this] { return !m_toggleStopAt; }, static_cast<int>(s.value) + 1000);
+            return holdUntil([this] { return !m_toggleStopAt; }, static_cast<int>(s.value) + 1000, "Toggle spin");
         case AutonStep::Type::CLAW_FOR:
             m_mechanisms.claw(s.claw);
             m_clawStopAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(static_cast<int>(s.value));
@@ -234,7 +249,7 @@ bool Autonomous::runStep(const AutonStep& s) {
             if (!s.waitForIt) {
                 return true;
             }
-            return holdUntil([this] { return !m_clawStopAt; }, static_cast<int>(s.value) + 1000);
+            return holdUntil([this] { return !m_clawStopAt; }, static_cast<int>(s.value) + 1000, "Claw spin");
         case AutonStep::Type::WAIT:
             return holdUntil([] { return false; }, static_cast<int>(s.value));
         case AutonStep::Type::MEASURE_TRACK_WIDTH:

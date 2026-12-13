@@ -5,20 +5,15 @@
 #include "config/constants.h"
 #include "utils/mechanismMath.hpp"
 
-namespace {
-
-constexpr double RAD_TO_DEG = 180.0 / M_PI; ///< radians to degrees
-
-}
-
 Mechanisms::Mechanisms(SerialLink& link) : m_link(link) {}
 
 std::optional<double> Mechanisms::positionDeg(uint8_t slot) const {
     const std::optional<SerialLink::Sample> sample = m_link.latestSample();
-    if (!sample || slot >= sample->imeRad.size()) {
+    // on the motors' own zero, the frame POSITION commands use. NaN when no motor in the group read
+    if (!sample || slot >= sample->positionDeg.size() || !std::isfinite(sample->positionDeg[slot])) {
         return std::nullopt;
     }
-    return sample->imeRad[slot] * RAD_TO_DEG;
+    return sample->positionDeg[slot];
 }
 
 void Mechanisms::cascadeTo(double deg) {

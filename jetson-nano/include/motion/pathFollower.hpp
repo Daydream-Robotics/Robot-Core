@@ -34,12 +34,19 @@ class PathFollower {
          */
         void setPath(const ALS_Path& path, PathFlag flag = PathFlag::FORWARDS);
 
+        /// @brief what setStraight() did
+        enum class StraightStart {
+            STARTED, ///< the straight is loaded
+            NO_POSE, ///< no pose yet, nothing loaded. try again once there is one
+            BAD_DISTANCE ///< the distance is 0, not finite, or too short to build a path, nothing loaded. retrying won't help
+        };
+
         /**
          * @brief Builds a straight path from the robot's pose along its heading and loads it like setPath()
          * @param distanceIn Distance to drive (in), negative drives backwards
-         * @returns false if there's no pose or the path didn't build, so nothing was loaded
+         * @returns STARTED, or why nothing was loaded
          */
-        bool setStraight(double distanceIn);
+        StraightStart setStraight(double distanceIn);
 
         /**
          * @brief Starts a turn in place to a heading, on a TurnProfile from the robot's heading the shorter way round
@@ -144,7 +151,8 @@ class PathFollower {
         double m_turnTarget = 0.0; ///< heading the turn ends on (rad)
         double m_turnTotal = 0.0; ///< size of the turn (rad)
         TurnProfile m_turnProfile; ///< angle turned over time
-        int64_t m_turnStartUs = 0; ///< when the turn started (us)
+        int64_t m_turnStartUs = 0; ///< when the turn started (us), moved later by each pause so the profile resumes where it stopped
+        int64_t m_turnPausedAtUs = 0; ///< when the state or pose dropped out mid-turn (us), 0 while not paused
         double m_lastTurnTheta = 0.0; ///< heading at the last turn step (rad)
         int64_t m_lastTurnUs = 0; ///< time of the last turn step (us), 0 before the first
         double m_turnRate = 0.0; ///< turn rate between the last two turn steps (rad/s)
