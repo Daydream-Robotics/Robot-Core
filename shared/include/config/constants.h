@@ -304,6 +304,13 @@ constexpr int TUNING_SPIN_SLOW_MV = 2500; // spin voltage close to the target, s
 constexpr double TUNING_SPIN_HOLD_SEC = 15.0; // still time after each spin, long enough to check the robot against the tile seam (s)
 constexpr double TUNING_SPIN_TIMEOUT_SEC = 30.0; // the spin stops early if one way takes longer than this (s)
 constexpr double TUNING_SPIN_IMU_GAP_SEC = 0.5; // the spin stops early if the IMU has no heading for this long (s)
+constexpr double TUNING_TRACKING_SLOW_IN = 3.0; // tracking_repeat's back leg drops to TUNING_TRACKING_SLOW_MV this far before the start reading (in)
+constexpr int TUNING_TRACKING_SLOW_MV = 2500; // tracking_repeat's back leg voltage close to the start reading (mV)
+constexpr double TUNING_TRACKING_TIMEOUT_SEC = 10.0; // tracking_repeat stops early if a back leg takes longer than this (s)
+constexpr double TUNING_LATENCY_TIMEOUT_SEC = 0.5; // a latency step that hasn't moved the wheels by then is skipped (s)
+constexpr double TUNING_LATENCY_MOVE_RAD = 0.002; // drive IME change on either side that counts as moving (rad of output shaft)
+constexpr double TUNING_LATENCY_DRIVE_SEC = 0.2; // how long a latency step keeps driving once it moved, then drives back as long (s)
+constexpr double TUNING_STOP_GO_SEC = 0.4; // fwd_rev_stop_go's short drives and stops each last this long (s)
 
 
 /* - - - - - - - - - - - - - - [LIDAR] - - - - - - - - - - - - - - */

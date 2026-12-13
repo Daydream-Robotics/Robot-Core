@@ -1,5 +1,6 @@
 #include "tuning/tuningRoutines.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -7,6 +8,7 @@
 #include <iostream>
 #include <iterator>
 #include <optional>
+#include <vector>
 
 #include "config/constants.h"
 #include "utils/helpers.hpp"
@@ -207,6 +209,116 @@ bool spinTo(TuningContext& ctx, ImuTurn& turn, double targetDeg) {
     return false;
 }
 
+/**
+ * @brief A wheel position read from the newest link sample, tagged with its position epoch.
+ */
+struct WheelReading {
+    double rad = 0.0; ///< position since the config was applied (rad)
+    uint32_t epoch = 0; ///< positions from different epochs can't be compared
+};
+
+/**
+ * @brief Parallel tracking wheel position from the newest sample.
+ *
+ * @param ctx What the routine watches.
+ * @return std::optional<WheelReading> Nothing if there's no sample, the positions aren't known or the wheel is missing.
+ */
+std::optional<WheelReading> parWheel(TuningContext& ctx) {
+    const std::optional<SerialLink::Sample> s = ctx.link.latestSample();
+    if (!s || !s->positionsKnown || ODOM_PAR_WHEEL >= static_cast<int>(s->wheelRad.size())) {
+        return std::nullopt;
+    }
+    return WheelReading{s->wheelRad[ODOM_PAR_WHEEL], s->positionEpoch};
+}
+
+/**
+ * @brief Drives backward until the parallel tracking wheel is back at a reading, slowing for the last TUNING_TRACKING_SLOW_IN.
+ *
+ * @param ctx What the routine drives and watches.
+ * @param start Wheel reading to drive back to.
+ * @return bool false if ctx.over() turned true, the wheel reading was lost or it took longer than TUNING_TRACKING_TIMEOUT_SEC.
+ */
+bool driveBackTo(TuningContext& ctx, const WheelReading& start) {
+    Ticker ticker(MPC_SAMPLE_PERIOD);
+    const int maxTicks = static_cast<int>(TUNING_TRACKING_TIMEOUT_SEC / MPC_SAMPLE_PERIOD);
+
+    for (int i = 0; i < maxTicks; ++i) {
+        if (ctx.over()) {
+            stopDrive(ctx);
+            return false;
+        }
+
+        // if the wheel reading is gone or restarted stop
+        const std::optional<WheelReading> now = parWheel(ctx);
+        if (!now || now->epoch != start.epoch) {
+            stopDrive(ctx);
+            std::cout << "Tracking: lost the parallel wheel reading" << std::endl;
+            return false;
+        }
+
+        // if the wheel is back at the start reading stop
+        const double aheadIn = (now->rad - start.rad) * PARALLEL_TRACKING_WHEEL_DIAMETER / 2.0;
+        if (aheadIn <= 0.0) {
+            stopDrive(ctx);
+            return true;
+        }
+
+        // full voltage until TUNING_TRACKING_SLOW_IN from the start reading, then slow
+        int mv;
+        if (aheadIn > TUNING_TRACKING_SLOW_IN) {
+            mv = TUNING_DRIVE_MV;
+        }
+        else {
+            mv = TUNING_TRACKING_SLOW_MV;
+        }
+        driveTank(ctx, -mv, -mv);
+        ticker.wait();
+    }
+
+    stopDrive(ctx);
+    std::cout << "Tracking: a back leg took longer than " << TUNING_TRACKING_TIMEOUT_SEC << " s" << std::endl;
+    return false;
+}
+
+/**
+ * @brief Both drive sides' IME positions from one sample.
+ */
+struct DriveImes {
+    std::optional<double> left; ///< left output shaft position (rad), nothing if missing
+    std::optional<double> right; ///< right output shaft position (rad), nothing if missing
+};
+
+/**
+ * @brief Both drive sides' IME positions from a sample.
+ *
+ * @param s Link sample.
+ * @return DriveImes Each side's position, nothing for a side if the positions aren't known or its group is missing.
+ */
+DriveImes driveImes(const SerialLink::Sample& s) {
+    // one side's position, nothing if it isn't in the sample
+    const auto side = [&s](int group) -> std::optional<double> {
+        if (!s.positionsKnown || group >= static_cast<int>(s.imeRad.size())) {
+            return std::nullopt;
+        }
+        return s.imeRad[group];
+    };
+    return DriveImes{side(ODOM_LEFT_GROUP), side(ODOM_RIGHT_GROUP)};
+}
+
+/**
+ * @brief Whether either drive side moved at least TUNING_LATENCY_MOVE_RAD since base.
+ *
+ * @param base Positions before the step.
+ * @param now Positions now.
+ * @return bool true if a side with a reading in both moved far enough.
+ */
+bool imesMoved(const DriveImes& base, const DriveImes& now) {
+    const auto moved = [](const std::optional<double>& a, const std::optional<double>& b) {
+        return a && b && std::abs(*b - *a) >= TUNING_LATENCY_MOVE_RAD;
+    };
+    return moved(base.left, now.left) || moved(base.right, now.right);
+}
+
 }
 
 bool tuneImuStill(TuningContext& ctx) {
@@ -216,11 +328,45 @@ bool tuneImuStill(TuningContext& ctx) {
 }
 
 bool tuneTrackingRepeat(TuningContext& ctx) {
-    // TODO(#193): 1. for TUNING_REPEATS legs drive forward TUNING_DRIVE_MV for TUNING_DRIVE_SEC
-    // TODO(#193): 2. settle TUNING_SETTLE_SEC, drive back the same way, settle again
-    // TODO(#193): 3. tape the start mark, the fit compares each leg's wheel travel against the others
-    // fit: leg to leg spread -> ODOM_EKF_TRACKING_SIGMA_PER_IN, ODOM_EKF_TRACKING_SIGMA_FLOOR
-    (void)ctx;
+    // fit: how far the robot ends from its start mark after driving back to the wheel's start reading,
+    // against the wheel travel -> ODOM_EKF_TRACKING_SIGMA_PER_IN, still jitter -> ODOM_EKF_TRACKING_SIGMA_FLOOR
+    std::cout << std::fixed << std::setprecision(2);
+
+    // start from rest
+    if (!driveFor(ctx, 0, 0, TUNING_SETTLE_SEC)) {
+        return false;
+    }
+
+    // the wheel reading every back leg returns to
+    const std::optional<WheelReading> start = parWheel(ctx);
+    if (!start) {
+        std::cout << "Tracking: no parallel wheel reading" << std::endl;
+        return false;
+    }
+
+    for (int leg = 1; leg <= TUNING_REPEATS; ++leg) {
+        // forward for TUNING_DRIVE_SEC, then settle
+        if (!driveFor(ctx, TUNING_DRIVE_MV, TUNING_DRIVE_MV, TUNING_DRIVE_SEC) ||
+            !driveFor(ctx, 0, 0, TUNING_SETTLE_SEC)) {
+            return false;
+        }
+        const std::optional<WheelReading> out = parWheel(ctx);
+        if (!out || out->epoch != start->epoch) {
+            std::cout << "Tracking: lost the parallel wheel reading" << std::endl;
+            return false;
+        }
+
+        // back until the wheel reads its start again, then settle
+        if (!driveBackTo(ctx, *start) || !driveFor(ctx, 0, 0, TUNING_SETTLE_SEC)) {
+            return false;
+        }
+        const double outIn = (out->rad - start->rad) * PARALLEL_TRACKING_WHEEL_DIAMETER / 2.0;
+        std::cout << "Tracking: leg " << leg << " of " << TUNING_REPEATS << ", out " << outIn << " in and back" << std::endl;
+    }
+
+    std::cout << "Tracking: done, measure how far the robot is from its start mark along the drive direction, then run "
+              << "ekf_calib tracking_repeat <logDir> --closure-in <that distance>" << std::endl;
+    std::cout << std::defaultfloat;
     return true;
 }
 
@@ -262,27 +408,110 @@ bool tuneSpin(TuningContext& ctx) {
 }
 
 bool tuneImeSlip(TuningContext& ctx) {
-    // TODO(#193): 1. for each TUNING_SLIP_MV drive straight from rest for TUNING_SLIP_STEP_SEC, then settle
-    // TODO(#193): 2. repeat each step as a turn with one side at half voltage
-    // fit: IME minus tracking wheel travel per step -> ODOM_EKF_IME_SIGMA_PER_IN, _PER_OMEGA, _PER_ACCEL, _FLOOR
-    (void)ctx;
-    return true;
+    // fit: IME travel against the tracking wheels and IMU per cycle -> ODOM_EKF_IME_SIGMA_PER_IN, _PER_OMEGA, _PER_ACCEL, _FLOOR
+    for (const int mv : TUNING_SLIP_MV) {
+        // straight from rest out and back, then an arc with the right side at half voltage out and back
+        const int legs[4][2] = {{mv, mv}, {-mv, -mv}, {mv, mv / 2}, {-mv, -mv / 2}};
+        for (const auto& leg : legs) {
+            if (!driveFor(ctx, 0, 0, TUNING_SETTLE_SEC) ||
+                !driveFor(ctx, leg[0], leg[1], TUNING_SLIP_STEP_SEC)) {
+                return false;
+            }
+        }
+        std::cout << "IME slip: " << mv << " mV done" << std::endl;
+    }
+    return driveFor(ctx, 0, 0, TUNING_SETTLE_SEC);
 }
 
 bool tuneLatency(TuningContext& ctx) {
-    // TODO(#193): 1. for TUNING_LATENCY_STEPS steps send TUNING_LATENCY_MV and note the Nano time it was sent
-    // TODO(#193): 2. watch link samples for the first wheelStepRad change and record the gap
-    // TODO(#193): 3. stop and settle between steps, print the median and max gap
-    // fit: worst gap -> EKF_POSE_MAX_AGE_US, EKF_STALE_US
-    (void)ctx;
+    // fit: gap from sending a voltage to the first sample that shows the wheels moving -> EKF_POSE_MAX_AGE_US, EKF_STALE_US
+    std::vector<int64_t> gaps;
+    for (int step = 0; step < TUNING_LATENCY_STEPS; ++step) {
+        // start each step from rest
+        if (!driveFor(ctx, 0, 0, TUNING_SETTLE_SEC)) {
+            return false;
+        }
+        const std::optional<SerialLink::Sample> before = ctx.link.latestSample();
+        const DriveImes base = before ? driveImes(*before) : DriveImes{};
+        if (!base.left && !base.right) {
+            std::cout << "Latency: no drive IME reading" << std::endl;
+            return false;
+        }
+
+        // send the voltage every tick until a newer sample shows either side moved
+        const int64_t sentUs = nowUs();
+        std::optional<int64_t> gapUs;
+        Ticker ticker(MPC_SAMPLE_PERIOD);
+        const int maxTicks = static_cast<int>(TUNING_LATENCY_TIMEOUT_SEC / MPC_SAMPLE_PERIOD);
+        for (int i = 0; i < maxTicks && !gapUs; ++i) {
+            if (ctx.over()) {
+                stopDrive(ctx);
+                return false;
+            }
+            driveTank(ctx, TUNING_LATENCY_MV, TUNING_LATENCY_MV);
+            ticker.wait();
+
+            const std::optional<SerialLink::Sample> s = ctx.link.latestSample();
+            if (s && s->tNanoUs > sentUs && imesMoved(base, driveImes(*s))) {
+                gapUs = s->tNanoUs - sentUs;
+            }
+        }
+
+        // drive a little further, then back as long, so the robot stays near where it started
+        if (!driveFor(ctx, TUNING_LATENCY_MV, TUNING_LATENCY_MV, TUNING_LATENCY_DRIVE_SEC) ||
+            !driveFor(ctx, -TUNING_LATENCY_MV, -TUNING_LATENCY_MV, TUNING_LATENCY_DRIVE_SEC)) {
+            return false;
+        }
+
+        // if the wheels didn't move in time skip the step
+        if (!gapUs) {
+            std::cout << "Latency: step " << step + 1 << " didn't move in " << TUNING_LATENCY_TIMEOUT_SEC << " s" << std::endl;
+            continue;
+        }
+        gaps.push_back(*gapUs);
+        std::cout << "Latency: step " << step + 1 << " moved after " << *gapUs / 1000.0 << " ms" << std::endl;
+    }
+
+    if (gaps.empty()) {
+        std::cout << "Latency: no step moved the wheels" << std::endl;
+        return false;
+    }
+
+    // median and worst gap against the EKF's pose age limits
+    std::sort(gaps.begin(), gaps.end());
+    std::cout << "Latency: " << gaps.size() << " steps, median " << gaps[gaps.size() / 2] / 1000.0 << " ms, max "
+              << gaps.back() / 1000.0 << " ms. EKF_POSE_MAX_AGE_US is " << EKF_POSE_MAX_AGE_US / 1000.0
+              << " ms, EKF_STALE_US is " << EKF_STALE_US / 1000.0 << " ms. The gap includes the motors starting to turn, "
+              << "a sample can't be later than one 10 ms link period" << std::endl;
     return true;
 }
 
 bool tuneFwdRevStopGo(TuningContext& ctx) {
-    // TODO(#193): 1. fwd_rev: TUNING_REPEATS forward and back legs with no settle
-    // TODO(#193): 2. stop_go: short drives with hard stops between them
-    // fit: replay with ekfSweep -> ODOM_EKF_ACCEL_SIGMA, ODOM_EKF_ANG_ACCEL_SIGMA, FULL_EKF_Q_EXTRA_*
-    (void)ctx;
+    // fit: replay with ekf_sweep -> ODOM_EKF_ACCEL_SIGMA, ODOM_EKF_ANG_ACCEL_SIGMA, FULL_EKF_Q_EXTRA_*
+    if (!driveFor(ctx, 0, 0, TUNING_SETTLE_SEC)) {
+        return false;
+    }
+
+    // fwd_rev: forward and straight back with no settle, the hardest accelerations the drive makes
+    for (int i = 0; i < TUNING_REPEATS; ++i) {
+        if (!driveFor(ctx, TUNING_DRIVE_MV, TUNING_DRIVE_MV, TUNING_DRIVE_SEC / 2.0) ||
+            !driveFor(ctx, -TUNING_DRIVE_MV, -TUNING_DRIVE_MV, TUNING_DRIVE_SEC / 2.0)) {
+            return false;
+        }
+    }
+    std::cout << "Fwd/rev: done" << std::endl;
+    if (!driveFor(ctx, 0, 0, TUNING_SETTLE_SEC)) {
+        return false;
+    }
+
+    // stop_go: short drives with hard stops between them, forward then back so the robot stays put
+    for (int i = 0; i < 2 * TUNING_REPEATS; ++i) {
+        const int mv = (i < TUNING_REPEATS) ? TUNING_DRIVE_MV : -TUNING_DRIVE_MV;
+        if (!driveFor(ctx, mv, mv, TUNING_STOP_GO_SEC) || !driveFor(ctx, 0, 0, TUNING_STOP_GO_SEC)) {
+            return false;
+        }
+    }
+    std::cout << "Stop/go: done, replay the log with ekf_sweep" << std::endl;
     return true;
 }
 

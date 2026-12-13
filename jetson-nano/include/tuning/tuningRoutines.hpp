@@ -44,7 +44,9 @@ struct TuningRoutine {
 bool tuneImuStill(TuningContext& ctx);
 
 /**
- * @brief Drives TUNING_REPEATS straight legs forward and back so the tracking wheels can be compared leg to leg.
+ * @brief Drives TUNING_REPEATS legs forward, each back to the parallel wheel's start reading.
+ *
+ * How far the robot ends from its taped start mark, against the wheel travel, is the tracking wheel noise.
  *
  * @param ctx What the routine drives and watches.
  * @return bool false if it stopped early.
