@@ -96,6 +96,10 @@ target_include_directories(robotcore_ekf PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/external/eigen/include
 )
 target_link_libraries(robotcore_ekf PUBLIC Threads::Threads)
+# g++ older than 9 keeps std::filesystem in its own library, the Nano needs g++ 8 (g++ 7 has no <filesystem>)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 9)
+    target_link_libraries(robotcore_ekf PUBLIC stdc++fs)
+endif()
 
 # - - - - - - - - - - - - - - [EKF REPLAY TOOL] - - - - - - - - - - - - - -
 # laptop tool for Phase E (#192): replays an EKF log and reports NIS and NEES, no serial port or IMU needed
