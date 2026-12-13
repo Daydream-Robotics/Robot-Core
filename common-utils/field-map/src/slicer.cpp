@@ -16,6 +16,7 @@ constexpr double KEY_QUANTUM_IN = 1e-4; // section endpoints closer than this ar
 constexpr double JOIN_TOL_IN = 0.1; // open chains whose ends are this close get joined
 constexpr int MIN_CIRCLE_VERTICES = 12;
 constexpr double SAMPLE_SPACING_IN = 0.1; // sampling for sectionDistance
+constexpr double NAME_GRID_IN = 1.0; // shapes are numbered by their center on a grid this coarse
 constexpr double FLUSH_PROBE_IN = 0.02; // a face whose first ray step is inside another part is covered
 constexpr double RAY_ANGLES_DEG[] = {0.0, 30.0, -30.0, 60.0, -60.0}; // from the outward normal, so faces seen at an angle count
 
@@ -38,6 +39,26 @@ struct KeyHash {
 Key keyOf(const Vec2& p, double quantum) {
     return {std::llround(p.x / quantum), std::llround(p.y / quantum)};
 }
+
+/**
+ * @brief The endpoint keys of a directed section segment.
+ */
+struct SegmentKey {
+    Key a; ///< start
+    Key b; ///< end
+    bool operator==(const SegmentKey& o) const { return a == o.a && b == o.b; }
+};
+
+/**
+ * @brief Hash for SegmentKey.
+ */
+struct SegmentKeyHash {
+    size_t operator()(const SegmentKey& k) const {
+        const size_t h1 = KeyHash{}(k.a);
+        const size_t h2 = KeyHash{}(k.b);
+        return h1 ^ (h2 + 0x9e3779b9 + (h1 << 6) + (h1 >> 2));
+    }
+};
 
 /// Cell of a uniform grid, for hashing.
 Key cellOf(const Vec2& p, double cell) {
@@ -350,8 +371,22 @@ FieldShape elementShape(const Loop& loop, double tolIn) {
     return shape;
 }
 
-Vec2 shapeCentroid(const FieldShape& s) {
-    return s.type == FieldShape::Type::Circle ? s.center : centroid(s.points);
+/**
+ * @brief Where a shape sorts for naming: its bounding box center snapped to NAME_GRID_IN.
+ *
+ * @param s The shape.
+ * @return The snapped center, x then y.
+ */
+std::pair<int64_t, int64_t> nameOrder(const FieldShape& s) {
+    Vec2 c = s.center;
+    if (s.type != FieldShape::Type::Circle) {
+        Bounds b = Bounds::of(s.points[0]);
+        for (const Vec2& p : s.points) {
+            b.add(p);
+        }
+        c = {0.5 * (b.minX + b.maxX), 0.5 * (b.minY + b.maxY)};
+    }
+    return {std::llround(c.x / NAME_GRID_IN), std::llround(c.y / NAME_GRID_IN)};
 }
 
 /// Points every SAMPLE_SPACING_IN along every shape of a section.
@@ -400,10 +435,12 @@ double directedDistance(const std::vector<Vec2>& from, const std::vector<Vec2>& 
         grid[cellOf(p, cell)].push_back(p);
     }
 
-    double worst = 0.0;
+    // compared squared, the square root is taken once at the end
+    const double cutoff2 = cutoff * cutoff;
+    double worst2 = 0.0;
     for (const Vec2& p : from) {
         const Key c = cellOf(p, cell);
-        double best = std::numeric_limits<double>::infinity();
+        double best2 = std::numeric_limits<double>::infinity();
         for (int64_t dx = -1; dx <= 1; ++dx) {
             for (int64_t dy = -1; dy <= 1; ++dy) {
                 const auto it = grid.find({c.x + dx, c.y + dy});
@@ -411,16 +448,16 @@ double directedDistance(const std::vector<Vec2>& from, const std::vector<Vec2>& 
                     continue;
                 }
                 for (const Vec2& q : it->second) {
-                    best = std::min(best, dist(p, q));
+                    best2 = std::min(best2, (p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y));
                 }
             }
         }
-        worst = std::max(worst, best);
-        if (worst > cutoff) {
-            return worst;
+        worst2 = std::max(worst2, best2);
+        if (worst2 > cutoff2) {
+            break;
         }
     }
-    return worst;
+    return std::sqrt(worst2);
 }
 
 double thickness(const FieldBand& b) {
@@ -432,7 +469,8 @@ double thickness(const FieldBand& b) {
 std::vector<std::vector<Vec2>> sectionLoops(
     const std::vector<Triangle>& triangles,
     double zIn,
-    const SlicerOptions& options
+    const SlicerOptions& options,
+    size_t* openChains
 ) {
     // vertices exactly on the plane count as above it, consistently for every triangle sharing them
     auto above = [zIn](const Vec3& v) { return v.z >= zIn; };
@@ -453,47 +491,73 @@ std::vector<std::vector<Vec2>> sectionLoops(
                 hits[count++] = edgeCrossing(*v[i], *v[j], zIn);
             }
         }
-        if (count == 2 && !(keyOf(hits[0], KEY_QUANTUM_IN) == keyOf(hits[1], KEY_QUANTUM_IN))) {
-            segments.emplace_back(hits[0], hits[1]);
+        if (count != 2 || keyOf(hits[0], KEY_QUANTUM_IN) == keyOf(hits[1], KEY_QUANTUM_IN)) {
+            continue;
         }
+
+        // orient the segment so the triangle's outward normal is on its right, outlines then run CCW
+        const Vec3 e1{t.b.x - t.a.x, t.b.y - t.a.y, t.b.z - t.a.z};
+        const Vec3 e2{t.c.x - t.a.x, t.c.y - t.a.y, t.c.z - t.a.z};
+        const double nx = e1.y * e2.z - e1.z * e2.y;
+        const double ny = e1.z * e2.x - e1.x * e2.z;
+        const double dx = hits[1].x - hits[0].x;
+        const double dy = hits[1].y - hits[0].y;
+        if (dy * nx - dx * ny < 0.0) {
+            std::swap(hits[0], hits[1]);
+        }
+        segments.emplace_back(hits[0], hits[1]);
     }
 
     if (segments.empty()) {
         return {}; // most parts don't reach this height
     }
 
-    // CAD exports can hold the same surface twice; a doubled segment would make the chain walk the
-    // outline and then straight back over it, giving a zero-area loop that gets dropped
-    std::unordered_map<Key, std::vector<Key>, KeyHash> seen;
-    auto duplicate = [&](const std::pair<Vec2, Vec2>& s) {
-        Key a = keyOf(s.first, KEY_QUANTUM_IN);
-        Key b = keyOf(s.second, KEY_QUANTUM_IN);
-        if (std::tie(b.x, b.y) < std::tie(a.x, a.y)) {
-            std::swap(a, b);
-        }
-        auto& ends = seen[a];
-        if (std::find(ends.begin(), ends.end(), b) != ends.end()) {
-            return true;
-        }
-        ends.push_back(b);
-        return false;
+    // CAD exports can hold the same surface twice, so a repeated segment with the same direction is dropped.
+    // If a segment is also there reversed it is a face shared by two touching solids and both are dropped.
+    auto segmentKey = [](const std::pair<Vec2, Vec2>& s) {
+        return SegmentKey{keyOf(s.first, KEY_QUANTUM_IN), keyOf(s.second, KEY_QUANTUM_IN)};
     };
-    segments.erase(std::remove_if(segments.begin(), segments.end(), duplicate), segments.end());
+    std::unordered_map<SegmentKey, size_t, SegmentKeyHash> firstCopy;
+    std::vector<bool> dropped(segments.size(), false);
+    for (size_t i = 0; i < segments.size(); ++i) {
+        if (!firstCopy.emplace(segmentKey(segments[i]), i).second) {
+            dropped[i] = true;
+        }
+    }
+    for (const auto& entry : firstCopy) {
+        const auto reversed = firstCopy.find({entry.first.b, entry.first.a});
+        if (reversed != firstCopy.end()) {
+            dropped[entry.second] = true;
+            dropped[reversed->second] = true;
+        }
+    }
+    size_t kept = 0;
+    for (size_t i = 0; i < segments.size(); ++i) {
+        if (!dropped[i]) {
+            segments[kept++] = segments[i];
+        }
+    }
+    segments.resize(kept);
 
-    // chain segments end to end
+    // chain segments end to start, a vertex shared by touching solids then can't turn the walk back
+    std::unordered_map<Key, std::vector<size_t>, KeyHash> byStart;
     std::unordered_map<Key, std::vector<size_t>, KeyHash> byEnd;
     for (size_t i = 0; i < segments.size(); ++i) {
-        byEnd[keyOf(segments[i].first, KEY_QUANTUM_IN)].push_back(i);
+        byStart[keyOf(segments[i].first, KEY_QUANTUM_IN)].push_back(i);
         byEnd[keyOf(segments[i].second, KEY_QUANTUM_IN)].push_back(i);
     }
 
     std::vector<bool> used(segments.size(), false);
-    auto nextFrom = [&](const Vec2& at) -> std::optional<Vec2> {
-        const Key k = keyOf(at, KEY_QUANTUM_IN);
-        for (size_t j : byEnd[k]) {
+    auto takeFrom = [&](std::unordered_map<Key, std::vector<size_t>, KeyHash>& index, const Vec2& at,
+                        bool forward) -> std::optional<Vec2> {
+        const auto it = index.find(keyOf(at, KEY_QUANTUM_IN));
+        if (it == index.end()) {
+            return std::nullopt;
+        }
+        for (size_t j : it->second) {
             if (!used[j]) {
                 used[j] = true;
-                return keyOf(segments[j].first, KEY_QUANTUM_IN) == k ? segments[j].second : segments[j].first;
+                return forward ? segments[j].second : segments[j].first;
             }
         }
         return std::nullopt;
@@ -506,11 +570,19 @@ std::vector<std::vector<Vec2>> sectionLoops(
         }
         used[i] = true;
         std::deque<Vec2> chain{segments[i].first, segments[i].second};
-        while (auto next = nextFrom(chain.back())) {
+        while (auto next = takeFrom(byStart, chain.back(), true)) {
             chain.push_back(*next);
+            if (keyOf(chain.back(), KEY_QUANTUM_IN) == keyOf(chain.front(), KEY_QUANTUM_IN)) {
+                break;
+            }
         }
-        while (auto prev = nextFrom(chain.front())) {
-            chain.push_front(*prev);
+        if (!(keyOf(chain.back(), KEY_QUANTUM_IN) == keyOf(chain.front(), KEY_QUANTUM_IN))) {
+            while (auto prev = takeFrom(byEnd, chain.front(), false)) {
+                chain.push_front(*prev);
+                if (keyOf(chain.back(), KEY_QUANTUM_IN) == keyOf(chain.front(), KEY_QUANTUM_IN)) {
+                    break;
+                }
+            }
         }
         chains.push_back(std::move(chain));
     }
@@ -542,8 +614,15 @@ std::vector<std::vector<Vec2>> sectionLoops(
 
     std::vector<Loop> loops;
     for (auto& chain : chains) {
+        if (chain.empty()) {
+            continue;
+        }
         if (!isClosed(chain)) {
-            continue; // still open: not a solid's boundary, dropped
+            // still open so it isn't a solid's boundary and is dropped
+            if (openChains) {
+                ++*openChains;
+            }
+            continue;
         }
         chain.pop_back(); // same point as the front
         Loop loop = simplifyLoop({chain.begin(), chain.end()}, options.simplifyIn);
@@ -557,10 +636,11 @@ std::vector<std::vector<Vec2>> sectionLoops(
 FieldSection sectionAt(const FieldModel& model, double zIn, const SlicerOptions& options) {
     const auto& sources = model.elements;
     std::vector<std::vector<Loop>> elementLoops(sources.size());
+    size_t openChains = 0;
     for (size_t s = 0; s < sources.size(); ++s) {
         std::vector<Loop> loops;
         for (const auto& part : sources[s].parts) {
-            std::vector<Loop> partLoops = sectionLoops(part, zIn, options);
+            std::vector<Loop> partLoops = sectionLoops(part, zIn, options, &openChains);
             loops.insert(loops.end(), partLoops.begin(), partLoops.end());
         }
 
@@ -581,6 +661,7 @@ FieldSection sectionAt(const FieldModel& model, double zIn, const SlicerOptions&
     }
 
     FieldSection section;
+    section.openChains = openChains;
     const bool belowWallTop = zIn < model.perimeter.heightIn;
     if (belowWallTop) {
         section.walls = wallLines(model.perimeter);
@@ -606,11 +687,9 @@ FieldSection sectionAt(const FieldModel& model, double zIn, const SlicerOptions&
             }
         }
 
-        // stable names: ordered by centroid
-        std::sort(shapes.begin(), shapes.end(), [](const FieldShape& l, const FieldShape& r) {
-            const Vec2 lc = shapeCentroid(l);
-            const Vec2 rc = shapeCentroid(r);
-            return std::tie(lc.x, lc.y) < std::tie(rc.x, rc.y);
+        // names are numbered by position, so they don't change when a loop keeps a different vertex count
+        std::stable_sort(shapes.begin(), shapes.end(), [](const FieldShape& l, const FieldShape& r) {
+            return nameOrder(l) < nameOrder(r);
         });
         for (size_t i = 0; i < shapes.size(); ++i) {
             shapes[i].name = sources[s].name + "_" + std::to_string(i);
@@ -682,8 +761,9 @@ std::vector<FieldBand> buildBands(const FieldModel& model, const SlicerOptions& 
         }
     }
 
-    // bands thinner than minSlice join the neighbour whose section is closest, thinnest first
-    const double far = std::numeric_limits<double>::infinity();
+    // bands thinner than minSlice join the neighbour whose section is closest, thinnest first. Distances are
+    // capped at the field diagonal, no two in-field shapes are farther apart
+    const double far = 2.0 * std::sqrt(2.0) * model.perimeter.halfWidthIn;
     while (bands.size() > 1) {
         const size_t thin = static_cast<size_t>(
             std::min_element(bands.begin(), bands.end(),
@@ -692,10 +772,15 @@ std::vector<FieldBand> buildBands(const FieldModel& model, const SlicerOptions& 
         if (thickness(bands[thin]) >= options.minSliceIn) {
             break;
         }
-        const double below = thin > 0 ? sectionDistance(bands[thin - 1].section, bands[thin].section, far) : far;
-        const double above =
-            thin + 1 < bands.size() ? sectionDistance(bands[thin + 1].section, bands[thin].section, far) : far;
-        FieldBand& into = bands[below <= above ? thin - 1 : thin + 1];
+
+        // if the band is first or last it joins its only neighbour
+        size_t intoIndex = thin == 0 ? 1 : thin - 1;
+        if (thin > 0 && thin + 1 < bands.size()) {
+            const double below = sectionDistance(bands[thin - 1].section, bands[thin].section, far);
+            const double above = sectionDistance(bands[thin + 1].section, bands[thin].section, far);
+            intoIndex = below <= above ? thin - 1 : thin + 1;
+        }
+        FieldBand& into = bands[intoIndex];
         into.zMinIn = std::min(into.zMinIn, bands[thin].zMinIn);
         into.zMaxIn = std::max(into.zMaxIn, bands[thin].zMaxIn);
         bands.erase(bands.begin() + static_cast<std::ptrdiff_t>(thin));

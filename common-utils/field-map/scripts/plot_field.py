@@ -70,6 +70,9 @@ def plot_3d(args, data):
     slices = data["slices"]
     if args.heights:
         slices = [s for s in slices if any(s["z_min"] <= h < s["z_max"] for h in args.heights)]
+    if not slices:
+        what = f"contains --heights {' '.join(f'{h:g}' for h in args.heights)}" if args.heights else "is in the file"
+        raise SystemExit(f"{args.field}: no slice {what}")
     cols = min(4, len(slices))
     rows = math.ceil(len(slices) / cols)
     fig, axes = plt.subplots(rows, cols, figsize=(4.2 * cols, 4.8 * rows), dpi=130, squeeze=False)

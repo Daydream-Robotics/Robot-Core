@@ -26,7 +26,7 @@ int main() {
     StaticLayer staticMap;
     const bool mapLoaded = staticMap.load(LIDAR_0_HEIGHT_IN);
     if (!mapLoaded) {
-        std::cerr << "Could not load the static field map from " << LIDAR_STATIC_MAP_FILE << " (run from jetson-nano/), LiDAR localization is off\n";
+        std::cerr << "Could not load the static field map " << LIDAR_STATIC_MAP_FILE << " (reason above, the path is from where the program runs), LiDAR localization is off\n";
     }
 
     // local map of what the static map doesn't have (robots, game pieces), skips points the static map already explains

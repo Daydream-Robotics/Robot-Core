@@ -98,11 +98,14 @@ def write_obj(parts, out_path, patterns, deflection_mm):
             out.write(f"o {name}\n")
 
             explorer = TopExp_Explorer(shape, TopAbs_FACE)
+            missing = 0
             while explorer.More():
                 face = TopoDS.Face(explorer.Current())
                 loc = TopLoc_Location()
                 tri = BRep_Tool.Triangulation_s(face, loc)
-                if tri is not None:
+                if tri is None:
+                    missing += 1
+                else:
                     trsf = loc.Transformation()
                     for i in range(1, tri.NbNodes() + 1):
                         p = tri.Node(i).Transformed(trsf)
@@ -115,6 +118,9 @@ def write_obj(parts, out_path, patterns, deflection_mm):
                         out.write(f"f {a + offset} {b + offset} {c + offset}\n")
                     offset += tri.NbNodes()
                 explorer.Next()
+            if missing:
+                print(f"warning: {name}: {missing} faces didn't triangulate and are missing, its outline may not close",
+                      file=sys.stderr)
             written += 1
     print(f"wrote {written} parts to {out_path}")
 
