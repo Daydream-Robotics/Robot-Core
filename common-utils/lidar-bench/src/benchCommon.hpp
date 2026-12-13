@@ -104,7 +104,7 @@ double toRad(double deg);
 double toDeg(double rad);
 
 /**
- * @brief Reads every run folder in opts.runs, or the last recording's from LAST_RUNS_FILE in --runs (default ~/runs)
+ * @brief Reads every run folder in opts.runs, or the last recording's from readLastRuns() in --runs (default ~/runs)
  * if there are none. An on-robot run (isOnRobot()) whose sensor is LIDAR_n_INVERTED gets
  * its bearings reflected like LidarTransform, so everything after works in the robot's sensor frame.
  *

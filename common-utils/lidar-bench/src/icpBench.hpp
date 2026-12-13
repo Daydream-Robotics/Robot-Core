@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <memory>
 #include <optional>
@@ -232,7 +233,8 @@ private:
      *
      * @param opts Parsed command line.
      * @param key Flag name without the dashes.
-     * @return std::optional<Pose> Nothing if the flag is missing or isn't three numbers, with a message for the second.
+     * @return std::optional<Pose> Nothing if the flag is missing. If it isn't three numbers the program stops with
+     * exit code 2, a wrong first guess would otherwise run on silently.
      */
     static std::optional<Pose> mountFlag(const Options& opts, const std::string& key) {
         if (!opts.has(key)) {
@@ -241,9 +243,11 @@ private:
 
         // x and y in inches, psi in degrees turned to radians
         double v[3] = {};
-        if (std::sscanf(opts.text(key, "").c_str(), "%lf,%lf,%lf", &v[0], &v[1], &v[2]) != 3) {
-            std::fprintf(stderr, "--%s is x,y,deg, ignored\n", key.c_str());
-            return std::nullopt;
+        char extra = 0;
+        const std::string text = opts.text(key, "");
+        if (std::sscanf(text.c_str(), "%lf,%lf,%lf%c", &v[0], &v[1], &v[2], &extra) != 3) {
+            std::fprintf(stderr, "--%s is x,y,deg, got \"%s\"\n", key.c_str(), text.c_str());
+            std::exit(2);
         }
         return Pose{v[0], v[1], toRad(v[2])};
     }

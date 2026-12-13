@@ -28,13 +28,15 @@ struct NearCluster {
  * @param run The run.
  * @param minIn Closer returns are left out, the sensor's own mount is usually inside this (in).
  * @param nearIn Farther returns are left out (in).
- * @param binDeg Bin width (deg).
+ * @param binDeg Bin width (deg), rounded so a whole number of bins covers 360 deg.
  * @param minShare A bin counts if it has a close return in at least this share of sweeps.
  * @return NearCluster The widest group, widthDeg 0 if there's none.
  */
 NearCluster widestNear(const Run& run, double minIn, double nearIn, double binDeg, double minShare) {
     // bins over the full turn, each counting the sweeps that had a close return in it and those returns' ranges
     const int bins = std::max(1, static_cast<int>(std::lround(360.0 / binDeg)));
+    // the bins are equal and cover exactly 360 deg, so a --bin-deg that doesn't divide 360 is rounded to one that does
+    const double width = 360.0 / bins;
     std::vector<int> sweepsWith(bins, 0);
     std::vector<std::vector<double>> ranges(bins);
 
@@ -48,7 +50,7 @@ NearCluster widestNear(const Run& run, double minIn, double nearIn, double binDe
             }
 
             // bin 0 starts at -180 deg
-            const int bin = static_cast<int>(std::floor((toDeg(p.bearingRad) + 180.0) / binDeg)) % bins;
+            const int bin = static_cast<int>(std::floor((toDeg(p.bearingRad) + 180.0) / width)) % bins;
             hit[bin] = true;
             ranges[bin].push_back(p.rangeIn);
         }
@@ -91,17 +93,17 @@ NearCluster widestNear(const Run& run, double minIn, double nearIn, double binDe
         const bool ends = !solid[b] || i == bins;
         if (runStart >= 0 && ends) {
             const int runEnd = solid[b] ? i : i - 1;
-            const int width = runEnd - runStart + 1;
+            const int runWidth = runEnd - runStart + 1;
 
             // if it's the widest so far keep its width, middle bearing and median range
-            if (width * binDeg > best.widthDeg) {
+            if (runWidth * width > best.widthDeg) {
                 std::vector<double> inside;
                 for (int j = runStart; j <= runEnd; ++j) {
                     const std::vector<double>& r = ranges[(start + j) % bins];
                     inside.insert(inside.end(), r.begin(), r.end());
                 }
-                const double middle = (start + 0.5 * (runStart + runEnd)) * binDeg + 0.5 * binDeg - 180.0;
-                best.widthDeg = width * binDeg;
+                const double middle = (start + 0.5 * (runStart + runEnd)) * width + 0.5 * width - 180.0;
+                best.widthDeg = runWidth * width;
                 best.centerDeg = std::remainder(middle, 360.0);
                 best.rangeIn = describe(inside).p50;
             }
@@ -130,8 +132,9 @@ int cmdWhich(const Options& opts) {
     }
 
     // one table row per run with the widest close object it saw. Runs with one at least minWidthDeg wide go in saw
-    std::printf("returns %.0f to %.0f in, in %.0f deg bins seen in %.0f%% of sweeps\n\n%-24s %6s %-34s %9s %10s %8s  %s\n",
-                minIn, nearIn, binDeg, 100.0 * minShare, "run", "sensor", "C1 serial", "width", "bearing", "range",
+    const double shownBinDeg = 360.0 / static_cast<double>(std::max(1L, std::lround(360.0 / binDeg)));
+    std::printf("returns %.0f to %.0f in, in %.3g deg bins seen in %.0f%% of sweeps\n\n%-24s %6s %-34s %9s %10s %8s  %s\n",
+                minIn, nearIn, shownBinDeg, 100.0 * minShare, "run", "sensor", "C1 serial", "width", "bearing", "range",
                 "device");
     std::vector<const Run*> saw;
     for (const Run& run : *runs) {

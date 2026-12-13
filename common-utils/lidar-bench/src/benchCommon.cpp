@@ -102,8 +102,8 @@ std::optional<std::vector<Run>> readRuns(const Options& opts, bool withSweeps) {
         const std::string runsDir = opts.text("runs", defaultRunsDir());
         dirs = readLastRuns(runsDir);
         if (dirs.empty()) {
-            std::fprintf(stderr, "give at least one run folder, %s/%s has no last recording\n", runsDir.c_str(),
-                         LAST_RUNS_FILE);
+            std::fprintf(stderr, "give at least one run folder, %s has no %s or %s\n", runsDir.c_str(),
+                         lastRunFile("A").c_str(), lastRunFile("B").c_str());
             return std::nullopt;
         }
         std::fprintf(stderr, "using the last recording:");

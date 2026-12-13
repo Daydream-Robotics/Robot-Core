@@ -107,8 +107,8 @@ Copy the run folders to the desktop afterwards, e.g. `rsync -a nano:~/runs/ ~/ru
 
 **Less typing:**
 - `--out` is optional. Without it the recorder makes `~/runs/<label>_<A|B>_<date>_<time>` (`run` if there's no `label`, `--runs` changes `~/runs`). If a folder already exists, `_2`, `_3` and so on is added and the recorder prints the folder it used.
-- `--dev` is optional on the robot. Without it the recorder records the ports in `~/runs/sensors.txt`, which `which` saves, or every C1 plugged in before that.
-- `lidar_bench` with no run folders uses the last recording, from `~/runs/last.txt`.
+- `--dev` is optional on the robot. Without it the recorder records the ports in `~/runs/sensors.txt`, which `which` saves, or every C1 plugged in before that (the Silicon Labs CP210x ports in `/dev/serial/by-id/`, other USB serial ports such as the brain's are never opened).
+- `lidar_bench` with no run folders uses the last recording: each sensor's last run folder is in `~/runs/last_lidar_A.txt` and `last_lidar_B.txt`. Both are used if the two recordings overlapped in time, so two recorders started one per sensor (as the UI does) still pair up. Otherwise only the newer one is used.
 - `--label <name>` is `--set label=<name>` and `--on-robot` is `--set on_robot=1`.
 
 So on the robot a test is two short commands, e.g. `lidar_record --label self --on-robot` then `lidar_bench mask`.
@@ -210,7 +210,7 @@ Check that both C1s answer:
 lidar_record --info
 ```
 
-For every port in `/dev/serial/by-id/` (or each `--dev` given) it prints the port it points to, the C1's serial, model, firmware, hardware and health, and stops the C1. A port that fails says why. "the port didn't open" is the USB serial chip refusing the port (`cp210x_open - Unable to enable UART` in `dmesg`): unplug that C1's USB cable for 5 s and plug it back in.
+For every C1 in `/dev/serial/by-id/` (or each `--dev` given) it prints the port it points to, the C1's serial, model, firmware, hardware and health, and stops the C1. A C1 is a port with a Silicon Labs CP210x USB-UART bridge, the C1's own adapter. Other USB serial ports, such as the V5 brain's when the link is over USB, are listed but never opened, a C1 query sent into the brain link would corrupt it while `MPCController` runs. A port that fails says why. "the port didn't open" is the USB serial chip refusing the port (`cp210x_open - Unable to enable UART` in `dmesg`): unplug that C1's USB cable for 5 s and plug it back in.
 
 Then tell them apart. Hold a box or a book 10 to 20 in from the C1 that should be sensor A, level with its window, and record both at once:
 

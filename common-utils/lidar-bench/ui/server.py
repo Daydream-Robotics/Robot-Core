@@ -89,6 +89,8 @@ class App:
         self.bench = os.path.abspath(os.path.expanduser(opts.bench))
         self.record = os.path.abspath(os.path.expanduser(opts.record))
         self.jobs = {}
+        # request threads add, look up and list jobs at the same time
+        self.jobs_lock = threading.Lock()
         os.makedirs(self.runs_dir, exist_ok=True)
         self.allowed_dirs = [os.path.realpath(self.runs_dir), CHECKOUT] + [
             os.path.realpath(os.path.expanduser(d)) for d in (opts.allow_dir or [])]
@@ -113,12 +115,13 @@ class App:
         if not re.match(r"^[0-9]{1,3}$", robot):
             raise ValueError("bad robot: %r" % (robot,))
         checks = body.get("checks")
-        if not isinstance(checks, dict) or not all(isinstance(k, str) and len(k) < 100 for k in checks):
+        if not isinstance(checks, dict) or not all(isinstance(k, str) and len(k) < 100 and isinstance(v, bool)
+                                                   for k, v in checks.items()):
             raise ValueError("checks must map ids to true or false")
 
         with self.checks_lock:
             data = self.read_checks()
-            data.setdefault(robot, {}).update({k: bool(v) for k, v in checks.items()})
+            data.setdefault(robot, {}).update(checks)
             # write a temp file and swap it in so a crash can't leave half a file
             tmp = self.checks_path + ".tmp"
             with open(tmp, "w") as f:
@@ -202,7 +205,10 @@ class App:
         if not re.match(r"^/dev/(tty[A-Za-z0-9]+|serial/by-(id|path)/[A-Za-z0-9_.:+-]+)$", dev):
             raise ValueError("bad port %r" % (dev,))
         # if this sensor is already recording refuse, the other sensor can record at the same time
-        if any(j.kind == "record" and j.code is None and j.dev == os.path.realpath(dev) for j in self.jobs.values()):
+        with self.jobs_lock:
+            busy = any(j.kind == "record" and j.code is None and j.dev == os.path.realpath(dev)
+                       for j in self.jobs.values())
+        if busy:
             raise ValueError("this port is already recording")
         # A or B, 0 or 1 from an older page
         sensor = {"A": "A", "B": "B", "0": "A", "1": "B"}.get(str(body.get("sensor", "A")).strip().upper())
@@ -233,11 +239,16 @@ class App:
 
     def add_job(self, job):
         # keep the last 20 jobs
-        self.jobs[job.id] = job
-        for old in sorted(self.jobs.values(), key=lambda j: j.started)[:-20]:
-            if old.code is not None:
-                del self.jobs[old.id]
+        with self.jobs_lock:
+            self.jobs[job.id] = job
+            for old in sorted(self.jobs.values(), key=lambda j: j.started)[:-20]:
+                if old.code is not None:
+                    del self.jobs[old.id]
         return job.state()
+
+    def job(self, job_id):
+        with self.jobs_lock:
+            return self.jobs.get(job_id)
 
     def view(self, query):
         if not os.path.isfile(self.bench):
@@ -297,7 +308,7 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == "/api/runs":
                 self.send_json(self.app.list_runs())
             elif url.path == "/api/job":
-                job = self.app.jobs.get(query.get("id", [""])[0])
+                job = self.app.job(query.get("id", [""])[0])
                 if not job:
                     self.send_json({"error": "no such job"}, 404)
                 else:
@@ -323,7 +334,7 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == "/api/checks":
                 self.send_json(self.app.set_checks(body))
             elif url.path == "/api/stop":
-                job = self.app.jobs.get(body.get("id", ""))
+                job = self.app.job(body.get("id", ""))
                 if job:
                     job.stop()
                 self.send_json({"ok": bool(job)})

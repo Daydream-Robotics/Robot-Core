@@ -6,9 +6,9 @@
 //
 // Writes meta.txt (the setup, from --set), sweeps.csv (every return) and health.csv (the driver's
 // counters after every sweep) for each sensor. Ctrl-C stops early and still writes everything. Without
-// --dev it records the sensors saved in ~/runs/sensors.txt. The folders are saved to ~/runs/last.txt
-// for lidar_bench. --info prints what every C1 plugged in reports about itself and records nothing.
-// See README.md.
+// --dev it records the sensors saved in ~/runs/sensors.txt. Each sensor's folder is saved to
+// ~/runs/last_lidar_A.txt or last_lidar_B.txt for lidar_bench. --info prints what every C1 plugged in
+// reports about itself and records nothing. See README.md.
 
 #include <algorithm>
 #include <atomic>
@@ -71,7 +71,8 @@ void usage(const char* program) {
                  "  --dev <port>         a sensor's port. A second --dev records both sensors at once, the --out,\n"
                  "                       --sensor and --expected-serial after each --dev are for that sensor.\n"
                  "                       Without --dev it records the sensors in <runs>/sensors.txt (saved by\n"
-                 "                       lidar_bench which), or every C1 plugged in if there's no file\n"
+                 "                       lidar_bench which), or every C1 (CP210x port) in /dev/serial/by-id/\n"
+                 "                       if there's no file\n"
                  "  --label <name>       same as --set label=<name>, names the folders\n"
                  "  --on-robot           same as --set on_robot=1\n"
                  "  --out <dir>          run folder for the --dev before it. Without it the folder is\n"
@@ -88,8 +89,38 @@ void usage(const char* program) {
                  "  --set key=value      setup for meta.txt, repeat it (see README.md for the keys). With two\n"
                  "                       sensors it goes in both, and a label gets _A or _B added\n"
                  "  --info               print each C1's serial, model, firmware and health and record nothing.\n"
-                 "                       Without --dev it checks every port in /dev/serial/by-id/\n",
+                 "                       Without --dev it checks every C1 (CP210x port) in /dev/serial/by-id/\n",
                  program, program);
+}
+
+/**
+ * @brief The USB serial ports in /dev/serial/by-id/, split into C1s and everything else.
+ */
+struct UsbPorts {
+    std::vector<std::string> c1; ///< ports with a C1's Silicon Labs CP210x USB-UART bridge, sorted
+    std::vector<std::string> other; ///< every other port, such as the V5 brain's when the link is over USB, sorted
+};
+
+/**
+ * @brief Lists /dev/serial/by-id/ and keeps the C1s apart from the rest.
+ *
+ * A C1 talks over a Silicon Labs CP210x bridge, its by-id name has "Silicon_Labs" or "CP210" in it. Other ports are
+ * never opened: the brain link may be one of them, and a C1 query sent into it would corrupt the link while
+ * MPCController runs.
+ *
+ * @return UsbPorts The C1 ports and the others, both empty if the folder is missing.
+ */
+UsbPorts usbPorts() {
+    UsbPorts ports;
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator("/dev/serial/by-id", ec)) {
+        const std::string name = entry.path().filename().string();
+        const bool isC1 = name.find("Silicon_Labs") != std::string::npos || name.find("CP210") != std::string::npos;
+        (isC1 ? ports.c1 : ports.other).push_back(entry.path().string());
+    }
+    std::sort(ports.c1.begin(), ports.c1.end());
+    std::sort(ports.other.begin(), ports.other.end());
+    return ports;
 }
 
 /**
@@ -192,22 +223,22 @@ const char* healthName(int status) {
 }
 
 /**
- * @brief Prints what every port's C1 reports: the ports given, or every port in /dev/serial/by-id/.
+ * @brief Prints what every port's C1 reports: the ports given, or every C1 port in /dev/serial/by-id/.
  *
- * @param devices Ports from --dev, empty for every by-id port.
+ * @param devices Ports from --dev, empty for every C1 by-id port (see usbPorts()).
  * @param baud UART baud.
  * @return int 0 if every C1 answered, 1 otherwise.
  */
 int printInfo(std::vector<std::string> devices, int baud) {
-    // if no port was given check every USB serial port
+    // if no port was given check every C1 port, and list the other USB serial ports without opening them
     if (devices.empty()) {
-        std::error_code ec;
-        for (const auto& entry : std::filesystem::directory_iterator("/dev/serial/by-id", ec)) {
-            devices.push_back(entry.path().string());
+        const UsbPorts ports = usbPorts();
+        for (const std::string& other : ports.other) {
+            std::printf("%s\n  not a C1 (no CP210x USB-UART bridge), left alone\n", other.c_str());
         }
-        std::sort(devices.begin(), devices.end());
+        devices = ports.c1;
         if (devices.empty()) {
-            std::fprintf(stderr, "no USB serial ports in /dev/serial/by-id/, check the cables and lsusb\n");
+            std::fprintf(stderr, "no C1 in /dev/serial/by-id/ (no Silicon Labs CP210x port), check the cables and lsusb\n");
             return 1;
         }
     }
@@ -275,7 +306,7 @@ struct Recording {
     std::deque<Scan> queue; ///< scans from the driver thread, guarded by the shared mutex
     std::unique_ptr<LidarDriver> driver; ///< the running driver
     uint64_t sweep = 0; ///< sweeps written
-    uint64_t firstSweepUs = 0; ///< when the first sweep was written (us)
+    uint64_t firstSweepUs = 0; ///< when the driver handed over the first sweep (us), set under the queue mutex
 };
 
 }
@@ -399,14 +430,10 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "sensors from %s\n", sensorsPath.c_str());
         }
         else {
-            std::error_code ec;
-            std::vector<std::string> found;
-            for (const auto& entry : std::filesystem::directory_iterator("/dev/serial/by-id", ec)) {
-                found.push_back(entry.path().string());
-            }
-            std::sort(found.begin(), found.end());
+            // only the C1 ports, the brain's USB link must not be opened
+            const std::vector<std::string> found = usbPorts().c1;
             if (found.empty() || found.size() > 2) {
-                std::fprintf(stderr, "%zu USB serial ports in /dev/serial/by-id/, give the sensors with --dev\n", found.size());
+                std::fprintf(stderr, "%zu C1s in /dev/serial/by-id/, give the sensors with --dev\n", found.size());
                 return 2;
             }
             for (const std::string& device : found) {
@@ -554,13 +581,16 @@ int main(int argc, char** argv) {
     std::signal(SIGINT, [](int) { g_stop = true; });
     std::signal(SIGTERM, [](int) { g_stop = true; });
 
-    // start each driver. Its callback puts every scan in that sensor's queue
+    // start each driver. Its callback puts every scan in that sensor's queue, and notes when the first one arrived
     for (Recording& r : recordings) {
         r.driver = std::make_unique<LidarDriver>(r.cfg);
         Recording* target = &r;
         const bool started = r.driver->start([&queueMutex, &queueReady, target](const Scan& scan) {
             {
                 std::lock_guard<std::mutex> lock(queueMutex);
+                if (target->firstSweepUs == 0) {
+                    target->firstSweepUs = monotonicUs();
+                }
                 target->queue.push_back(scan);
             }
             queueReady.notify_one();
@@ -584,6 +614,36 @@ int main(int argc, char** argv) {
     const uint64_t endUs = startUs + static_cast<uint64_t>(seconds * 1e6);
     uint64_t lastPrintUs = startUs;
 
+    // takes every queued scan out of the queues, call with queueMutex held
+    const auto takeQueued = [&recordings]() {
+        std::vector<std::pair<Recording*, Scan>> taken;
+        for (Recording& r : recordings) {
+            while (!r.queue.empty()) {
+                taken.emplace_back(&r, std::move(r.queue.front()));
+                r.queue.pop_front();
+            }
+        }
+        return taken;
+    };
+
+    // writes taken scans, one sweeps.csv row per return and one health.csv row per sweep
+    const auto writeScans = [](std::vector<std::pair<Recording*, Scan>>& taken) {
+        for (auto& [r, scan] : taken) {
+            if (r->sweepsFile) {
+                for (const LidarPoint& p : scan.points) {
+                    std::fprintf(r->sweepsFile, "%llu,%llu,%llu,%llu,%.4f,%.6f,%u\n",
+                                 static_cast<unsigned long long>(r->sweep), static_cast<unsigned long long>(scan.tStartUs),
+                                 static_cast<unsigned long long>(scan.tEndUs), static_cast<unsigned long long>(p.stampUs),
+                                 p.rangeIn, p.bearingRad, unsigned(p.quality));
+                }
+            }
+
+            // the driver's counters after this sweep
+            writeHealth(r->healthFile, r->driver->health(), r->sweep, scan.points.size());
+            ++r->sweep;
+        }
+    };
+
     // write each sweep as it arrives until the time is up or Ctrl-C
     while (!g_stop && monotonicUs() < endUs) {
         // wait up to 200 ms for a scan from either sensor, then take every queued scan out under the lock
@@ -599,35 +659,11 @@ int main(int argc, char** argv) {
                 return false;
             };
             queueReady.wait_for(lock, std::chrono::milliseconds(200), anyQueued);
-            for (Recording& r : recordings) {
-                while (!r.queue.empty()) {
-                    ready.emplace_back(&r, std::move(r.queue.front()));
-                    r.queue.pop_front();
-                }
-            }
+            ready = takeQueued();
         }
 
         // write the taken scans with the lock released
-        for (auto& [r, scan] : ready) {
-            // the time the first sweep arrived for meta.txt
-            if (r->sweep == 0) {
-                r->firstSweepUs = monotonicUs();
-            }
-
-            // one sweeps.csv row per return
-            if (r->sweepsFile) {
-                for (const LidarPoint& p : scan.points) {
-                    std::fprintf(r->sweepsFile, "%llu,%llu,%llu,%llu,%.4f,%.6f,%u\n",
-                                 static_cast<unsigned long long>(r->sweep), static_cast<unsigned long long>(scan.tStartUs),
-                                 static_cast<unsigned long long>(scan.tEndUs), static_cast<unsigned long long>(p.stampUs),
-                                 p.rangeIn, p.bearingRad, unsigned(p.quality));
-                }
-            }
-
-            // the driver's counters after this sweep
-            writeHealth(r->healthFile, r->driver->health(), r->sweep, scan.points.size());
-            ++r->sweep;
-        }
+        writeScans(ready);
 
         // if a second has passed print one progress line per sensor
         const uint64_t now = monotonicUs();
@@ -643,10 +679,20 @@ int main(int argc, char** argv) {
         }
     }
 
-    // stop each driver and close its files. The exit code is 1 if a sensor wrote no sweeps
-    bool allWrote = true;
+    // stop every driver, then write the scans still queued, so a stop keeps every sweep the drivers handed over
     for (Recording& r : recordings) {
         r.driver->stop();
+    }
+    std::vector<std::pair<Recording*, Scan>> left;
+    {
+        std::lock_guard<std::mutex> lock(queueMutex);
+        left = takeQueued();
+    }
+    writeScans(left);
+
+    // close each sensor's files. The exit code is 1 if a sensor wrote no sweeps
+    bool allWrote = true;
+    for (Recording& r : recordings) {
         if (r.sweepsFile) {
             std::fclose(r.sweepsFile);
         }
@@ -662,18 +708,18 @@ int main(int argc, char** argv) {
         allWrote = allWrote && r.sweep > 0;
     }
 
-    // every folder on one line, and saved as the last recording for lidar_bench with no run folders
-    std::vector<std::string> dirs;
+    // every folder on one line, and each saved as its sensor's last recording for lidar_bench with no run folders.
+    // one file per sensor, so two recorders running at once (one per sensor from the UI) don't overwrite each other
     std::printf("runs:");
-    for (const Recording& r : recordings) {
-        std::printf(" %s", r.outDir.c_str());
-        dirs.push_back(std::filesystem::absolute(r.outDir).string());
-    }
-    std::printf("\n");
     std::error_code ec;
     std::filesystem::create_directories(runsDir, ec);
-    if (!writeLastRuns(runsDir, dirs)) {
-        std::fprintf(stderr, "couldn't save the last recording to %s/%s\n", runsDir.c_str(), LAST_RUNS_FILE);
+    for (const Recording& r : recordings) {
+        std::printf(" %s", r.outDir.c_str());
+        const char* letter = lidarSensorName(r.cfg.sensorId);
+        if (!writeLastRun(runsDir, letter, std::filesystem::absolute(r.outDir).string())) {
+            std::fprintf(stderr, "couldn't save the last recording to %s/%s\n", runsDir.c_str(), lastRunFile(letter).c_str());
+        }
     }
+    std::printf("\n");
     return allWrote ? 0 : 1;
 }
