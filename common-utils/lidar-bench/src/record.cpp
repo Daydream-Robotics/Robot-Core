@@ -1,7 +1,7 @@
 // lidar_record: records one or two Slamtec sensors to run folders for lidar_bench. Runs on the Nano.
 //
 //   lidar_record --dev /dev/serial/by-path/<port> --sensor A --out runs/wall_24 --seconds 30 --set wall_in=24 --set label=wall_24
-//   lidar_record --dev <port A> --out runs/self_A --dev <port B> --out runs/self_B --seconds 30 --set on_robot=1
+//   lidar_record --dev <port A> --dev <port B> --seconds 30 --set on_robot=1 --set label=self
 //   lidar_record --info
 //
 // Writes meta.txt (the setup, from --set), sweeps.csv (every return) and health.csv (the driver's
@@ -15,6 +15,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <deque>
 #include <filesystem>
 #include <memory>
@@ -42,17 +43,33 @@ uint64_t monotonicUs() {
 }
 
 /**
+ * @brief The local date and time for folder names.
+ *
+ * @return std::string YYYYMMDD_HHMMSS.
+ */
+std::string timeStamp() {
+    const std::time_t now = std::time(nullptr);
+    std::tm local{};
+    localtime_r(&now, &local);
+    char text[32];
+    std::strftime(text, sizeof(text), "%Y%m%d_%H%M%S", &local);
+    return text;
+}
+
+/**
  * @brief Prints how to call the program.
  *
  * @param program argv[0].
  */
 void usage(const char* program) {
     std::fprintf(stderr,
-                 "usage: %s --dev <port> --out <newDir> [--dev <port> --out <newDir>] [options]\n"
+                 "usage: %s --dev <port> [--out <dir>] [--dev <port> [--out <dir>]] [options]\n"
                  "       %s --info [--dev <port>]...\n"
                  "  --dev <port>         a sensor's port. A second --dev records both sensors at once, the --out,\n"
                  "                       --sensor and --expected-serial after each --dev are for that sensor\n"
-                 "  --out <newDir>       run folder for the --dev before it\n"
+                 "  --out <dir>          run folder for the --dev before it. Without it the folder is\n"
+                 "                       <runs>/<label>_<A|B>_<date>_<time>. If it exists _2, _3... is added\n"
+                 "  --runs <dir>         where folders without --out go (default ~/runs)\n"
                  "  --sensor <A|B>       which sensor, picks LIDAR_0_* (A) or LIDAR_1_* (B), 0 or 1 also work\n"
                  "                       (default A for the first --dev, B for the second)\n"
                  "  --expected-serial <hex>  the C1's 32-digit serial, the driver refuses any other sensor. Needed for a\n"
@@ -265,6 +282,8 @@ int main(int argc, char** argv) {
     bool healthOnly = false;
     bool info = false;
     RunMeta shared;
+    const char* home = std::getenv("HOME");
+    std::string runsDir = home ? std::string(home) + "/runs" : "runs";
 
     // the sensor the next --out, --sensor or --expected-serial is for, a new one if there's none yet
     auto current = [&]() -> Recording& {
@@ -287,6 +306,9 @@ int main(int argc, char** argv) {
         }
         else if (arg == "--out" && hasValue) {
             current().outDir = argv[++i];
+        }
+        else if (arg == "--runs" && hasValue) {
+            runsDir = argv[++i];
         }
         else if (arg == "--seconds" && hasValue) {
             seconds = std::atof(argv[++i]);
@@ -347,10 +369,10 @@ int main(int argc, char** argv) {
         return 2;
     }
 
-    // if a sensor is missing its port or folder print the usage, else give it the shared options and a default letter
+    // if a sensor is missing its port print the usage, else give it the shared options and a default letter
     for (std::size_t i = 0; i < recordings.size(); ++i) {
         Recording& r = recordings[i];
-        if (r.cfg.device.empty() || r.outDir.empty()) {
+        if (r.cfg.device.empty()) {
             usage(argv[0]);
             return 2;
         }
@@ -360,6 +382,19 @@ int main(int argc, char** argv) {
             r.cfg.sensorId = i == 0 ? LidarSensor::A : LidarSensor::B;
         }
     }
+    // if a sensor has no --out name its folder <runs>/<label>_<letter>_<date>_<time>, with "run" if there's no label.
+    // trailing slashes come off every folder
+    const std::string stamp = timeStamp();
+    for (Recording& r : recordings) {
+        if (r.outDir.empty()) {
+            const std::string label = shared.values.count("label") ? shared.values.at("label") : "run";
+            r.outDir = runsDir + "/" + label + "_" + lidarSensorName(r.cfg.sensorId) + "_" + stamp;
+        }
+        while (r.outDir.size() > 1 && r.outDir.back() == '/') {
+            r.outDir.pop_back();
+        }
+    }
+
     // if there are two sensors they need different letters, ports and folders
     if (recordings.size() == 2) {
         if (recordings[0].cfg.sensorId == recordings[1].cfg.sensorId) {
@@ -391,10 +426,13 @@ int main(int argc, char** argv) {
         }
 #endif
 
-        // if the folder exists don't overwrite it
-        if (std::filesystem::exists(r.outDir)) {
-            std::fprintf(stderr, "%s already exists, pick a new folder\n", r.outDir.c_str());
-            return 1;
+        // if the folder exists add _2, _3 and so on until the name is free
+        const std::string asked = r.outDir;
+        for (int n = 2; std::filesystem::exists(r.outDir); ++n) {
+            r.outDir = asked + "_" + std::to_string(n);
+        }
+        if (r.outDir != asked) {
+            std::fprintf(stderr, "%s already exists, writing to %s\n", asked.c_str(), r.outDir.c_str());
         }
     }
 
@@ -567,5 +605,12 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "wrote %llu sweeps to %s\n", static_cast<unsigned long long>(r.sweep), r.outDir.c_str());
         allWrote = allWrote && r.sweep > 0;
     }
+
+    // every folder on one line, to paste after a lidar_bench subcommand
+    std::printf("runs:");
+    for (const Recording& r : recordings) {
+        std::printf(" %s", r.outDir.c_str());
+    }
+    std::printf("\n");
     return allWrote ? 0 : 1;
 }
