@@ -232,8 +232,9 @@ canvas.dragging { cursor: grabbing; }
 <!-- ============================== ROBOT TESTS ============================== -->
 <section id="tab-robot">
   <div class="card">
-    <h2>On-robot tests, both C1s<span id="planProgress"></span></h2>
-    <p class="hint" style="margin-top:0">Do these in order once the C1s are on the robot. Ticks are saved in this browser. A green <span class="tag ready">ready</span> tag means the bench can already do it, a red <span class="tag todo">needs tool</span> tag means the bench or the full stack needs something new first.</p>
+    <h2>On-robot tests, <span id="planBot">15 in bot</span>, both C1s<span id="planProgress"></span></h2>
+    <div class="row" style="margin-bottom:6px"><label>Robot <select id="planRobot"><option value="15">15 in</option><option value="24">24 in</option></select></label></div>
+    <p class="hint" style="margin-top:0">Do these in order once the C1s are on the robot, once per robot. Each robot keeps its own ticks, saved in this browser. A green <span class="tag ready">ready</span> tag means the bench can already do it, a red <span class="tag todo">needs tool</span> tag means the bench or the full stack needs something new first.</p>
     <div class="note"><b>From the bench so far (C1 A, on its box):</b> health clean, range noise 0.045 in, a fixed −0.5 in range offset, C1 zero offset about 1.6° from the ICP psi sweep (bearing corner said 2.0–2.6°). ICP poses: 0.56 in, 1.1° rms. Suggested <code>LIDAR_COV_FLOOR_XY_IN</code> 0.6, <code>LIDAR_COV_FLOOR_RAD</code> 0.015. Full notes in <code>~/Desktop/lidar_results.md</code> on the desktop.</div>
   </div>
 
@@ -402,6 +403,52 @@ canvas.dragging { cursor: grabbing; }
       <p class="consts">Theirs: <code>FULL_EKF_ICP_MIN_*</code> (kept at or below our floors).</p>
     </div></details>
   </div>
+
+  <div class="card plan">
+    <h2>F. EKF constants</h2>
+    <p class="hint" style="margin-top:0">Odometry and EKF values for this robot, from the tuning routines on <code>feat/ekf-tuning</code>. On the brain's tuning menu pick the routine, arm it and start auton, the Nano runs it in place of the paths and logs it. Then fit the run's EKF log with <code>ekf_calib &lt;routine&gt; &lt;logDir&gt;</code>. No field needed, just floor space.</p>
+
+    <details data-id="ekf_spinimu"><summary><input type="checkbox"><span class="t">18. IMU heading check (<code>spin</code>)</span><span class="tag ready">ready</span></summary><div class="body">
+      <p>Tape a mark along one robot edge on a tile seam. The routine spins 4 turns clockwise by the IMU, holds 15 s, spins back to 0 and holds 15 s again.</p>
+      <ol>
+        <li>During each hold, note how far the robot sits off the tape and which way.</li>
+        <li>Note the printed "still after 15 s" heading. On the mark at 1440° means the scale is right.</li>
+        <li>If it stops with "turned the wrong way", flip <code>NANO_IMU_YAW_SIGN</code> or check the drive directions.</li>
+      </ol>
+      <p>Do this first, the <code>TRACK_WIDTH</code> fit and the LiDAR <code>spin</code> both trust the IMU heading.</p>
+      <p class="consts">Checks: the IMU heading scale, <code>NANO_IMU_YAW_SIGN</code> (1.0).</p>
+    </div></details>
+
+    <details data-id="ekf_imustill"><summary><input type="checkbox"><span class="t">19. IMU noise and drift (<code>imu_still</code>)</span><span class="tag ready">ready</span></summary><div class="body">
+      <p>The robot sits still for 10 min. Don't touch or bump the table. The fit is an Allan variance of the heading.</p>
+      <p class="consts">Sets: <code>ODOM_EKF_IMU_NOISE_DENSITY</code> (2.4e-4 rad/√s), <code>ODOM_EKF_IMU_BIAS_SIGMA</code> (0.005 rad/s).</p>
+    </div></details>
+
+    <details data-id="ekf_spinfit"><summary><input type="checkbox"><span class="t">20. Track width and wheel offsets (<code>spin</code> fit)</span><span class="tag todo">needs tool</span></summary><div class="body">
+      <p>Uses the log from test 18, the tracking wheels and IMEs against the IMU over the 8 turns. The fit in <code>ekfCalib.cpp</code> is still TODO(#193).</p>
+      <p class="consts">Sets: <code>TRACK_WIDTH</code> (10.5 in), <code>PARALLEL_TRACKING_WHEEL_OFFSET</code> (0), <code>PERPENDICULAR_TRACKING_WHEEL_OFFSET</code> (0).</p>
+    </div></details>
+
+    <details data-id="ekf_tracking"><summary><input type="checkbox"><span class="t">21. Tracking wheel noise (<code>tracking_repeat</code>)</span><span class="tag todo">needs tool</span></summary><div class="body">
+      <p>Straight legs forward and back from a taped start mark, each leg's wheel travel compared against the others. The drive code and the fit are still TODO(#193).</p>
+      <p class="consts">Sets: <code>ODOM_EKF_TRACKING_SIGMA_PER_IN</code> (0.01), <code>ODOM_EKF_TRACKING_SIGMA_FLOOR</code> (0.002 in).</p>
+    </div></details>
+
+    <details data-id="ekf_imeslip"><summary><input type="checkbox"><span class="t">22. Drive IME slip (<code>ime_slip</code>)</span><span class="tag todo">needs tool</span></summary><div class="body">
+      <p>Voltage steps from rest, straight and turning, IME travel against the tracking wheels. The drive code and the fit are still TODO(#193).</p>
+      <p class="consts">Sets: <code>ODOM_EKF_IME_SIGMA_PER_IN</code> (0.05), <code>_PER_OMEGA</code> (0.01), <code>_PER_ACCEL</code> (1e-4), <code>_FLOOR</code> (0.005 in).</p>
+    </div></details>
+
+    <details data-id="ekf_latency"><summary><input type="checkbox"><span class="t">23. Link latency (<code>latency</code>)</span><span class="tag todo">needs tool</span></summary><div class="body">
+      <p>Voltage steps timed to the first wheel movement in the link samples. The drive code is still TODO(#193).</p>
+      <p class="consts">Sets: <code>EKF_POSE_MAX_AGE_US</code> (30000), <code>EKF_STALE_US</code> (100000).</p>
+    </div></details>
+
+    <details data-id="ekf_q"><summary><input type="checkbox"><span class="t">24. Process noise (<code>fwd_rev_stop_go</code>)</span><span class="tag todo">needs tool</span></summary><div class="body">
+      <p>Forward and back legs with no settle, then short drives with hard stops. Fit by replaying with <code>ekf_sweep</code> once 19 to 23 are in. The drive code is still TODO(#193).</p>
+      <p class="consts">Sets: <code>ODOM_EKF_ACCEL_SIGMA</code> (600 in/s²), <code>ODOM_EKF_ANG_ACCEL_SIGMA</code> (200 rad/s²), <code>FULL_EKF_Q_EXTRA_XY_SIGMA</code> (0.01 in), <code>FULL_EKF_Q_EXTRA_THETA_SIGMA</code> (0.0005 rad).</p>
+    </div></details>
+  </div>
 </section>
 
 <!-- ============================== VIEW ============================== -->
@@ -532,26 +579,44 @@ $$("nav button").forEach((b) => b.addEventListener("click", () => {
 
 /* ---------------- robot test checklist ---------------- */
 
-const planChecks = JSON.parse(localStorage.getItem("robotChecks") || "{}");
+// each robot keeps its own ticks, the 15 in bot uses the key from before there were two
+let planRobot = localStorage.getItem("planRobot") || "15";
+const planKey = () => (planRobot === "15" ? "robotChecks" : "robotChecks" + planRobot);
+let planChecks = {};
 function planProgress() {
   const all = $$(".plan details");
   const done = all.filter((d) => planChecks[d.dataset.id]).length;
   $("#planProgress").textContent = `${done} of ${all.length} done`;
 }
+// loads the picked robot's ticks into the boxes
+function planLoad() {
+  planChecks = JSON.parse(localStorage.getItem(planKey()) || "{}");
+  $("#planBot").textContent = planRobot + " in bot";
+  $$(".plan details").forEach((d) => {
+    const box = d.querySelector("summary input");
+    box.checked = !!planChecks[d.dataset.id];
+    d.classList.toggle("done", box.checked);
+  });
+  planProgress();
+}
 $$(".plan details").forEach((d) => {
   const box = d.querySelector("summary input");
-  box.checked = !!planChecks[d.dataset.id];
-  d.classList.toggle("done", box.checked);
   // a click on the box ticks it without opening or closing the test
   box.addEventListener("click", (e) => e.stopPropagation());
   box.addEventListener("change", () => {
     planChecks[d.dataset.id] = box.checked;
-    localStorage.setItem("robotChecks", JSON.stringify(planChecks));
+    localStorage.setItem(planKey(), JSON.stringify(planChecks));
     d.classList.toggle("done", box.checked);
     planProgress();
   });
 });
-planProgress();
+$("#planRobot").value = planRobot;
+$("#planRobot").addEventListener("change", () => {
+  planRobot = $("#planRobot").value;
+  localStorage.setItem("planRobot", planRobot);
+  planLoad();
+});
+planLoad();
 
 // the saved theme, else the system's
 document.documentElement.dataset.theme = localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
