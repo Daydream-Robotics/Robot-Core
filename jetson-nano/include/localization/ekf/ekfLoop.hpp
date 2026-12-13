@@ -7,6 +7,7 @@
 #include <thread>
 
 #include "localization/ekf/fullEkf.hpp"
+#include "localization/ekf/log/ekfLog.hpp"
 #include "localization/ekf/odomEkf.hpp"
 #include "localization/ekf/odomInputs.hpp"
 #include "localization/imu/bno085.hpp"
@@ -26,8 +27,9 @@ public:
      *
      * @param link Brain link, for odometry samples and link health.
      * @param imu BNO085 driver, for heading increments.
+     * @param log Phase E logger for every sample, input, state and measurement, nullptr logs nothing. Must outlive this EkfLoop.
      */
-    EkfLoop(SerialLink& link, const BNO085& imu);
+    EkfLoop(SerialLink& link, const BNO085& imu, EkfLogger* log = nullptr);
 
     /**
      * @brief Stops the thread if it is running.
@@ -101,6 +103,8 @@ private:
 
     SerialLink& m_link; ///< brain link
     const BNO085& m_imu; ///< heading increments
+    EkfLogger* m_log; ///< Phase E logger, nullptr logs nothing
+    LoggingHeadingSource m_heading; ///< m_imu, with every increment the adapter uses logged
     OdomInputAdapter m_adapter; ///< link samples to OdomInputs
     OdomEkf m_odom; ///< odom_ekf_
     FullEkf m_main; ///< main_ekf_

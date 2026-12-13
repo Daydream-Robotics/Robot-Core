@@ -612,7 +612,8 @@ void BNO085::handleReports(const Packet& p) {
                 const double qj = le16(r + 6) * Q14;
                 const double qk = le16(r + 8) * Q14;
                 const double qr = le16(r + 10) * Q14;
-                // yaw about the chip's Z axis, CCW+, (-pi, pi]
+                // yaw about world vertical, CCW+, (-pi, pi]. the game rotation vector is the chip's orientation in a
+                // world frame with Z up (from gravity), so this is the same with the chip face up or face down
                 const double yaw = std::atan2(2.0 * (qr * qk + qi * qj), 1.0 - 2.0 * (qj * qj + qk * qk));
                 addHeading(tUs, yaw, accuracy);
                 break;
@@ -630,8 +631,11 @@ void BNO085::handleReports(const Packet& p) {
 }
 
 void BNO085::addHeading(int64_t tUs, double yaw, uint8_t accuracy) {
-    // chip yaw is CCW about its Z axis, heading is CW+, so negate
-    yaw *= -m_cfg.yawSign;
+    // negate because the quaternion's yaw is CCW positive about world up (right-handed, Z up) and heading is CW
+    // positive (compass, docs/FIELD_FRAME.md). no per-mount sign: a face-down chip is a 180 deg roll inside the
+    // quaternion, which the yaw formula separates out, so its yaw still turns the same way. a board on its edge
+    // would need a mount rotation applied to the quaternion first
+    yaw = -yaw;
     // unwrap and add the short way around from the last yaw, so theta keeps counting past +-pi
     if (m_haveYaw) {
         m_theta += utils::wrapAngle(yaw - m_lastYaw);

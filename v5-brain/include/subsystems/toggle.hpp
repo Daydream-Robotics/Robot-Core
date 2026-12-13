@@ -78,7 +78,10 @@ private:
     pros::Motor& m_motor; ///< toggle motor
     pros::controller_digital_e_t m_forwardButtonId; ///< forward button
     pros::controller_digital_e_t m_reverseButtonId; ///< reverse button
+    mutable pros::Mutex m_directionMutex; ///< guards m_direction across tasks
     Direction m_direction = Direction::Stopped; ///< which way it was last told to spin
+    uint32_t m_lastLcdMs = 0; ///< last time a fault was printed to the LCD (ms)
+    bool m_hasPrintedLcd = false; ///< whether a fault has been printed to the LCD yet
     TapHoldButton m_forwardButton; ///< tap or hold on the forward button
     TapHoldButton m_reverseButton; ///< tap or hold on the reverse button
 };

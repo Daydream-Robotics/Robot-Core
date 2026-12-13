@@ -45,7 +45,8 @@ public:
     void control() override;
 
     /**
-     * @brief Drives every cascade motor at the same speed, stopping at CASCADE_MIN_DEG and CASCADE_MAX_DEG.
+     * @brief Drives every cascade motor at the same speed, stopping at CASCADE_MIN_DEG and CASCADE_MAX_DEG when
+     * CASCADE_LIMITS_ENABLED is true (the max only if CASCADE_MAX_LIMIT_ENABLED is true).
      *
      * @param rpm Speed (rpm at the motor output), positive raises.
      */
@@ -87,6 +88,7 @@ private:
     pros::MotorGroup& m_redMotors; ///< red cartridge cascade motors, only read for their ports
     pros::MotorGroup& m_greenMotors; ///< green cartridge cascade motors, only read for their ports
     std::vector<pros::Motor> m_motorList; ///< one motor per port in m_redMotors and m_greenMotors, made in initialize()
+    mutable pros::Mutex m_heightMutex; ///< guards m_lastHeightDeg across tasks
     mutable double m_lastHeightDeg = 0.0; ///< last height read, kept while no motor is plugged in (motor deg)
     pros::controller_digital_e_t m_upButtonId; ///< raise button
     pros::controller_digital_e_t m_downButtonId; ///< lower button

@@ -1,5 +1,7 @@
 #include "subsystems/claw.hpp"
 
+#include <mutex>
+
 #include "config/constants.h"
 
 namespace daydream {
@@ -45,7 +47,10 @@ void Claw::control() {
 }
 
 void Claw::set(Direction direction) {
-    m_direction = direction;
+    {
+        std::lock_guard<pros::Mutex> lock(m_directionMutex);
+        m_direction = direction;
+    }
     switch (direction) {
         case Direction::In:
             m_motor.move_voltage(CLAW_MV);
@@ -63,6 +68,7 @@ void Claw::set(Direction direction) {
 }
 
 Claw::Direction Claw::direction() const {
+    std::lock_guard<pros::Mutex> lock(m_directionMutex);
     return m_direction;
 }
 

@@ -57,6 +57,7 @@ constexpr bool CASCADE_TAP_ENABLED = true; // if true a double tap goes to max o
 constexpr int CASCADE_TAP_MS = 180; // a press released before this is a tap (ms)
 constexpr int CASCADE_DOUBLE_TAP_MS = 300; // a tap that starts this soon after the last tap ended is a double tap (ms)
 constexpr int CASCADE_LCD_LINE = 4; // brain screen line the cascade height is shown on
+constexpr uint32_t CASCADE_LCD_MS = 100; // minimum period between cascade LCD prints (ms)
 constexpr int CASCADE_LOOP_MS = 10; // control loop period (ms)
 
 /* - - - - - - - - - - - - - - [TOGGLE] - - - - - - - - - - - - - - */
@@ -68,6 +69,8 @@ constexpr double TOGGLE_END_DEG = 180.0; // other mech angle a tap can end on (d
 constexpr double TOGGLE_STOP_TOLERANCE_DEG = 1.0; // mech within this of an end angle counts as on it (deg)
 constexpr int TOGGLE_TAP_RPM = 200; // speed of a tap turn (rpm), the gearset's max: green 200, red 100, blue 600
 constexpr int TOGGLE_TAP_MS = 250; // a press released before this is a tap turn (ms)
+constexpr int TOGGLE_LCD_LINE = 5; // brain screen line for toggle fault messages
+constexpr uint32_t TOGGLE_LCD_MS = 100; // minimum period between toggle LCD prints (ms)
 constexpr int TOGGLE_LOOP_MS = 10; // control loop period (ms)
 constexpr int TOGGLE_CURRENT_LIMIT_MA = 1200; // current limit on the toggle motor (mA), 2500 is the motor's max, lower gives the claw more
 
@@ -121,7 +124,6 @@ constexpr std::size_t NANO_IMU_SYNC_MIN_SAMPLES = 10; // reports before the cloc
 constexpr int NANO_IMU_MAX_EXTRAPOLATE_US = 15000; // how far past the newest sample thetaAt() extrapolates (us). with clock-synced times the newest report can be a report period plus a poll period (12.5 ms) before the EKF's query, plus margin
 constexpr double NANO_IMU_MIN_EXTRAPOLATE_SPAN = 0.5; // shortest span thetaAt() takes the extrapolation rate over, in report periods. closer samples would multiply a tiny step many times
 constexpr unsigned NANO_IMU_ACCURACY_TRUSTED = 2; // report accuracy needed for valid data (0 unreliable, 1 low, 2 medium, 3 high)
-constexpr double NANO_IMU_YAW_SIGN = 1.0; // 1 with the chip's Z up, -1 if the board is mounted upside down
 constexpr bool NANO_IMU_SAVE_CALIBRATION = true; // save the chip's calibration to its own flash once it's trusted
 
 /* - - - - - - - - - - - - - - [PATH FOLLOWING] - - - - - - - - - - - - - - */
@@ -294,6 +296,16 @@ constexpr int EKF_LOOP_RATE_HZ = 100; // EKF cycle rate (Hz), the MPC runs at 1 
 constexpr int64_t EKF_POSE_MAX_AGE_US = 30000; // normal pose age: link latency + up to two 10 ms periods, the EKF tick wait and the time since the last step (us)
 constexpr int64_t EKF_POSE_AGE_WARN_US = 1000000; // at most one pose-age warning per this long (us)
 constexpr int64_t EKF_STALE_US = 100000; // no sample, or no main_ekf_ update, for this long means unhealthy, so the MPC stops (us)
+
+/* - - - - - - - - - - - - - - [EKF LOG] - - - - - - - - - - - - - - */
+// Phase E logging, replay and consistency checks (jetson-nano/src/localization/ekf/log/, common-utils/ekf/ekfReplay.cpp)
+
+constexpr const char* EKF_LOG_ROOT = "logs/ekf"; // each run gets its own folder under this, relative to the working directory
+constexpr std::size_t EKF_LOG_QUEUE_MAX = 8192; // lines waiting for the writer thread, more are dropped and counted
+constexpr uint64_t EKF_LOG_MAX_BYTES = 300ull * 1024 * 1024; // one run folder stops growing past this, about 25 min of enabled logging
+constexpr int EKF_LOG_FLUSH_MS = 200; // writer thread flushes the files at least this often (ms)
+constexpr int EKF_POSE_DOF = 3; // degrees of freedom of a pose measurement and of main_ekf_'s state (x, y, theta)
+constexpr double EKF_CONSISTENCY_CONFIDENCE = 0.95; // two-sided confidence for the NIS and NEES mean bounds
 
 
 /* - - - - - - - - - - - - - - [LIDAR] - - - - - - - - - - - - - - */
