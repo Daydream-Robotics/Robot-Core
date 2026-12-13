@@ -4,16 +4,16 @@
 #include <cmath>
 #include <utility>
 
-#include "utils/mathHelpers.hpp"
+#include "localization/ekf/dualEkf.hpp"
 
-MockEkf::MockEkf(const DriftConfig& drift, double odomRateHz, double fusionGain, uint32_t seed)
-    : m_drift(drift), m_odomPeriodUs(1e6 / odomRateHz), m_fusionGain(fusionGain), m_rng(seed) {}
+MockEkf::MockEkf(const DriftConfig& drift, double odomRateHz, const FullEkfNoise& noise, uint32_t seed)
+    : m_drift(drift), m_odomPeriodUs(1e6 / odomRateHz), m_full(noise), m_rng(seed) {}
 
 void MockEkf::step(const StampedPose& truth) {
     if (!m_started) {
-        // first call, start both poses at truth
+        // first call, start odom at truth and seed main_ekf_ there with the start covariance, like EkfLoop::start()
         m_odom = truth.pose;
-        m_main = truth.pose;
+        m_full.setPose(StampedPose{truth.tUs, truth.pose, startCov()});
         // publish the first sample
         m_nextPublishUs = truth.tUs;
         m_started = true;
@@ -34,33 +34,29 @@ void MockEkf::step(const StampedPose& truth) {
         // move odom by the full drifted motion
         m_odom = se2::compose(m_odom, delta);
 
-        // if there was a reset since the last step, move main by only the part of the motion after it
+        // main_ekf_ gets the same drifted motion as an increment, like odom_ekf_'s onIncrement on the robot
+        PoseIncrement inc{m_lastTruth.tUs, truth.tUs, delta, incrementCov(delta, dt)};
+
+        // if there was a reset since the last step, FullEkf drops an increment that starts before it, so send only
+        // the part of the motion after the reset
         if (m_resetUs.has_value()) {
             // fraction of this step after the reset, 0 to 1
             const double afterReset = std::clamp(static_cast<double>(truth.tUs - *m_resetUs) /
                                                  static_cast<double>(truth.tUs - m_lastTruth.tUs), 0.0, 1.0);
 
-            // the drifted motion scaled to that fraction
-            Pose mainDelta = delta;
-            mainDelta.x *= afterReset;
-            mainDelta.y *= afterReset;
-            mainDelta.theta *= afterReset;
+            // the drifted motion scaled to that fraction, starting at the reset
+            inc.t0Us = std::clamp(*m_resetUs, m_lastTruth.tUs, truth.tUs);
+            inc.delta.x *= afterReset;
+            inc.delta.y *= afterReset;
+            inc.delta.theta *= afterReset;
+            inc.cov = incrementCov(inc.delta, dt * afterReset);
 
-            m_main = se2::compose(m_main, mainDelta);
-
-            // clear the reset so the next step moves main by the full motion
+            // clear the reset so the next step sends the full motion
             m_resetUs.reset();
         }
-        // otherwise move main by the full drifted motion
-        else {
-            m_main = se2::compose(m_main, delta);
-        }
-    }
 
-    // save main and drop entries older than the history window
-    m_history.push_back(StampedPose{truth.tUs, m_main, poseCov()});
-    while (m_history.back().tUs - m_history.front().tUs > MOCK_EKF_HISTORY_US) {
-        m_history.pop_front();
+        // also applies the measurements submitted since the last step
+        m_full.predict(inc);
     }
 
     // publish odom when it is due
@@ -84,89 +80,31 @@ void MockEkf::onOdomPose(PoseCallback cb) {
 }
 
 std::optional<StampedPose> MockEkf::mainPoseAt(int64_t tUs) const {
-    // empty, or outside the history
-    if (m_history.empty() || tUs < m_history.front().tUs || tUs > m_history.back().tUs) {
-        return std::nullopt;
-    }
-
-    // binary search for the first entry at or after tUs
-    int lo = 0;
-    int hi = static_cast<int>(m_history.size()) - 1;
-    while (lo < hi) {
-        const int mid = (lo + hi) / 2;
-        if (m_history[mid].tUs < tUs) {
-            lo = mid + 1;
-        } 
-        else {
-            hi = mid;
-        }
-    }
-
-    // exact hit
-    const StampedPose& b = m_history[lo];
-    if (b.tUs == tUs) {
-        return b;
-    }
-
-    // entry just before tUs
-    const StampedPose& a = m_history[lo - 1];
-    // fraction of the way from a to b
-    const double alpha = static_cast<double>(tUs - a.tUs) / static_cast<double>(b.tUs - a.tUs);
-
-    // x and y linear, heading the short way around
-    const Pose p{a.pose.x + alpha * (b.pose.x - a.pose.x),
-                 a.pose.y + alpha * (b.pose.y - a.pose.y),
-                 utils::wrapAngle(a.pose.theta + alpha * utils::wrapAngle(b.pose.theta - a.pose.theta))};
-
-    // covariance from the nearer entry
-    return StampedPose{tUs, p, alpha < 0.5 ? a.cov : b.cov};
+    return m_full.poseAt(tUs);
 }
 
 StampedPose MockEkf::mainPoseLatest() const {
-    // nothing stepped yet, no real time
-    if (m_history.empty()) {
-        return StampedPose{0, m_main, poseCov()};
-    }
-    // newest main pose
-    return m_history.back();
+    return m_full.latest();
 }
 
 void MockEkf::submitLidarMeasurement(const LidarMeasurement& m) {
     // record it for test checks
     m_submitted.push_back(m);
 
-    // main's pose at the measurement's time, if it's outside the history return without correcting
-    const std::optional<StampedPose> mainPose = mainPoseAt(m.tUs);
-    if (mainPose == std::nullopt) {
-        return;
-    }
-
-    // m_fusionGain of the error between the measurement and main at m.tUs, heading the short way around
-    const double dx = m_fusionGain * (m.pose.x - mainPose->pose.x);
-    const double dy = m_fusionGain * (m.pose.y - mainPose->pose.y);
-    const double dTheta = m_fusionGain * utils::wrapAngle(m.pose.theta - mainPose->pose.theta);
-
-    // shift main by the correction
-    m_main.x += dx;
-    m_main.y += dy;
-    m_main.theta = utils::wrapAngle(m_main.theta + dTheta);
-
-    // shift every history entry from m.tUs on by the same correction
-    for (StampedPose& entry : m_history) {
-        if (entry.tUs >= m.tUs) {
-            entry.pose.x += dx;
-            entry.pose.y += dy;
-            entry.pose.theta = utils::wrapAngle(entry.pose.theta + dTheta);
-        }
-    }
+    // queued on main_ekf_ the same way DualEkf does it, gated and applied on the next step()
+    m_full.submit(DualEkf::toPoseMeasurement(m));
 }
 
 void MockEkf::onPoseReset(PoseCallback cb) {
-    m_resetCallbacks.push_back(std::move(cb));
+    m_full.onPoseReset(std::move(cb));
 }
 
 const std::vector<LidarMeasurement>& MockEkf::submitted() const {
     return m_submitted;
+}
+
+FullEkf& MockEkf::full() {
+    return m_full;
 }
 
 void MockEkf::firePoseReset(const StampedPose& p) {
@@ -182,17 +120,13 @@ void MockEkf::firePoseReset(const StampedPose& p) {
         m_resetUs = p.tUs;
     }
 
-    // main starts over at the new pose, odom continues unchanged
-    m_main = p.pose;
-
-    // forget poses from before the reset
-    m_history.clear();
-    m_history.push_back(p);
-
-    // tell subscribers after the pose is set
-    for (const PoseCallback& reset : m_resetCallbacks) {
-        reset(p);
+    // main_ekf_ starts over at the new pose and tells the subscribers, odom continues unchanged.
+    // FullEkf refuses a covariance that isn't positive definite, so a zero one gets the start covariance
+    StampedPose reset = p;
+    if (reset.cov.llt().info() != Eigen::Success) {
+        reset.cov = startCov();
     }
+    m_full.setPose(reset);
 }
 
 Eigen::Matrix3d MockEkf::poseCov() {
@@ -200,4 +134,19 @@ Eigen::Matrix3d MockEkf::poseCov() {
     return Eigen::Vector3d(MOCK_EKF_POSE_SIGMA_IN * MOCK_EKF_POSE_SIGMA_IN,
                            MOCK_EKF_POSE_SIGMA_IN * MOCK_EKF_POSE_SIGMA_IN,
                            MOCK_EKF_POSE_SIGMA_RAD * MOCK_EKF_POSE_SIGMA_RAD).asDiagonal();
+}
+
+Eigen::Matrix3d MockEkf::startCov() {
+    // variances on the diagonal, x, y, θ order
+    return Eigen::Vector3d(FULL_EKF_INIT_XY_SIGMA * FULL_EKF_INIT_XY_SIGMA,
+                           FULL_EKF_INIT_XY_SIGMA * FULL_EKF_INIT_XY_SIGMA,
+                           FULL_EKF_INIT_THETA_SIGMA * FULL_EKF_INIT_THETA_SIGMA).asDiagonal();
+}
+
+Eigen::Matrix3d MockEkf::incrementCov(const Pose& delta, double dt) const {
+    // std devs: the scale error on each axis's travel plus the random walk, the heading bias over dt, each floored
+    const double sigmaX = std::max(std::abs(m_drift.scaleError * delta.x) + m_drift.randomWalkIn, MOCK_EKF_STEP_SIGMA_IN);
+    const double sigmaY = std::max(std::abs(m_drift.scaleError * delta.y) + m_drift.randomWalkIn, MOCK_EKF_STEP_SIGMA_IN);
+    const double sigmaTheta = std::max(std::abs(m_drift.headingBiasRadPerS * dt), MOCK_EKF_STEP_SIGMA_RAD);
+    return Eigen::Vector3d(sigmaX * sigmaX, sigmaY * sigmaY, sigmaTheta * sigmaTheta).asDiagonal();
 }

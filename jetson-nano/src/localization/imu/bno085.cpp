@@ -7,6 +7,8 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <iostream>
+#include <thread>
 #include <utility>
 
 #include <fcntl.h>
@@ -209,6 +211,24 @@ bool BNO085::start() {
 
     // run() on this object in its own thread
     m_thread = std::thread(&BNO085::run, this);
+    return true;
+}
+
+bool BNO085::startWithRetry(const std::function<bool()>& stopRequested) {
+    for (int attempt = 1; attempt <= NANO_IMU_START_TRIES; ++attempt) {
+        if (stopRequested && stopRequested()) {
+            return false;
+        }
+        if (start()) {
+            return true;
+        }
+        if (attempt < NANO_IMU_START_TRIES) {
+            std::cerr << "Could not start the BNO085 (try " << attempt << " of " << NANO_IMU_START_TRIES << "), retrying\n";
+            std::this_thread::sleep_for(std::chrono::milliseconds(NANO_START_RETRY_MS));
+        }
+    }
+    std::cerr << "WARNING: the BNO085 didn't start after " << NANO_IMU_START_TRIES
+              << " tries, running without the IMU (odometry heading from the wheels only)\n";
     return true;
 }
 

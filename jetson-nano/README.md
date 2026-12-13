@@ -37,17 +37,23 @@ cmake --build build -j4
 The link (USB or RS-485, device, baud, DE GPIO) and the JerryIO path file are set in the [NANO] section of
 shared/include/config/constants.h (the path file is relative to where the program runs).
 The program runs the file's paths in order during each enabled autonomous period.
-It needs a pose source: latestPose() in src/main.cpp has to return the EKF pose (until then the drive holds 0 V).
+The MPC drives from main_ekf_'s pose (EkfLoop). While the EKF is unhealthy (link down, no samples) the drive holds 0 V.
 
 Only rebuild after code changes; the program stays in build/.
 For a clean rebuild: rm -rf build
 
 ## C1 LiDAR setup
 
-Set each `LidarConfig::device` to the corresponding link from
-`ls -l /dev/serial/by-path/`. Keep each mount on its assigned USB port.
-For an additional identity check, set `expectedSerial` to the 32 hex digits
-logged by the driver for the physical C1. Verify the mount assignment first.
+`LidarLocalization` (perception/lidar/lidarLocalization.hpp) owns the maps, the pose
+buffer, the pipeline, both C1 drivers and the 10 Hz registration thread. It runs when
+`LIDAR_ENABLED` is on, the static map loads and the driver is built (Slamtec SDK
+present), and prints at startup whether LiDAR localization is on, or why not.
+
+Set `LIDAR_0_DEVICE` (sensor A) and `LIDAR_1_DEVICE` (sensor B) in the [LIDAR]
+section of constants.h to the links from `ls -l /dev/serial/by-path/`. An empty
+device skips that sensor. Keep each mount on its assigned USB port.
+For an additional identity check, set `LIDAR_0_SERIAL` / `LIDAR_1_SERIAL` to the
+32 hex digits logged by the driver for the physical C1. Verify the mount assignment first.
 Linux requires this check when using a numbered ttyUSB or ttyACM device.
 A mismatch prevents scanning and is checked again on every reconnect.
 
@@ -57,7 +63,7 @@ Check a target to the left of the sensor's forward axis at about −90°.
 
 The reader waits up to 5 ms for SDK samples. It fits revolution boundaries
 using SDK decode times and interpolates point times by acquisition order.
-Calibrate `latencyUs` separately for residual transport delay. Standard mode
+Calibrate `LIDAR_0_LATENCY_US` / `LIDAR_1_LATENCY_US` separately for residual transport delay. Standard mode
 reports framing and angle failures through `standardErrors`. Only modes
 with packet checksums can increment `checksumErrors`.
 

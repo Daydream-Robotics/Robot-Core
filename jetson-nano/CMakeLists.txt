@@ -183,6 +183,7 @@ if(ROBOTCORE_BUILD_NANO_EXE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         src/localization/imu/bno085.cpp
         src/localization/imu/imuClockSync.cpp
         src/localization/ekf/ekfLoop.cpp
+        src/perception/lidar/lidarLocalization.cpp
         ../shared/src/protocol/serialProtocol.cpp
     )
     target_compile_definitions(MPCController PRIVATE __jetson_nano__)
@@ -313,6 +314,8 @@ if((WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
 
     if(TARGET MPCController)
         target_link_libraries(MPCController PRIVATE robotcore_lidar_driver)
+        # lidarLocalization.cpp only starts the LiDARs when the driver is built
+        target_compile_definitions(MPCController PRIVATE ROBOTCORE_HAVE_LIDAR_DRIVER)
     endif()
 
     # Nano-only code (UART counters, SCHED_FIFO) is guarded by __jetson_nano__

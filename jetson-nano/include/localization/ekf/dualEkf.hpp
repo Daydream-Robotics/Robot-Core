@@ -11,8 +11,9 @@
 /**
  * @brief Both EKFs, odom_ekf_ (OdomEkf) and main_ekf_ (FullEkf), behind the LiDAR pipeline's EkfInterface.
  *
- * The robot's EkfInterface, MockEkf is the one for tests. Holds references only. Subscribe
- * (onOdomPose(), onPoseReset()) before the EKF threads start, the same rule as OdomEkf and FullEkf.
+ * The robot's EkfInterface. MockEkf is the one for tests and the simulator, with the same FullEkf behind it.
+ * Holds references only. Subscribe (onOdomPose(), onPoseReset()) before the EKF threads start, the same rule as
+ * OdomEkf and FullEkf.
  * See docs/LIDAR_EKF_ASSUMPTIONS.md for A1 to A12.
  */
 class DualEkf : public EkfInterface {
@@ -61,15 +62,15 @@ public:
      */
     void onPoseReset(PoseCallback cb) override;
 
-private:
     /**
-     * @brief Converts a LiDAR measurement to the full EKF's measurement type.
+     * @brief Converts a LiDAR measurement to the full EKF's measurement type. Also used by MockEkf.
      *
      * @param m LiDAR measurement.
      * @return PoseMeasurement Same time, pose, covariance, and health flags, with source ICP.
      */
     static PoseMeasurement toPoseMeasurement(const LidarMeasurement& m);
 
+private:
     OdomEkf& m_odom; ///< odom_ekf_
     FullEkf& m_full; ///< main_ekf_
 };

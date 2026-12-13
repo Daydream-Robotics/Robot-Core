@@ -71,6 +71,13 @@ public:
      */
     RobotScan toRobotFrame(const Scan& scan) const;
 
+    /**
+     * @brief Which sensor this transform is for.
+     *
+     * @return LidarSensor The mount's sensorId.
+     */
+    LidarSensor sensorId() const { return m_mount.sensorId; }
+
 private:
     /**
      * @brief Checks a sensor-frame bearing against the blocked ranges.

@@ -213,6 +213,9 @@ private:
     /**
      * @brief Sends the pose and the increment to every subscriber. Caller does not hold m_mutex.
      *
+     * Copies the subscriber lists under m_mutex and calls them after releasing it, so onPose() and
+     * onIncrement() are safe from another thread while the EKF runs.
+     *
      * @param pose This cycle's odometry-frame pose.
      * @param inc This cycle's increment from stepIncrement().
      */
@@ -244,8 +247,8 @@ private:
 
     int64_t m_tUs = 0; ///< time of the latest step, Nano steady_clock (us)
 
-    std::vector<PoseCallback> m_poseCallbacks; ///< onPose() subscribers
-    std::vector<IncrementCallback> m_incrementCallbacks; ///< onIncrement() subscribers
+    std::vector<PoseCallback> m_poseCallbacks; ///< onPose() subscribers, guarded by m_mutex
+    std::vector<IncrementCallback> m_incrementCallbacks; ///< onIncrement() subscribers, guarded by m_mutex
 
     std::array<PoseIncrement, INCREMENT_HISTORY> m_increments{}; ///< ring buffer, oldest overwritten first
     int m_incrementHead = 0; ///< index the next increment is written to
