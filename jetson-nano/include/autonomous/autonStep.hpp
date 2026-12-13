@@ -13,7 +13,8 @@ struct AutonStep {
     /** @brief What the step does. */
     enum class Type {
         PATH, ///< follows a JerryIO path, index in value
-        STRAIGHT, ///< drives straight, inches in value, negative backwards
+        STRAIGHT_RELATIVE, ///< drives straight the way the robot faces, inches in value, negative backwards
+        STRAIGHT_ABSOLUTE, ///< drives straight from where the robot is to a field point, targetX and targetY, forward picks the way
         TURN, ///< turns in place to a heading, degrees in value
         CASCADE, ///< moves the cascade, height in motor degrees in value
         TOGGLE, ///< turns the toggle mech to its next end angle, forward picks the way
@@ -29,8 +30,10 @@ struct AutonStep {
 
     Type type = Type::WAIT; ///< what the step does
     double value = 0.0; ///< path index, inches, degrees or milliseconds, see Type
-    bool async = false; ///< PATH, STRAIGHT and TURN: true starts the move and goes on to the next step while it runs
-    bool forward = true; ///< TOGGLE and TOGGLE_FOR: true turns forward, false backward
+    double targetX = 0.0; ///< STRAIGHT_ABSOLUTE: field x of the point (in)
+    double targetY = 0.0; ///< STRAIGHT_ABSOLUTE: field y of the point (in)
+    bool async = false; ///< PATH, STRAIGHT_RELATIVE, STRAIGHT_ABSOLUTE and TURN: true starts the move and goes on to the next step while it runs
+    bool forward = true; ///< TOGGLE and TOGGLE_FOR: true turns forward, false backward. STRAIGHT_ABSOLUTE: true drives forward to the point, false backs to it
     bool waitForIt = true; ///< CASCADE, TOGGLE, TOGGLE_FOR and CLAW_FOR: true waits until it's done before the next step
     Mechanisms::ClawDirection claw = Mechanisms::ClawDirection::Stopped; ///< CLAW and CLAW_FOR: which way it spins
 };
@@ -55,16 +58,38 @@ inline AutonStep path(std::size_t index, bool async = false) {
 }
 
 /**
- * @brief Drives straight along the robot's heading with the MPC. If a move is still running it waits for it first.
+ * @brief Drives straight a distance the way the robot faces, with the MPC. The line is built from the pose when the step
+ * starts, so the MPC holds the robot on it if it gets pushed. If a move is still running it waits for it first.
  *
  * @param inches Distance (in), negative drives backwards.
  * @param async true starts the straight and goes on to the next steps while it runs, false waits until it's done.
  * @return AutonStep The step.
  */
-inline AutonStep straight(double inches, bool async = false) {
+inline AutonStep straightRelative(double inches, bool async = false) {
     AutonStep s;
-    s.type = AutonStep::Type::STRAIGHT;
+    s.type = AutonStep::Type::STRAIGHT_RELATIVE;
     s.value = inches;
+    s.async = async;
+    return s;
+}
+
+/**
+ * @brief Drives a straight line from wherever the robot is to a field point, with the MPC. The robot doesn't have to
+ * face the point first: the MPC steers onto the line as it goes, so turn toward it first if it's far off. If a move is
+ * still running it waits for it first.
+ *
+ * @param x Field x of the point (in), from the field center, docs/FIELD_FRAME.md.
+ * @param y Field y of the point (in).
+ * @param forwards true drives to it front first, false backs to it.
+ * @param async true starts the straight and goes on to the next steps while it runs, false waits until it's done.
+ * @return AutonStep The step.
+ */
+inline AutonStep straightAbsolute(double x, double y, bool forwards = true, bool async = false) {
+    AutonStep s;
+    s.type = AutonStep::Type::STRAIGHT_ABSOLUTE;
+    s.targetX = x;
+    s.targetY = y;
+    s.forward = forwards;
     s.async = async;
     return s;
 }

@@ -34,29 +34,49 @@ void PathFollower::setPath(const ALS_Path& path, PathFlag flag) {
     startMove();
 }
 
-PathFollower::StraightStart PathFollower::setStraight(double distanceIn) {
-    // 0 or NaN gives duplicate or invalid points, which never build
-    if (!std::isfinite(distanceIn) || distanceIn == 0.0) {
+PathFollower::StraightStart PathFollower::loadStraight(double fromX, double fromY, double toX, double toY, bool reverse) {
+    // start, middle and end of the line
+    const std::vector<Waypoint> points = {
+        {fromX, fromY, 0.0},
+        {0.5 * (fromX + toX), 0.5 * (fromY + toY), 0.0},
+        {toX, toY, 0.0}};
+    // a line that doesn't build is too short for the sample spacing (or zero long)
+    if (!m_straightPath.buildFromPoints(points, AUTON_STRAIGHT_SPACING_IN) || !m_straightPath.isValid()) {
+        return StraightStart::BAD_DISTANCE;
+    }
+    setPath(m_straightPath, reverse ? PathFlag::REVERSE : PathFlag::FORWARDS);
+    return StraightStart::STARTED;
+}
+
+PathFollower::StraightStart PathFollower::setStraightRelative(double distanceIn) {
+    if (!std::isfinite(distanceIn)) {
+        return StraightStart::BAD_TARGET;
+    }
+    // 0 gives duplicate points, which never build
+    if (distanceIn == 0.0) {
         return StraightStart::BAD_DISTANCE;
     }
     const std::optional<Pose> pose = m_poseSource();
     if (!pose) {
         return StraightStart::NO_POSE;
     }
-    // the robot faces (sin theta, cos theta) in the field frame, 0 along +y
-    const double dirX = std::sin(pose->theta);
-    const double dirY = std::cos(pose->theta);
-    const std::vector<Waypoint> points = {
-        {pose->x, pose->y, 0.0},
-        {pose->x + 0.5 * distanceIn * dirX, pose->y + 0.5 * distanceIn * dirY, 0.0},
-        {pose->x + distanceIn * dirX, pose->y + distanceIn * dirY, 0.0}};
-    // the pose is there, so a path that doesn't build is the distance's fault (too short for the sample spacing)
-    if (!m_straightPath.buildFromPoints(points, AUTON_STRAIGHT_SPACING_IN) || !m_straightPath.isValid()) {
-        return StraightStart::BAD_DISTANCE;
+    // the robot faces (sin theta, cos theta) in the field frame, 0 along +y. a negative distance puts the end behind it,
+    // so it backs along the line
+    const double toX = pose->x + distanceIn * std::sin(pose->theta);
+    const double toY = pose->y + distanceIn * std::cos(pose->theta);
+    return loadStraight(pose->x, pose->y, toX, toY, distanceIn < 0.0);
+}
+
+PathFollower::StraightStart PathFollower::setStraightAbsolute(double xIn, double yIn, bool forwards) {
+    if (!std::isfinite(xIn) || !std::isfinite(yIn)) {
+        return StraightStart::BAD_TARGET;
     }
-    // if the distance is negative the path points behind the robot, so it drives it in reverse
-    setPath(m_straightPath, distanceIn < 0.0 ? PathFlag::REVERSE : PathFlag::FORWARDS);
-    return StraightStart::STARTED;
+    const std::optional<Pose> pose = m_poseSource();
+    if (!pose) {
+        return StraightStart::NO_POSE;
+    }
+    // from where the robot is now to the point, front first or backing
+    return loadStraight(pose->x, pose->y, xIn, yIn, !forwards);
 }
 
 bool PathFollower::setTurn(double targetTheta) {

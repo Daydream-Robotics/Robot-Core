@@ -136,8 +136,8 @@ bool Autonomous::holdUntil(const std::function<bool()>& done, int timeoutMs, con
 
 bool Autonomous::runStep(const AutonStep& s) {
     // a move waits for the move before it
-    const bool isMove = s.type == AutonStep::Type::PATH || s.type == AutonStep::Type::STRAIGHT ||
-                        s.type == AutonStep::Type::TURN || s.type == AutonStep::Type::MEASURE_TRACK_WIDTH;
+    const bool isMove = s.type == AutonStep::Type::PATH || s.type == AutonStep::Type::STRAIGHT_RELATIVE ||
+                        s.type == AutonStep::Type::STRAIGHT_ABSOLUTE || s.type == AutonStep::Type::TURN || s.type == AutonStep::Type::MEASURE_TRACK_WIDTH;
     if (isMove && !waitForMove()) {
         return false;
     }
@@ -155,23 +155,42 @@ bool Autonomous::runStep(const AutonStep& s) {
             m_pathFollower.setPath(m_paths[index], flag);
             return startMove("Path", s.async);
         }
-        case AutonStep::Type::STRAIGHT: {
+        case AutonStep::Type::STRAIGHT_RELATIVE:
+        case AutonStep::Type::STRAIGHT_ABSOLUTE: {
+            const bool absolute = s.type == AutonStep::Type::STRAIGHT_ABSOLUTE;
+            const auto load = [&] {
+                return absolute ? m_pathFollower.setStraightAbsolute(s.targetX, s.targetY, s.forward)
+                                : m_pathFollower.setStraightRelative(s.value);
+            };
+            // what it is, for the log
+            char what[96];
+            if (absolute) {
+                std::snprintf(what, sizeof(what), "Straight to (%g, %g)%s", s.targetX, s.targetY, s.forward ? "" : " backing");
+            }
+            else {
+                std::snprintf(what, sizeof(what), "Straight %g in", s.value);
+            }
+
             // if there's no pose yet hold until there is one
-            PathFollower::StraightStart started = m_pathFollower.setStraight(s.value);
+            PathFollower::StraightStart started = load();
             while (started == PathFollower::StraightStart::NO_POSE) {
                 m_pathFollower.stop();
                 tick();
                 if (autonOver()) {
                     return false;
                 }
-                started = m_pathFollower.setStraight(s.value);
+                started = load();
             }
-            // a distance that can't make a path never will, so skip it instead of holding
+            // a distance or point that can't make a path never will, so skip it instead of holding
             if (started == PathFollower::StraightStart::BAD_DISTANCE) {
-                std::cerr << "Straight " << s.value << " in can't be driven (0, not finite, or too short), skipped\n";
+                std::cerr << what << " is too short to drive (0, or already there), skipped\n";
                 return true;
             }
-            std::cerr << "Straight " << s.value << " in started\n";
+            if (started == PathFollower::StraightStart::BAD_TARGET) {
+                std::cerr << what << " isn't a number, skipped\n";
+                return true;
+            }
+            std::cerr << what << " started\n";
             return startMove("Straight", s.async);
         }
         case AutonStep::Type::TURN:

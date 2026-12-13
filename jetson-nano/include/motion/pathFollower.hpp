@@ -34,19 +34,29 @@ class PathFollower {
          */
         void setPath(const ALS_Path& path, PathFlag flag = PathFlag::FORWARDS);
 
-        /// @brief what setStraight() did
+        /// @brief what setStraightRelative() or setStraightAbsolute() did
         enum class StraightStart {
             STARTED, ///< the straight is loaded
             NO_POSE, ///< no pose yet, nothing loaded. try again once there is one
-            BAD_DISTANCE ///< the distance is 0, not finite, or too short to build a path, nothing loaded. retrying won't help
+            BAD_DISTANCE, ///< the distance is 0, or the point is so close the line is too short to build a path, nothing loaded. retrying won't help
+            BAD_TARGET ///< the distance or point isn't a finite number, nothing loaded. retrying won't help
         };
 
         /**
-         * @brief Builds a straight path from the robot's pose along its heading and loads it like setPath()
+         * @brief Builds a straight path from the robot's pose the way it faces and loads it like setPath()
          * @param distanceIn Distance to drive (in), negative drives backwards
          * @returns STARTED, or why nothing was loaded
          */
-        StraightStart setStraight(double distanceIn);
+        StraightStart setStraightRelative(double distanceIn);
+
+        /**
+         * @brief Builds a straight path from the robot's position to a field point and loads it like setPath()
+         * @param xIn Field x of the point (in)
+         * @param yIn Field y of the point (in)
+         * @param forwards true drives to it front first, false backs to it
+         * @returns STARTED, or why nothing was loaded
+         */
+        StraightStart setStraightAbsolute(double xIn, double yIn, bool forwards);
 
         /**
          * @brief Starts a turn in place to a heading, on a TurnProfile from the robot's heading the shorter way round
@@ -97,7 +107,7 @@ class PathFollower {
     private:
         /// @brief what step() is following
         enum class Mode {
-            PATH, ///< a path from setPath() or setStraight()
+            PATH, ///< a path from setPath(), setStraightRelative() or setStraightAbsolute()
             TURN ///< a turn from setTurn()
         };
 
@@ -110,6 +120,17 @@ class PathFollower {
          * @brief Resets the controller for a new move, keeping its last command if the drive is still running
          */
         void startMove();
+
+        /**
+         * @brief Builds the straight path between two points into m_straightPath and loads it like setPath()
+         * @param fromX start x (in), the robot's position
+         * @param fromY start y (in)
+         * @param toX end x (in)
+         * @param toY end y (in)
+         * @param reverse true drives it backwards
+         * @returns STARTED, or BAD_DISTANCE if the line is too short to build
+         */
+        StraightStart loadStraight(double fromX, double fromY, double toX, double toY, bool reverse);
 
         /**
          * @brief Reads the latest state and pose, moved forward to when the next command applies
@@ -137,7 +158,7 @@ class PathFollower {
         PoseSource m_poseSource; /**< Robot pose */
         Mode m_mode = Mode::PATH; ///< what step() is following
         const ALS_Path* m_path = nullptr; /**< Pointer to current path being tracked */
-        ALS_Path m_straightPath; ///< path built by setStraight(), m_path points at it while it runs
+        ALS_Path m_straightPath; ///< path built by setStraightRelative() or setStraightAbsolute(), m_path points at it while it runs
 
         std::size_t m_currentSampleIdx = 0; /**< index of the current closest sample on the path */
         double m_distanceFromEnd = 999.0; /**< arc length to the end of the path in inches */
