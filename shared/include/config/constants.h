@@ -13,14 +13,6 @@
 
 /* - - - - - - - - - - - - - - [PORTS] - - - - - - - - - - - - - - */
 
-
-constexpr int INITIAL_INTAKE_PORT = 22;
-constexpr int INITIAL_INTAKE_PORT2 = -22;
-constexpr int LEVER_ONE_PORT = -22;
-constexpr int LEVER_TWO_PORT = 22;
-
-constexpr int IMU_PORT = 1; 
-
 // MCL distance sensors (from dev/odomUpdates).
 constexpr int FRONT_DISTANCE_PORT = 3;
 constexpr int LEFT_DISTANCE_PORT = 2;
@@ -47,6 +39,37 @@ constexpr double TRACK_WIDTH = 10.5; // drive wheel track width (in), also used 
 /* - - - - - - - - - - - - - - [DRIVE] - - - - - - - - - - - - - - */
 
 constexpr int DEADZONE = 2;
+
+/* - - - - - - - - - - - - - - [CASCADE] - - - - - - - - - - - - - - */
+
+constexpr double CASCADE_MIN_DEG = 0.0; // lowest height, motor degrees from where it sat at startup
+constexpr double CASCADE_MAX_DEG = 2150.0; // highest height (motor deg)
+constexpr int CASCADE_MANUAL_MV = 12000; // voltage while an up or down button is held (mV)
+constexpr int CASCADE_AUTO_RPM = 200; // speed of a tap to max or min (rpm), the gearset's max: green 200, red 100, blue 600
+constexpr bool CASCADE_LIMITS_ENABLED = true; // if true holding a button stops at CASCADE_MIN_DEG and CASCADE_MAX_DEG
+constexpr bool CASCADE_TAP_ENABLED = true; // if true a tap goes to max or min, if false a tap just moves while held
+constexpr int CASCADE_TAP_MS = 180; // a press released before this is a tap to max or min (ms)
+constexpr int CASCADE_LCD_LINE = 4; // brain screen line the cascade height is shown on
+constexpr uint32_t CASCADE_LCD_MS = 100; // minimum period between cascade LCD prints (ms)
+constexpr int CASCADE_LOOP_MS = 10; // control loop period (ms)
+
+/* - - - - - - - - - - - - - - [TOGGLE] - - - - - - - - - - - - - - */
+
+constexpr int TOGGLE_MV = 12000; // voltage while a button is held (mV)
+constexpr double TOGGLE_GEAR_RATIO = 2.0; // motor turns per toggle mech turn
+constexpr double TOGGLE_START_DEG = 0.0; // mech angle a tap can end on (deg out of 360), 0 is where it sat at startup
+constexpr double TOGGLE_END_DEG = 180.0; // other mech angle a tap can end on (deg out of 360)
+constexpr double TOGGLE_STOP_TOLERANCE_DEG = 1.0; // mech within this of an end angle counts as on it (deg)
+constexpr int TOGGLE_TAP_RPM = 200; // speed of a tap turn (rpm), the gearset's max: green 200, red 100, blue 600
+constexpr int TOGGLE_TAP_MS = 250; // a press released before this is a tap turn (ms)
+constexpr int TOGGLE_LCD_LINE = 5; // brain screen line for toggle fault messages
+constexpr uint32_t TOGGLE_LCD_MS = 100; // minimum period between toggle LCD prints (ms)
+constexpr int TOGGLE_LOOP_MS = 10; // control loop period (ms)
+
+/* - - - - - - - - - - - - - - [CLAW] - - - - - - - - - - - - - - */
+
+constexpr int CLAW_MV = 12000; // voltage while in or out is held (mV)
+constexpr int CLAW_LOOP_MS = 10; // control loop period (ms)
 
 /* - - - - - - - - - - - - - - [GENERAL] - - - - - - - - - - - - - - */
 
@@ -92,7 +115,6 @@ constexpr std::size_t NANO_IMU_SYNC_MIN_SAMPLES = 10; // reports before the cloc
 constexpr int NANO_IMU_MAX_EXTRAPOLATE_US = 15000; // how far past the newest sample thetaAt() extrapolates (us). with clock-synced times the newest report can be a report period plus a poll period (12.5 ms) before the EKF's query, plus margin
 constexpr double NANO_IMU_MIN_EXTRAPOLATE_SPAN = 0.5; // shortest span thetaAt() takes the extrapolation rate over, in report periods. closer samples would multiply a tiny step many times
 constexpr unsigned NANO_IMU_ACCURACY_TRUSTED = 2; // report accuracy needed for valid data (0 unreliable, 1 low, 2 medium, 3 high)
-constexpr double NANO_IMU_YAW_SIGN = 1.0; // 1 with the chip's Z up, -1 if the board is mounted upside down
 constexpr bool NANO_IMU_SAVE_CALIBRATION = true; // save the chip's calibration to its own flash once it's trusted
 
 /* - - - - - - - - - - - - - - [PATH FOLLOWING] - - - - - - - - - - - - - - */
@@ -266,7 +288,7 @@ constexpr double EKF_CONSISTENCY_CONFIDENCE = 0.95; // two-sided confidence for 
 // next auton (jetson-nano/src/tuning/, fits in common-utils/ekf/ekfCalib.cpp). PLACEHOLDERS until tried on the robot
 
 constexpr bool TUNING_MENU_ENABLED = true; // false hides the brain's tuning menu, auton then always runs the paths
-constexpr int TUNING_LCD_LINE = 5; // brain screen line the menu is drawn on, the button hints go on the next one
+constexpr int TUNING_LCD_LINE = 6; // brain screen line the menu is drawn on, the button hints go on the next one, below CASCADE_LCD_LINE and TOGGLE_LCD_LINE
 constexpr double TUNING_IMU_STILL_SEC = 600.0; // how long the IMU still test holds the robot still (s)
 constexpr int TUNING_DRIVE_MV = 6000; // drive voltage for the straight and spin routines (mV)
 constexpr double TUNING_DRIVE_SEC = 1.5; // how long each straight leg drives (s)

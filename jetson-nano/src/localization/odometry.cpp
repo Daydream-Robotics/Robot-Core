@@ -179,11 +179,10 @@ void Odometry::updatePose(void) {
 		std::isfinite(m_config.driveTrackWidth) &&
 		m_config.driveTrackWidth > 0.0;
 
-	// raw heading is CCW positive, so turning left (right side further than left) is positive
+	// raw heading is CW positive, so turning right (left side further than right) is positive
 	if (encoderHeadingAvailable) {
 		encoderHeading =
-			(motorResult.rightInches - motorResult.leftInches)
-			/ m_config.driveTrackWidth;
+			(motorResult.leftInches - motorResult.rightInches) / m_config.driveTrackWidth;
 	}
 
 	YawResult yawResult = getIMUYaw();
@@ -336,12 +335,12 @@ void Odometry::updatePose(void) {
 		: m_config.driveEncoderOffset;
 
 	// Determine change in local x and local y
-	double dx_local = arcs.parallel - (del_theta * activeParallelOffset);
-	double dy_local = arcs.perpendicular;
+	double dy_local = arcs.parallel + (del_theta * activeParallelOffset);
+	double dx_local = -arcs.perpendicular;
 
 	// Perpendicular offset correction applies only to travel the perpendicular wheel measured
 	if (perpendicularFromWheel) {
-		dy_local += del_theta * m_config.perpendicularTrackingWheelOffset;
+		dx_local += del_theta * m_config.perpendicularTrackingWheelOffset;
 	}
 
 	// Arc-length, chord-length correction
@@ -356,16 +355,17 @@ void Odometry::updatePose(void) {
 
 	// Increment position and angle by calculated changes
 	m_mutex.take();
-	// math angle (0 = +x, CCW positive) at the middle of this update
+	// field heading (0 = +Y, pi/2 = +X, CW positive) at the middle of this update
 	double theta_mid = normalizeAngle(m_prevTheta + m_headingOffset + del_theta / 2.0);
 
-    // Compute change in x and y based on heading and local changes (local +x forward, +y left)
-	double del_x = std::cos(theta_mid) * dx_local - std::sin(theta_mid) * dy_local;
-	double del_y = std::sin(theta_mid) * dx_local + std::cos(theta_mid) * dy_local;
+	// local +X is right, local +Y is forward. heading h faces (sin h, cos h), its right is (cos h, -sin h)
+	double del_x = std::cos(theta_mid) * dx_local + std::sin(theta_mid) * dy_local;
+	double del_y = -std::sin(theta_mid) * dx_local + std::cos(theta_mid) * dy_local;
+
 	m_currentPosition.x += del_x;
 	m_currentPosition.y += del_y;
 	// report as a field heading (0 = +y, 90 deg = +x, CW positive)
-	m_currentPosition.theta = mathToHeading(theta_rad + m_headingOffset);
+	m_currentPosition.theta = normalizeAngle(theta_rad + m_headingOffset);
 	m_lastRawTheta = theta_rad;
 	m_mutex.give();
 
@@ -412,8 +412,9 @@ void Odometry::setPose(Pose pose) {
 	m_currentPosition.x = pose.x;
 	m_currentPosition.y = pose.y;
 	m_currentPosition.theta = normalizeAngle(pose.theta);
-	// offset is kept in the math frame: math angle = raw + offset
-    m_headingOffset = normalizeAngle(headingToMath(pose.theta) - m_lastRawTheta);
+
+	// Offset is stored in compass radians: heading = raw + offset
+	m_headingOffset = normalizeAngle(pose.theta - m_lastRawTheta);
 	m_mutex.give();
 }
 
@@ -458,13 +459,13 @@ YawResult Odometry::getYaw(void) {
 		const double offset = m_headingOffset;
 		m_mutex.give();
 
-		// raw yaw + offset is the math angle, convert it to a field heading like Pose::theta
-		return {mathToHeading(imuResult.yaw + offset), OdomError::NONE};
+		// raw yaw + offset is the field heading, same frame as Pose::theta
+		return {normalizeAngle(imuResult.yaw + offset), OdomError::NONE};
 	}
 
 	// updatePose() is on encoder heading (IMU down, or just back and not rebased yet)
 	m_mutex.take();
-	const double heading = mathToHeading(m_lastRawTheta + m_headingOffset);
+	const double heading = normalizeAngle(m_lastRawTheta + m_headingOffset);
 	m_mutex.give();
 
 	return {heading, OdomError::NONE};
@@ -491,11 +492,13 @@ YawResult Odometry::getIMUYaw(void) {
 		if (std::isnan(qt.w) || qt.w == PROS_ERR_F) return {0.0, OdomError::IMU_COMMUNICATION_ERROR};
 	}
 
-	// yaw formula = atan2(2(wz + xy), 1 - 2(y^2 + z^2))
+	// yaw formula = atan2(2(wz + xy), 1 - 2(y^2 + z^2)). the V5 IMU's quaternion yaw is CW positive (the old CCW
+	// math frame negated it), unlike the BNO085's, which the Nano driver negates. if this is ported to a robot with a
+	// V5 IMU check that turning right increases it
 	double yaw_rad = std::atan2(2 * ((qt.w * qt.z) + (qt.x * qt.y)), 1 - (2 * ((qt.y * qt.y) + (qt.z * qt.z))));
 
-	// angle is returned from -pi to pi
-	return {-yaw_rad, OdomError::NONE};
+	// raw yaw, CW positive like Pose::theta, from -pi to pi
+	return {yaw_rad, OdomError::NONE};
 }
 
 WheelTravelResult Odometry::getOdomWheelTravel(void) {
@@ -797,8 +800,8 @@ void Odometry::calculateTrackingWheelOffsets() {
 	}
 
 	// Calculate signed tracking wheel offsets
-	double parallelOffset =  sumParallelTheta / sumThetaSquared;
-	double perpendicularOffset = -sumPerpendicularTheta / sumThetaSquared;
+	double parallelOffset = -sumParallelTheta / sumThetaSquared;
+	double perpendicularOffset = sumPerpendicularTheta / sumThetaSquared;
 
 	// Display calculated tracking wheel offsets (testing)
 	pros::lcd::print(0, "Parallel Offset: %.3f in", parallelOffset);

@@ -108,31 +108,11 @@ std::size_t replaySegment(const EkfLog& in, int64_t startUs, int64_t endUs, cons
     // one past the segment's last sample
     const std::size_t lastSample = firstAtOrAfter(in.samples, endUs, sampleTime);
 
-    // if odom_ekf_ didn't step at least twice in this segment return no misses
+    // first odom step in this segment
     const std::size_t odomRow = firstAtOrAfter(in.odom, startUs, odomTime);
-    if (odomRow + 1 >= in.odom.size() || in.odom[odomRow + 1].tUs >= endUs) {
+    if (odomRow >= in.odom.size() || in.odom[odomRow].tUs >= endUs) {
         return 0;
     }
-
-    // the segment's first two steps, the second is the one restored
-    const OdomRecord& prevRow = in.odom[odomRow];
-    const OdomRecord& row = in.odom[odomRow + 1];
-
-    // if there's no sample at the second step's time return no misses
-    const std::size_t seedSample = firstAtOrAfter(in.samples, row.tUs, sampleTime);
-    if (seedSample >= lastSample || in.samples[seedSample].tNanoUs != row.tUs) {
-        return 0;
-    }
-
-    // the second step's inputs, if the two steps aren't back to back return no misses
-    const std::size_t inputsRow = firstAtOrAfter(in.inputs, row.tUs, inputsTime);
-    if (inputsRow == in.inputs.size() || in.inputs[inputsRow].tUs != row.tUs ||
-        std::llround(in.inputs[inputsRow].dt * 1e6) != row.tUs - prevRow.tUs) {
-        return 0;
-    }
-
-    // forward acceleration over the second step, the same as step() works it out
-    const double accelY = std::abs(row.state[4] - prevRow.state[4]) / in.inputs[inputsRow].dt;
 
     // fresh filters and the logged heading answers for this segment
     OdomInputAdapter adapter;
@@ -141,9 +121,38 @@ std::size_t replaySegment(const EkfLog& in, int64_t startUs, int64_t endUs, cons
     const ReplayHeadingSource heading(in.heading);
     bool mainStarted = false;
 
-    // restore odom_ekf_ from its second logged step and start the adapter from that step's sample
-    odom.restore(row.state, row.cov, row.tUs, accelY);
-    adapter.convert(in.samples[seedSample], heading);
+    std::size_t loopStartSample = firstAtOrAfter(in.samples, startUs, sampleTime);
+    int64_t seedTimeUs = startUs;
+
+    // For a resumed segment (odomRow > 0), odom_ekf_ kept running while paused so we restore from the
+    // second step using the first two steps to recover accelY. For the initial segment (odomRow == 0),
+    // odom_ekf_ starts fresh from the first sample so no step or reset at segment start is skipped.
+    if (odomRow > 0) {
+        if (odomRow + 1 >= in.odom.size() || in.odom[odomRow + 1].tUs >= endUs) {
+            return 0;
+        }
+
+        const OdomRecord& prevRow = in.odom[odomRow];
+        const OdomRecord& row = in.odom[odomRow + 1];
+
+        const std::size_t seedSample = firstAtOrAfter(in.samples, row.tUs, sampleTime);
+        if (seedSample >= lastSample || in.samples[seedSample].tNanoUs != row.tUs) {
+            return 0;
+        }
+
+        const std::size_t inputsRow = firstAtOrAfter(in.inputs, row.tUs, inputsTime);
+        if (inputsRow == in.inputs.size() || in.inputs[inputsRow].tUs != row.tUs ||
+            std::llround(in.inputs[inputsRow].dt * 1e6) != row.tUs - prevRow.tUs) {
+            return 0;
+        }
+
+        const double accelY = std::abs(row.state[4] - prevRow.state[4]) / in.inputs[inputsRow].dt;
+        odom.restore(row.state, row.cov, row.tUs, accelY);
+        adapter.convert(in.samples[seedSample], heading);
+
+        loopStartSample = seedSample + 1;
+        seedTimeUs = row.tUs;
+    }
 
     odom.onIncrement([&](const PoseIncrement& inc) {
         // submit the measurements the robot's predict took in this cycle
@@ -175,16 +184,28 @@ std::size_t replaySegment(const EkfLog& in, int64_t startUs, int64_t endUs, cons
         mainStarted = true;
     });
 
-    // first logged reset in this segment
+    // if a reset was logged while paused before startUs, seed main_ekf_ with the latest one
     std::size_t resetRow = firstAtOrAfter(in.resets, startUs, resetTime);
+    if (resetRow > 0) {
+        main.setPose(in.resets[resetRow - 1]);
+    }
 
-    // each sample after the seed, in order
-    for (std::size_t i = seedSample + 1; i < lastSample; ++i) {
+    // for resumed segments, also apply any resets at or before seedTimeUs before the loop starts
+    if (odomRow > 0) {
+        while (resetRow < in.resets.size() && in.resets[resetRow].tUs < endUs &&
+               in.resets[resetRow].tUs <= seedTimeUs) {
+            main.setPose(in.resets[resetRow]);
+            ++resetRow;
+        }
+    }
+
+    // each sample from loopStartSample, in order
+    for (std::size_t i = loopStartSample; i < lastSample; ++i) {
         const SerialLink::Sample& sample = in.samples[i];
 
-        // reset main_ekf_ with every logged reset in this segment stamped before this sample
+        // reset main_ekf_ with every logged reset in this segment stamped at or before this sample
         while (resetRow < in.resets.size() && in.resets[resetRow].tUs < endUs &&
-               in.resets[resetRow].tUs < sample.tNanoUs) {
+               in.resets[resetRow].tUs <= sample.tNanoUs) {
             main.setPose(in.resets[resetRow]);
             ++resetRow;
         }

@@ -179,7 +179,7 @@ bool spinTo(TuningContext& ctx, ImuTurn& turn, double targetDeg) {
         // if the IMU turns the other way by more than TUNING_SPIN_SLOW_DEG stop
         if ((turn.deg() - startDeg) * dir < -TUNING_SPIN_SLOW_DEG) {
             stopDrive(ctx);
-            std::cout << "Spin: the IMU turned the wrong way, check NANO_IMU_YAW_SIGN and the drive directions" << std::endl;
+            std::cout << "Spin: the IMU turned the wrong way, check the drive port signs in LEFT_DRIVE_WHEEL_PORTS and RIGHT_DRIVE_WHEEL_PORTS" << std::endl;
             return false;
         }
 

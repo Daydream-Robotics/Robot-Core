@@ -157,7 +157,7 @@ EkfLogger::~EkfLogger() {
     close();
 }
 
-bool EkfLogger::open(const std::string& dir) {
+bool EkfLogger::open(const std::string& dir, bool startPaused) {
     // if already open, return false
     if (m_open) {
         return false;
@@ -195,9 +195,9 @@ bool EkfLogger::open(const std::string& dir) {
         m_bytes += std::strlen(header) + 1;
     }
 
-    // reset the drop count, start paused and not capped
+    // reset the drop count, set initial pause state and not capped
     m_dropped = 0;
-    m_paused = true;
+    m_paused = startPaused;
     m_capped = false;
 
     // mark open, then start the writer thread
@@ -208,8 +208,11 @@ bool EkfLogger::open(const std::string& dir) {
 }
 
 void EkfLogger::close() {
-    // mark closed and wake the writer thread
-    m_open = false;
+    // mark closed under the queue lock so writerLoop() cannot miss the wakeup
+    {
+        std::lock_guard<std::mutex> lock(m_queueMutex);
+        m_open = false;
+    }
     m_queueCv.notify_all();
 
     // if the writer thread is running, wait for it to write what's queued and exit
@@ -275,11 +278,18 @@ bool EkfLogger::isCapped() const {
 std::string EkfLogger::runDir(const std::string& root) {
     // wall-clock time, split into local date and time fields
     const std::time_t now = std::time(nullptr);
-    const std::tm* local = std::localtime(&now);
+    std::tm local{};
+#ifdef _WIN32
+    const bool ok = localtime_s(&local, &now) == 0;
+#else
+    const bool ok = localtime_r(&now, &local) != nullptr;
+#endif
 
     // ekf_ followed by the date and time, e.g. ekf_20261203_141502
-    char text[32];
-    std::strftime(text, sizeof(text), "ekf_%Y%m%d_%H%M%S", local);
+    char text[32] = "ekf_00000000_000000";
+    if (ok) {
+        std::strftime(text, sizeof(text), "ekf_%Y%m%d_%H%M%S", &local);
+    }
     const std::string base = root + "/" + text;
 
     // if no folder has that name, use it
@@ -475,13 +485,16 @@ void EkfLogger::logEvent(int64_t tUs, EkfLogEvent event) {
 }
 
 void EkfLogger::push(EkfLogStream stream, std::string text) {
-    // if closed or capped, or paused and this isn't an event row, skip the row
-    if (!m_open || m_capped || (m_paused && stream != EkfLogStream::EVENT)) {
+    // if closed or capped, or paused and this isn't an event or reset row, skip the row
+    if (!m_open || m_capped || (m_paused && stream != EkfLogStream::EVENT && stream != EkfLogStream::RESET)) {
         return;
     }
 
     {
         std::lock_guard<std::mutex> lock(m_queueMutex);
+        if (!m_open || m_capped) {
+            return;
+        }
 
         // if this row would go past EKF_LOG_MAX_BYTES, queue a cap event at the row's time, warn, and stop logging
         if (m_bytes + text.size() + 1 > EKF_LOG_MAX_BYTES) {

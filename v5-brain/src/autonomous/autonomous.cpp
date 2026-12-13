@@ -8,11 +8,9 @@
 // TODO: Tune PID parameters
 Autonomous::Autonomous(
     daydream::Drivetrain& drivetrain,
-    Odometry& odometry,
-    daydream::Pneumatics& pneumatics)
+    Odometry& odometry)
 	: m_drivetrain(drivetrain),
 	  m_odometry(odometry),
-	  m_pneumatics(pneumatics),
 	  distancePID(DISTANCE_KP, DISTANCE_KI, DISTANCE_KD, DISTANCE_KI_THRESHOLD),  // 5.0, 2.0, 0.0, 1.0
 	headingPID(HEADING_KP, HEADING_KI, HEADING_KD, HEADING_KI_THRESHOLD), // 0.002, 0.0, 0.0, 0.0
 	turnPID(TURN_KP, TURN_KI, TURN_KD, TURN_KI_THRESHOLD) { // 1.22, 0.000, 0.063875, 180
@@ -20,9 +18,7 @@ Autonomous::Autonomous(
 }
 
 void Autonomous::runExample() {
-	m_pneumatics.setMatchloader(true);
 	travel(24.0, 60.0, 0.0, 3.0);
-	m_pneumatics.setMatchloader(false);
 }
 
 void Autonomous::turnTo(double targetHeading) {

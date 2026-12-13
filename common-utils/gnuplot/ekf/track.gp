@@ -18,7 +18,9 @@ set yrange [-72:72]
 set grid
 
 # truth.csv only exists for simulated runs, so it's plotted only if the file is there
-has_truth = system("test -f ".dir."/truth.csv && echo 1 || echo 0") + 0
+has_truth = (GPVAL_SYSNAME eq "Windows_NT" || GPVAL_SYSNAME[1:7] eq "Windows") \
+    ? (system("if exist \"".dir."\\truth.csv\" (echo 1) else (echo 0)") + 0) \
+    : (system("test -f \"".dir."/truth.csv\" && echo 1 || echo 0") + 0)
 
 plot dir."/main.csv" using "x":"y" with lines lw 2 title "main\\_ekf\\_", \
      dir."/update.csv" using (column("accepted") == 1 ? column("x") : 1/0):"y" with points pt 7 ps 0.4 title "accepted measurements", \

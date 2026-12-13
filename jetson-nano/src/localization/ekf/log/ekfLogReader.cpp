@@ -611,19 +611,9 @@ std::optional<EkfLog> readEkfLog(const std::string& dir) {
 bool writeEkfLog(const EkfLog& log, const std::string& dir) {
     EkfLogger logger;
 
-    // if the folder can't be opened return false
-    if (!logger.open(dir)) {
+    // open unpaused so every stream writes as-is without injecting a synthetic resume event
+    if (!logger.open(dir, false)) {
         return false;
-    }
-
-    // unpause with the log's first RESUME so the output has the same events, otherwise resume at 0
-    std::size_t firstEvent = 0;
-    if (!log.events.empty() && log.events[0].event == EkfLogEvent::RESUME) {
-        logger.setPaused(false, log.events[0].tUs);
-        firstEvent = 1;
-    }
-    else {
-        logger.setPaused(false, 0);
     }
 
     std::size_t written = 0;
@@ -635,9 +625,9 @@ bool writeEkfLog(const EkfLog& log, const std::string& dir) {
         }
     };
 
-    // the rest of the events in order
-    for (std::size_t i = firstEvent; i < log.events.size(); ++i) {
-        logger.logEvent(log.events[i].tUs, log.events[i].event);
+    // every event in order
+    for (const EventRecord& event : log.events) {
+        logger.logEvent(event.tUs, event.event);
         pace();
     }
 
@@ -675,9 +665,9 @@ bool writeEkfLog(const EkfLog& log, const std::string& dir) {
         pace();
     }
 
-    // write what's left and return false if a row was dropped
+    // write what's left and return false if a row was dropped or capped
     logger.close();
-    return logger.dropped() == 0;
+    return logger.dropped() == 0 && !logger.isCapped();
 }
 
 ReplayHeadingSource::ReplayHeadingSource(const std::vector<HeadingRecord>& records) {

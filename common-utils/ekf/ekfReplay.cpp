@@ -59,8 +59,8 @@ int main(int argc, char** argv) {
         }
     }
 
-    // if a robot log's replay doesn't match exactly return 1
-    if (log->truth.empty() && replay.maxPoseDiff != 0.0) {
+    // if a robot log's replay didn't compare any rows or diverged, return 1
+    if (log->truth.empty() && ((replay.mainCompared == 0 && !log->main.empty()) || replay.maxPoseDiff != 0.0)) {
         std::fprintf(stderr, "replay diverged from the robot's filter\n");
         return 1;
     }

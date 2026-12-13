@@ -88,9 +88,10 @@ public:
      * @brief Creates the run folder and every stream file, writes the headers, and starts the writer thread.
      *
      * @param dir Run folder to create, it must not exist yet, e.g. runDir(EKF_LOG_ROOT).
+     * @param startPaused Whether logging starts paused until setPaused(false, ...) is called.
      * @return bool false if the logger is already open, dir already exists, or a file couldn't be created.
      */
-    bool open(const std::string& dir);
+    bool open(const std::string& dir, bool startPaused = true);
 
     /**
      * @brief Writes every queued row, stops the writer thread and closes the files.
@@ -235,7 +236,7 @@ private:
     /**
      * @brief Queues a row, or drops and counts it if the queue is full.
      *
-     * Skips the row while paused (except events) or capped. If the row would take the folder past
+     * Skips the row while paused (except events and resets) or capped. If the row would take the folder past
      * EKF_LOG_MAX_BYTES, queues a CAP event instead and stops logging.
      *
      * @param stream File it goes to.
