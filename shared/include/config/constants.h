@@ -310,13 +310,17 @@ constexpr double LIDAR_FOOTPRINT_LEFT_IN = 9.0;
 constexpr double LIDAR_FOOTPRINT_RIGHT_IN = 9.0;
 constexpr double LIDAR_FOOTPRINT_MARGIN_IN = 1.0; // extra clearance around the footprint (in)
 
-// C1 usable range (in), TODO: measure on hardware
-constexpr double LIDAR_R_MIN_IN = 2.0;
+// C1 usable range (in), 2.5 drops the standoffs around each C1
+constexpr double LIDAR_R_MIN_IN = 2.5;
 
 constexpr double LIDAR_MASK_EPSILON_RAD = 1e-12; // tolerance on bearing mask edges (rad)
 
+// bearings each C1 sees the robot on, {start, end} in the sensor frame (deg, CW+), clockwise from start to end, may wrap across 180
+constexpr double LIDAR_0_MASKS_DEG[][2] = {{-135.0, -96.0}, {-91.0, -78.0}, {173.0, -161.0}}; // sensor A, front-right C1
+constexpr double LIDAR_1_MASKS_DEG[][2] = {{-122.0, -117.0}, {-107.0, -95.0}, {-89.0, -80.0}, {-70.0, -62.0}, {170.0, -166.0}}; // sensor B, back-left C1
+
 // driver sweep building and sync fit
-constexpr std::size_t LIDAR_MAX_SCAN_SAMPLES = 4096; // most samples kept in one sweep
+constexpr std::size_t LIDAR_MAX_SCAN_SAMPLES = 1024; // most samples kept in one sweep, the robot health runs needed 764
 constexpr std::size_t LIDAR_SYNC_FIT_WINDOW = 16; // sync times fitted over this many sweeps, ~1.6 s at 10 Hz
 constexpr double LIDAR_SYNC_MAX_SLOPE_ERROR = 0.02; // fitted sample period must stay this close to us_per_sample (fraction)
 constexpr double LIDAR_SYNC_RESYNC_US = 3000.0; // resync after two early or two late observations beyond this tolerance (us)

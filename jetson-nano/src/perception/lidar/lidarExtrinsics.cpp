@@ -34,6 +34,22 @@ void validate(const LidarMount& mount) {
     }
 }
 
+/**
+ * @brief Turns a {start, end} degree table from constants.h into bearing masks.
+ *
+ * @param deg Mask table, one {start, end} pair per mask (deg).
+ * @return std::vector<LidarBearingMask> The masks in radians.
+ */
+template <std::size_t N>
+std::vector<LidarBearingMask> masksFromDeg(const double (&deg)[N][2]) {
+    std::vector<LidarBearingMask> masks;
+    masks.reserve(N);
+    for (const auto& pair : deg) {
+        masks.push_back({pair[0] * utils::PI / 180.0, pair[1] * utils::PI / 180.0});
+    }
+    return masks;
+}
+
 } // namespace
 
 std::vector<LidarMount> lidarMounts() {
@@ -41,10 +57,9 @@ std::vector<LidarMount> lidarMounts() {
                                         LIDAR_FOOTPRINT_LEFT_IN, LIDAR_FOOTPRINT_RIGHT_IN,
                                         LIDAR_FOOTPRINT_MARGIN_IN};
 
-    // TODO: add blocked bearings once the chassis and brackets exist
     std::vector<LidarMount> mounts = {
-        {LidarSensor::A, LIDAR_0_X_IN, LIDAR_0_Y_IN, LIDAR_0_PSI_RAD, LIDAR_R_MIN_IN, LIDAR_R_MAX, LIDAR_0_HEIGHT_IN, {}, footprint, LIDAR_0_INVERTED},
-        {LidarSensor::B, LIDAR_1_X_IN, LIDAR_1_Y_IN, LIDAR_1_PSI_RAD, LIDAR_R_MIN_IN, LIDAR_R_MAX, LIDAR_1_HEIGHT_IN, {}, footprint, LIDAR_1_INVERTED},
+        {LidarSensor::A, LIDAR_0_X_IN, LIDAR_0_Y_IN, LIDAR_0_PSI_RAD, LIDAR_R_MIN_IN, LIDAR_R_MAX, LIDAR_0_HEIGHT_IN, masksFromDeg(LIDAR_0_MASKS_DEG), footprint, LIDAR_0_INVERTED},
+        {LidarSensor::B, LIDAR_1_X_IN, LIDAR_1_Y_IN, LIDAR_1_PSI_RAD, LIDAR_R_MIN_IN, LIDAR_R_MAX, LIDAR_1_HEIGHT_IN, masksFromDeg(LIDAR_1_MASKS_DEG), footprint, LIDAR_1_INVERTED},
     };
     for (const LidarMount& mount : mounts) {
         validate(mount);
