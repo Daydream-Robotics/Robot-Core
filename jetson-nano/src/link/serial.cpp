@@ -2,12 +2,17 @@
 #include "protocol/serial.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
-#include <cstring>
-#include <mutex>
 #include <cstdio>
+#include <cstring>
+#include <iostream>
+#include <mutex>
+#include <thread>
 #include <pthread.h>
 #include <sched.h>
+
+#include "config/constants.h"
 
 /**
  * @brief current steady_clock time
@@ -136,6 +141,17 @@ bool SerialLink::start() {
     // make both threads real-time with the writer one level above  reader
     makeRealtime(m_reader, 80);
     makeRealtime(m_writer, 81);
+    return true;
+}
+
+bool SerialLink::startWithRetry(const std::function<bool()>& stopRequested) {
+    while (!start()) {
+        if (stopRequested && stopRequested()) {
+            return false;
+        }
+        std::cerr << "Could not start the brain link, retrying\n";
+        std::this_thread::sleep_for(std::chrono::milliseconds(NANO_START_RETRY_MS));
+    }
     return true;
 }
 

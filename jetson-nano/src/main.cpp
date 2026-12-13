@@ -18,48 +18,6 @@
 // The Nano runs everything: it reads the brain's STATE through SerialLink, runs the path
 // following controller and sends drive commands back in COMMAND. the brain only does I/O.
 
-/**
- * @brief Keeps trying to open the brain link until it opens or a shutdown is requested.
- *
- * @param link Brain link.
- * @return bool True once open, false if a shutdown was requested first.
- */
-static bool startLink(SerialLink& link) {
-    while (!link.start()) {
-        if (shutdownRequested()) {
-            return false;
-        }
-        std::cerr << "Could not start the brain link, retrying\n";
-        std::this_thread::sleep_for(std::chrono::milliseconds(NANO_START_RETRY_MS));
-    }
-    return true;
-}
-
-/**
- * @brief Tries to start the BNO085 NANO_IMU_START_TRIES times. If it never starts the robot runs without it: odom_ekf_
- * marks the IMU invalid every cycle and uses the wheels, so a loose IMU cable doesn't stop the auton.
- *
- * @param imu BNO085 driver.
- * @return bool False if a shutdown was requested first, true otherwise (started or not).
- */
-static bool startImu(BNO085& imu) {
-    for (int attempt = 1; attempt <= NANO_IMU_START_TRIES; ++attempt) {
-        if (shutdownRequested()) {
-            return false;
-        }
-        if (imu.start()) {
-            return true;
-        }
-        if (attempt < NANO_IMU_START_TRIES) {
-            std::cerr << "Could not start the BNO085 (try " << attempt << " of " << NANO_IMU_START_TRIES << "), retrying\n";
-            std::this_thread::sleep_for(std::chrono::milliseconds(NANO_START_RETRY_MS));
-        }
-    }
-    std::cerr << "WARNING: the BNO085 didn't start after " << NANO_IMU_START_TRIES
-              << " tries, running without the IMU (odometry heading from the wheels only)\n";
-    return true;
-}
-
 int main() {
     // link and path file settings are in config/constants.h ([NANO])
     Pose startPose{0.0, 0.0, 0.0};
@@ -92,7 +50,7 @@ int main() {
     Autonomous autonomous(pathFollower, link, paths, pathFlags, ekfLoop.resetCallback());
 
     installShutdownHandlers();
-    if (!startLink(link) || !startImu(imu)) {
+    if (!link.startWithRetry(shutdownRequested) || !imu.startWithRetry(shutdownRequested)) {
         return 0;
     }
 

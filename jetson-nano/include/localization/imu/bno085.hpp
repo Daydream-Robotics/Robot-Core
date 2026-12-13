@@ -107,6 +107,15 @@ public:
     bool start();
 
     /**
+     * @brief Tries to start the BNO085 NANO_IMU_START_TRIES times. If it never starts the robot runs without it:
+     * odom_ekf_ marks the IMU invalid every cycle and uses the wheels, so a loose IMU cable doesn't stop the auton.
+     *
+     * @param stopRequested Optional predicate checked between retries; returning true aborts startup.
+     * @return bool False if stopRequested returned true first, true otherwise (started or not).
+     */
+    bool startWithRetry(const std::function<bool()>& stopRequested = {});
+
+    /**
      * @brief Stops the read thread.
      */
     void stop();
