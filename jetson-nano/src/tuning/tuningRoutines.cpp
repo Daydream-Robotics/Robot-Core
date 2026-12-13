@@ -117,14 +117,47 @@ private:
 };
 
 /**
- * @brief Holds the drive still for a time while turn keeps adding up the IMU heading.
+ * @brief Brakes both drive sides by holding them at 0 rpm with the motors' own velocity control.
+ *
+ * @param ctx What the routine drives.
+ */
+void brakeDrive(TuningContext& ctx) {
+    ctx.link.setGroup(ODOM_LEFT_GROUP, packets::GroupMode::VELOCITY, 0.0f);
+    ctx.link.setGroup(ODOM_RIGHT_GROUP, packets::GroupMode::VELOCITY, 0.0f);
+}
+
+/**
+ * @brief Brakes both drive sides for a time, resending the brake every tick.
+ *
+ * @param ctx What the routine drives and watches.
+ * @param seconds How long to brake (s).
+ * @return bool false if ctx.over() turned true first.
+ */
+bool brakeFor(TuningContext& ctx, double seconds) {
+    Ticker ticker(MPC_SAMPLE_PERIOD);
+    const int ticks = static_cast<int>(seconds / MPC_SAMPLE_PERIOD);
+
+    for (int i = 0; i < ticks; ++i) {
+        if (ctx.over()) {
+            stopDrive(ctx);
+            return false;
+        }
+        brakeDrive(ctx);
+        ticker.wait();
+    }
+    return true;
+}
+
+/**
+ * @brief Holds the robot at a heading for a time, steering back by the IMU and braking once it's close.
  *
  * @param ctx What the routine drives and watches.
  * @param turn Heading turned so far.
+ * @param targetDeg Heading to hold, in turn's frame, CW+ (deg).
  * @param seconds How long to hold (s).
  * @return bool false if ctx.over() turned true or the IMU stopped giving a heading.
  */
-bool holdStill(TuningContext& ctx, ImuTurn& turn, double seconds) {
+bool holdHeading(TuningContext& ctx, ImuTurn& turn, double targetDeg, double seconds) {
     Ticker ticker(MPC_SAMPLE_PERIOD);
     const int ticks = static_cast<int>(seconds / MPC_SAMPLE_PERIOD);
 
@@ -138,15 +171,28 @@ bool holdStill(TuningContext& ctx, ImuTurn& turn, double seconds) {
             std::cout << "Spin: the IMU stopped giving a heading" << std::endl;
             return false;
         }
-        driveTank(ctx, 0, 0);
+
+        // if the heading is within TUNING_SPIN_HOLD_TOL_DEG brake, otherwise steer back, left forward turns clockwise
+        const double errorDeg = targetDeg - turn.deg();
+        if (std::abs(errorDeg) <= TUNING_SPIN_HOLD_TOL_DEG) {
+            brakeDrive(ctx);
+        }
+        else {
+            const double mv = std::clamp(std::abs(errorDeg) * TUNING_SPIN_HOLD_KP,
+                                         static_cast<double>(TUNING_SPIN_HOLD_MIN_MV),
+                                         static_cast<double>(TUNING_SPIN_HOLD_MAX_MV));
+            const int signedMv = static_cast<int>(std::copysign(mv, errorDeg));
+            driveTank(ctx, signedMv, -signedMv);
+        }
         ticker.wait();
     }
 
+    brakeDrive(ctx);
     return true;
 }
 
 /**
- * @brief Spins in place until turn reaches a heading, slowing to TUNING_SPIN_SLOW_MV for the last TUNING_SPIN_SLOW_DEG.
+ * @brief Spins in place until turn reaches a heading, slowing to TUNING_SPIN_SLOW_MV for the last TUNING_SPIN_SLOW_DEG, then brakes.
  *
  * @param ctx What the routine drives and watches.
  * @param turn Heading turned so far.
@@ -185,17 +231,17 @@ bool spinTo(TuningContext& ctx, ImuTurn& turn, double targetDeg) {
             return false;
         }
 
-        // if the target is reached stop
+        // if the target is reached brake
         const double remainingDeg = (targetDeg - turn.deg()) * dir;
         if (remainingDeg <= 0.0) {
-            stopDrive(ctx);
+            brakeDrive(ctx);
             return true;
         }
 
-        // full voltage until TUNING_SPIN_SLOW_DEG before the target, then slow, left forward turns clockwise
+        // TUNING_SPIN_MV until TUNING_SPIN_SLOW_DEG before the target, then slow, left forward turns clockwise
         int mv;
         if (remainingDeg > TUNING_SPIN_SLOW_DEG) {
-            mv = TUNING_DRIVE_MV;
+            mv = TUNING_SPIN_MV;
         }
         else {
             mv = TUNING_SPIN_SLOW_MV;
@@ -236,9 +282,10 @@ std::optional<WheelReading> parWheel(TuningContext& ctx) {
  *
  * @param ctx What the routine drives and watches.
  * @param start Wheel reading to drive back to.
+ * @param routine Routine name its messages start with, such as "Tracking".
  * @return bool false if ctx.over() turned true, the wheel reading was lost or it took longer than TUNING_TRACKING_TIMEOUT_SEC.
  */
-bool driveBackTo(TuningContext& ctx, const WheelReading& start) {
+bool driveBackTo(TuningContext& ctx, const WheelReading& start, const char* routine) {
     Ticker ticker(MPC_SAMPLE_PERIOD);
     const int maxTicks = static_cast<int>(TUNING_TRACKING_TIMEOUT_SEC / MPC_SAMPLE_PERIOD);
 
@@ -252,7 +299,7 @@ bool driveBackTo(TuningContext& ctx, const WheelReading& start) {
         const std::optional<WheelReading> now = parWheel(ctx);
         if (!now || now->epoch != start.epoch) {
             stopDrive(ctx);
-            std::cout << "Tracking: lost the parallel wheel reading" << std::endl;
+            std::cout << routine << ": lost the parallel wheel reading" << std::endl;
             return false;
         }
 
@@ -276,7 +323,7 @@ bool driveBackTo(TuningContext& ctx, const WheelReading& start) {
     }
 
     stopDrive(ctx);
-    std::cout << "Tracking: a back leg took longer than " << TUNING_TRACKING_TIMEOUT_SEC << " s" << std::endl;
+    std::cout << routine << ": driving back took longer than " << TUNING_TRACKING_TIMEOUT_SEC << " s" << std::endl;
     return false;
 }
 
@@ -356,15 +403,24 @@ bool tuneTrackingRepeat(TuningContext& ctx) {
             return false;
         }
 
-        // back until the wheel reads its start again, then settle
-        if (!driveBackTo(ctx, *start) || !driveFor(ctx, 0, 0, TUNING_SETTLE_SEC)) {
+        // if the wheel didn't move forward by more than TUNING_TRACKING_MIN_OUT_IN stop
+        const double outIn = (out->rad - start->rad) * PARALLEL_TRACKING_WHEEL_DIAMETER / 2.0;
+        if (outIn <= TUNING_TRACKING_MIN_OUT_IN) {
+            stopDrive(ctx);
+            std::cout << "Tracking: the parallel wheel moved " << outIn << " in on a forward leg, check its sign and port in "
+                      << "PARALLEL_TRACKING_WHEEL_PORT" << std::endl;
             return false;
         }
-        const double outIn = (out->rad - start->rad) * PARALLEL_TRACKING_WHEEL_DIAMETER / 2.0;
+
+        // back until the wheel reads its start again, then settle
+        if (!driveBackTo(ctx, *start, "Tracking") || !driveFor(ctx, 0, 0, TUNING_SETTLE_SEC)) {
+            return false;
+        }
         std::cout << "Tracking: leg " << leg << " of " << TUNING_REPEATS << ", out " << outIn << " in and back" << std::endl;
     }
 
-    std::cout << "Tracking: done, measure how far the robot is from its start mark along the drive direction, then run "
+    std::cout << "Tracking: done, measure how far the robot is from its start mark along the drive direction, "
+              << "+ if it's ahead of the mark and - if it's behind, then run "
               << "ekf_calib tracking_repeat <logDir> --closure-in <that distance>" << std::endl;
     std::cout << std::defaultfloat;
     return true;
@@ -377,32 +433,34 @@ bool tuneSpin(TuningContext& ctx) {
     ImuTurn turn(ctx.imu);
     std::cout << std::fixed << std::setprecision(2);
 
-    // start from rest
-    if (!holdStill(ctx, turn, TUNING_SETTLE_SEC)) {
+    // start from rest at the start heading
+    if (!holdHeading(ctx, turn, 0.0, TUNING_SETTLE_SEC)) {
         return false;
     }
 
-    // clockwise to TUNING_SPIN_TURNS turns, then hold so the start mark can be checked
-    if (!spinTo(ctx, turn, turn.deg() + turnsDeg)) {
+    // clockwise to TUNING_SPIN_TURNS turns, then hold there by the IMU so the start mark can be checked
+    if (!spinTo(ctx, turn, turnsDeg)) {
         return false;
     }
     std::cout << "Spin: clockwise done, the IMU turned " << turn.deg() << " deg of " << turnsDeg
-              << ", check the robot against its start mark now" << std::endl;
-    if (!holdStill(ctx, turn, TUNING_SPIN_HOLD_SEC)) {
+              << ", holding at " << turnsDeg << " deg for " << TUNING_SPIN_HOLD_SEC
+              << " s, check the robot against its start mark" << std::endl;
+    if (!holdHeading(ctx, turn, turnsDeg, TUNING_SPIN_HOLD_SEC)) {
         return false;
     }
-    std::cout << "Spin: still after " << TUNING_SPIN_HOLD_SEC << " s, the IMU says " << turn.deg() << " deg" << std::endl;
+    std::cout << "Spin: hold done, the IMU says " << turn.deg() << " deg" << std::endl;
 
     // counterclockwise back to 0, then hold again
     if (!spinTo(ctx, turn, 0.0)) {
         return false;
     }
-    std::cout << "Spin: counterclockwise done, the IMU is at " << turn.deg()
-              << " deg from the start, check the robot against its start mark now" << std::endl;
-    if (!holdStill(ctx, turn, TUNING_SPIN_HOLD_SEC)) {
+    std::cout << "Spin: counterclockwise done, the IMU is at " << turn.deg() << " deg from the start, holding at 0 deg for "
+              << TUNING_SPIN_HOLD_SEC << " s, check the robot against its start mark" << std::endl;
+    if (!holdHeading(ctx, turn, 0.0, TUNING_SPIN_HOLD_SEC)) {
         return false;
     }
-    std::cout << "Spin: still after " << TUNING_SPIN_HOLD_SEC << " s, the IMU says " << turn.deg() << " deg" << std::endl;
+    std::cout << "Spin: hold done, the IMU says " << turn.deg() << " deg" << std::endl;
+    stopDrive(ctx);
     std::cout << std::defaultfloat;
     return true;
 }
@@ -438,6 +496,13 @@ bool tuneLatency(TuningContext& ctx) {
             return false;
         }
 
+        // the wheel reading the step drives back to
+        const std::optional<WheelReading> home = parWheel(ctx);
+        if (!home) {
+            std::cout << "Latency: no parallel wheel reading" << std::endl;
+            return false;
+        }
+
         // send the voltage every tick until a newer sample shows either side moved
         const int64_t sentUs = nowUs();
         std::optional<int64_t> gapUs;
@@ -457,9 +522,26 @@ bool tuneLatency(TuningContext& ctx) {
             }
         }
 
-        // drive a little further, then back as long, so the robot stays near where it started
+        // drive a little further, then brake
         if (!driveFor(ctx, TUNING_LATENCY_MV, TUNING_LATENCY_MV, TUNING_LATENCY_DRIVE_SEC) ||
-            !driveFor(ctx, -TUNING_LATENCY_MV, -TUNING_LATENCY_MV, TUNING_LATENCY_DRIVE_SEC)) {
+            !brakeFor(ctx, TUNING_LATENCY_BRAKE_SEC)) {
+            return false;
+        }
+
+        // if the parallel wheel didn't move forward by more than TUNING_LATENCY_MIN_OUT_IN stop
+        const std::optional<WheelReading> out = parWheel(ctx);
+        const double outIn = (out && out->epoch == home->epoch)
+            ? (out->rad - home->rad) * PARALLEL_TRACKING_WHEEL_DIAMETER / 2.0
+            : 0.0;
+        if (outIn <= TUNING_LATENCY_MIN_OUT_IN) {
+            stopDrive(ctx);
+            std::cout << "Latency: the parallel wheel moved " << outIn << " in on step " << step + 1
+                      << ", check its sign and port in PARALLEL_TRACKING_WHEEL_PORT" << std::endl;
+            return false;
+        }
+
+        // back until the parallel wheel reads what it did before the step
+        if (!driveBackTo(ctx, *home, "Latency")) {
             return false;
         }
 
@@ -487,7 +569,8 @@ bool tuneLatency(TuningContext& ctx) {
 }
 
 bool tuneFwdRevStopGo(TuningContext& ctx) {
-    // fit: replay with ekf_sweep -> ODOM_EKF_ACCEL_SIGMA, ODOM_EKF_ANG_ACCEL_SIGMA, FULL_EKF_Q_EXTRA_*
+    // fit: replay with ekf_sweep -> FULL_EKF_Q_EXTRA_*, it needs LiDAR (ICP) updates in the log and main.cpp doesn't feed them yet
+    // ODOM_EKF_ACCEL_SIGMA and ODOM_EKF_ANG_ACCEL_SIGMA are set by editing constants.h and rerunning ekf_sweep
     if (!driveFor(ctx, 0, 0, TUNING_SETTLE_SEC)) {
         return false;
     }
@@ -521,7 +604,7 @@ const TuningRoutine TUNING_ROUTINES[] = {
     {TuningId::SPIN, "TRACK_WIDTH, *_TRACKING_WHEEL_OFFSET", &tuneSpin},
     {TuningId::IME_SLIP, "ODOM_EKF_IME_SIGMA_*", &tuneImeSlip},
     {TuningId::LATENCY, "EKF_POSE_MAX_AGE_US, EKF_STALE_US", &tuneLatency},
-    {TuningId::FWD_REV_STOP_GO, "ODOM_EKF_ACCEL_SIGMA, ODOM_EKF_ANG_ACCEL_SIGMA, FULL_EKF_Q_EXTRA_*", &tuneFwdRevStopGo},
+    {TuningId::FWD_REV_STOP_GO, "FULL_EKF_Q_EXTRA_* (ekf_sweep, needs ICP in the log)", &tuneFwdRevStopGo},
 };
 
 const std::size_t TUNING_ROUTINE_COUNT = std::size(TUNING_ROUTINES);
