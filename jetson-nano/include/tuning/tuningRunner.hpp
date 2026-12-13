@@ -34,6 +34,8 @@ public:
     /**
      * @brief Runs a routine from TUNING_ROUTINES and stops the drive after it.
      *
+     * The routine also stops if the brain link drops.
+     *
      * @param id Routine to run.
      * @param over Returns true once the autonomous period is over or shutdown was requested.
      * @return bool false if id has no routine or the routine stopped early.

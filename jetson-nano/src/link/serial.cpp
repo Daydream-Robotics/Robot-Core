@@ -308,7 +308,7 @@ void SerialLink::writerLoop() {
 }
 
 void SerialLink::handleState(const SerialProtocol::Frame& frame, Clock::time_point end) {
-    // read the 30-byte fixed part
+    // read the 31-byte fixed part
     packets::PayloadReader reader{frame.payload, frame.size};
     packets::StateFixed fixed;
     reader.get(fixed);

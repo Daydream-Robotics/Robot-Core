@@ -149,4 +149,14 @@ if(ROBOTCORE_BUILD_NANO_EXE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     )
     target_compile_definitions(MPCController PRIVATE __jetson_nano__)
     target_link_libraries(MPCController PRIVATE robotcore_mpc robotcore_lidar robotcore_ekf Threads::Threads m)
+
+    # IMU heading scale check by hand (#193), reads the BNO085 without the brain
+    add_executable(imu_turns
+        ${CMAKE_CURRENT_SOURCE_DIR}/../common-utils/imu/imuTurns.cpp
+        src/utils/helpers.cpp
+        src/localization/imu/bno085.cpp
+        src/localization/imu/imuClockSync.cpp
+    )
+    target_compile_definitions(imu_turns PRIVATE __jetson_nano__)
+    target_link_libraries(imu_turns PRIVATE robotcore_ekf Threads::Threads m)
 endif()

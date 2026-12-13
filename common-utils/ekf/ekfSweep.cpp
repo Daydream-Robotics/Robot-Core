@@ -3,12 +3,16 @@
 //   ekf_sweep <logDir> [<logDir> ...]
 //
 // Replays each run folder with a grid of FullEkfNoise settings and prints the NIS (and NEES for
-// simulated runs) per setting, so FULL_EKF_Q_EXTRA_* and FULL_EKF_ICP_MIN_* can be picked where the
-// filter is consistent (#193). Use the fwd_rev_stop_go tuning runs and full autons.
+// simulated runs) per setting, so FULL_EKF_Q_EXTRA_* can be picked where the filter is consistent
+// (#193). Use the fwd_rev_stop_go tuning runs and full autons.
 //
 // Only FULL_EKF_Q_EXTRA_* are swept. The ICP floor (FULL_EKF_ICP_MIN_*) and odom_ekf_'s
 // ODOM_EKF_ACCEL_SIGMA and ODOM_EKF_ANG_ACCEL_SIGMA are read straight from constants.h, sweep them
 // by editing constants.h and running again.
+//
+// Robot runs are judged by the NIS of ICP (LiDAR) updates and need them in the log. The robot's
+// main.cpp doesn't feed LiDAR into main_ekf_ yet. Until it does only simulated runs with truth (NEES)
+// give a result.
 
 #include <cmath>
 #include <cstdio>
@@ -136,6 +140,7 @@ int main(int argc, char** argv) {
     // replay every log at every grid point and pool the NIS and NEES over the logs
     std::size_t best = grid.size();
     double bestMiss = INFINITY;
+    bool anyJudged = false;
     for (std::size_t g = 0; g < grid.size(); ++g) {
         EkfReplay replay(grid[g].noise);
         Pooled nis;
@@ -157,15 +162,23 @@ int main(int argc, char** argv) {
         const Pooled& judge = nees.count > 0 ? nees : nis;
         const bool over = (nis.count > 0 && nis.mean > nis.hi) || (nees.count > 0 && nees.mean > nees.hi);
         const double miss = std::abs(judge.mean - EKF_POSE_DOF);
+        anyJudged = anyJudged || judge.count > 0;
         if (judge.count > 0 && !over && miss < bestMiss) {
             bestMiss = miss;
             best = g;
         }
     }
 
+    // if the logs have no ICP updates and no truth say the LiDAR pipeline is missing
+    if (!anyJudged) {
+        std::printf("\nthe logs have no LiDAR (ICP) updates and no truth, nothing to judge the sweep by\n"
+                    "this needs the LiDAR pipeline wired into the robot's main.cpp, or simulated runs with truth.csv\n");
+        return 0;
+    }
+
     // if no point was consistent enough say so
     if (best == grid.size()) {
-        std::printf("\nno grid point without an overconfident source, or no ICP updates in the logs\n");
+        std::printf("\nevery grid point has an overconfident source\n");
         return 0;
     }
     std::printf("\nbest: xy x%.2f theta x%.2f\n", grid[best].xyScale, grid[best].thetaScale);

@@ -3,8 +3,8 @@
 // Robot device assignments shared by both ends of the link.
 constexpr int PARALLEL_TRACKING_WHEEL_PORT = 5;
 constexpr int PERPENDICULAR_TRACKING_WHEEL_PORT = 6;
-#define LEFT_DRIVE_WHEEL_PORTS {10, 9, 8, -7}
-#define RIGHT_DRIVE_WHEEL_PORTS {-1, -2, 3, -4}
+#define LEFT_DRIVE_WHEEL_PORTS {-10, -9, -8, 7}
+#define RIGHT_DRIVE_WHEEL_PORTS {1, 2, -3, 4}
 
 // drive motor ports for the X and H drives (RobotDrive in config/robotDrive.hpp picks which drive the link configures)
 // negative = reversed. set the signs so positive voltage drives each group its positive way (mpc/drivetrain.hpp):

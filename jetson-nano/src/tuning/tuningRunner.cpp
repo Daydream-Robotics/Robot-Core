@@ -49,8 +49,21 @@ bool TuningRunner::run(TuningId id, std::function<bool()> over) {
 
     std::cout << "Tuning: " << name << " started, tunes " << entry->tunes << std::endl;
 
+    // true if the brain link is down or over() is true, prints the link drop once
+    bool linkDropped = false;
+    const auto routineOver = [this, &linkDropped, name, over = std::move(over)]() {
+        if (!m_link.linkUp()) {
+            if (!linkDropped) {
+                std::cout << "Tuning: " << name << " stopped because the brain link dropped" << std::endl;
+                linkDropped = true;
+            }
+            return true;
+        }
+        return over();
+    };
+
     // run it, then stop the drive in case it stopped early with a voltage set
-    TuningContext ctx{m_link, m_ekf, m_imu, std::move(over)};
+    TuningContext ctx{m_link, m_ekf, m_imu, routineOver};
     const bool finished = entry->run(ctx);
     stopDrive(ctx);
 

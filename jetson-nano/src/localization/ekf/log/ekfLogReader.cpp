@@ -169,13 +169,108 @@ std::optional<Matrix> matrixValue(const std::vector<std::string>& row, std::size
 }
 
 /**
+ * @brief A header an older log wrote for one stream, read as if it were the current one.
+ */
+struct OlderHeader {
+    EkfLogStream stream;  ///< Stream the header belongs to.
+    const char* header;   ///< Header row the older log wrote.
+};
+
+/**
+ * @brief Text a column reads as when an older header doesn't have it.
+ */
+struct ColumnDefault {
+    EkfLogStream stream;  ///< Stream the column belongs to.
+    const char* column;   ///< Column name in ekfLogHeader(stream).
+    const char* value;    ///< Text the column reads as.
+};
+
+/**
+ * @brief Older headers readRows() accepts. Each column one of them doesn't have needs a ColumnDefault.
+ */
+const OlderHeader kOlderHeaders[] = {
+    // sample.csv before tuningId, 18 columns
+    {EkfLogStream::SAMPLE,
+     "tNanoUs,stateSeq,imeRad,wheelRad,imeStepRad,wheelStepRad,positionsKnown,positionEpoch,omegaRadS,"
+     "groupFlags,wheelFlags,status,lastRequestId,lastError,batteryMv,ctrlAxes,ctrlButtons,rxErrors"},
+};
+
+/**
+ * @brief Values for columns an older header doesn't have.
+ */
+const ColumnDefault kColumnDefaults[] = {
+    {EkfLogStream::SAMPLE, "tuningId", "0"},
+};
+
+/**
+ * @brief Where one current column comes from when reading an older header.
+ */
+struct ColumnSource {
+    std::optional<std::size_t> olderIndex;  ///< Column index in the older row, nothing if the older header doesn't have it.
+    std::string value;                      ///< Text the column reads as if olderIndex is nothing.
+};
+
+/**
+ * @brief Finds where each current column comes from in an older header.
+ *
+ * @param stream Stream the header belongs to.
+ * @param header Header row read from the file.
+ * @return std::optional<std::vector<ColumnSource>> One entry per ekfLogHeader(stream) column, nothing if the header
+ * isn't in kOlderHeaders or a column it doesn't have has no ColumnDefault.
+ */
+std::optional<std::vector<ColumnSource>> olderColumns(EkfLogStream stream, const std::string& header) {
+    // each older header
+    for (const OlderHeader& older : kOlderHeaders) {
+        // if this entry is for another stream or a different header skip it
+        if (older.stream != stream || header != older.header) {
+            continue;
+        }
+
+        const std::vector<std::string> olderNames = splitString(older.header, ',');
+        std::vector<ColumnSource> sources;
+
+        // each current column
+        for (const std::string& name : splitString(ekfLogHeader(stream), ',')) {
+            ColumnSource source;
+
+            // if the older header has this column take it from there
+            for (std::size_t i = 0; i < olderNames.size() && !source.olderIndex; ++i) {
+                if (olderNames[i] == name) {
+                    source.olderIndex = i;
+                }
+            }
+
+            // if the older header doesn't have it look for its default
+            bool hasDefault = false;
+            for (const ColumnDefault& fallback : kColumnDefaults) {
+                if (!source.olderIndex && !hasDefault && fallback.stream == stream && name == fallback.column) {
+                    source.value = fallback.value;
+                    hasDefault = true;
+                }
+            }
+
+            // if it's in neither return nothing
+            if (!source.olderIndex && !hasDefault) {
+                return std::nullopt;
+            }
+            sources.push_back(std::move(source));
+        }
+
+        return sources;
+    }
+
+    return std::nullopt;
+}
+
+/**
  * @brief Reads one stream's file, checks its header, and splits every row into columns.
  *
  * @param dir Run folder.
  * @param stream Stream to read.
  * @param required If false, a missing file reads as no rows.
- * @return std::optional<std::vector<std::vector<std::string>>> The rows, nothing if a required file is missing, the
- * header isn't ekfLogHeader(stream), or a row has a different column count than the header.
+ * @return std::optional<std::vector<std::vector<std::string>>> The rows in ekfLogHeader(stream) column order, nothing
+ * if a required file is missing, the header is neither ekfLogHeader(stream) nor one in kOlderHeaders, or a row has a
+ * different column count than the header.
  */
 std::optional<std::vector<std::vector<std::string>>> readRows(const std::string& dir, EkfLogStream stream, bool required) {
     using Rows = std::vector<std::vector<std::string>>;
@@ -191,10 +286,21 @@ std::optional<std::vector<std::vector<std::string>>> readRows(const std::string&
         return Rows{};
     }
 
-    // if the first line isn't this stream's header return nothing
+    // if there's no first line return nothing
     std::string header;
-    if (!std::getline(file, header) || header != ekfLogHeader(stream)) {
+    if (!std::getline(file, header)) {
         return std::nullopt;
+    }
+
+    // if the header is an older one map its columns to the current ones
+    std::optional<std::vector<ColumnSource>> sources;
+    if (header != ekfLogHeader(stream)) {
+        sources = olderColumns(stream, header);
+
+        // if it isn't a known older header either return nothing
+        if (!sources) {
+            return std::nullopt;
+        }
     }
 
     // column count from the header
@@ -214,6 +320,23 @@ std::optional<std::vector<std::vector<std::string>>> readRows(const std::string&
         if (row.size() != columns) {
             return std::nullopt;
         }
+
+        // if the header is an older one rebuild the row in the current column order
+        if (sources) {
+            std::vector<std::string> current;
+            current.reserve(sources->size());
+            for (const ColumnSource& source : *sources) {
+                // if the older row has the column copy it, otherwise use its default
+                if (source.olderIndex) {
+                    current.push_back(row[*source.olderIndex]);
+                }
+                else {
+                    current.push_back(source.value);
+                }
+            }
+            row = std::move(current);
+        }
+
         rows.push_back(std::move(row));
     }
 

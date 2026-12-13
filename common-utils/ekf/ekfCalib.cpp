@@ -1,10 +1,13 @@
 // Fits for the #193 tuning routines, runs on a laptop.
 //
-//   ekf_calib <routine> <logDir>
+//   ekf_calib <routine> <logDir> [--closure-in <in>]
 //
 // Reads a run folder from one of the Nano's tuning routines (jetson-nano/src/tuning/) and prints the
 // constants.h values it fits. routine is the TUNING_ROUTINES name: imu_still, tracking_repeat, spin,
 // ime_slip or latency. fwd_rev_stop_go logs are fit with ekf_sweep instead.
+//
+// --closure-in is for tracking_repeat: the robot's signed distance from its start mark along the
+// drive direction (in), positive if the robot ended ahead of the mark (forward) and negative if behind.
 
 #include <Eigen/Dense>
 
@@ -56,8 +59,10 @@ double percentile(std::vector<double>& v, double p) {
  * @brief Allan deviation of the IMU turn rate over a still run.
  *
  * The heading increments are summed into a heading every cycle. The deviation at the cluster time
- * near 1 s is the white noise (ODOM_EKF_IMU_NOISE_DENSITY, rad/sqrt(s)), the bottom of the curve
- * is how steady the rate stays (ODOM_EKF_IMU_BIAS_SIGMA, rad/s).
+ * near 1 s is the white noise (ODOM_EKF_IMU_NOISE_DENSITY, rad/sqrt(s)). The bottom of the curve is
+ * ODOM_EKF_IMU_BIAS_SIGMA (rad/s). The odom EKF adds ODOM_EKF_IMU_BIAS_SIGMA * dt to each cycle's
+ * heading sigma as its own term. In the filter it is extra white noise on every increment, it
+ * doesn't model a drifting bias.
  *
  * @param log imu_still run.
  * @return bool false if the log has under a minute of heading.
@@ -110,32 +115,45 @@ bool fitImuStill(const EkfLog& log) {
         }
     }
 
-    // steadiness: the bottom of the curve
+    // the bottom of the curve
     const auto bottom = std::min_element(curve.begin(), curve.end(),
                                          [](const auto& a, const auto& b) { return a.second < b.second; });
 
-    std::printf("\nbottom of the curve %.3e rad/s at tau %.1f s (bias instability %.3e rad/s)\n\n", bottom->second,
-                bottom->first, bottom->second / 0.664);
+    std::printf("\nbottom of the curve %.3e rad/s at tau %.1f s\n", bottom->second, bottom->first);
+    std::printf("the odom EKF adds ODOM_EKF_IMU_BIAS_SIGMA * dt to every cycle's heading sigma as extra white noise,"
+                " it doesn't track a drifting bias\n\n");
     suggest("ODOM_EKF_IMU_NOISE_DENSITY", atOneSec, ODOM_EKF_IMU_NOISE_DENSITY, "rad/sqrt(s)");
-    suggest("ODOM_EKF_IMU_BIAS_SIGMA", bottom->second, ODOM_EKF_IMU_BIAS_SIGMA, "rad/s");
+    suggest("ODOM_EKF_IMU_BIAS_SIGMA", bottom->second, ODOM_EKF_IMU_BIAS_SIGMA, "rad/s, times dt per cycle");
     return true;
 }
 
 /**
+ * @brief One out leg of tracking_repeat and the back leg after it.
+ */
+struct LegPair {
+    std::optional<double> out; ///< parallel wheel travel driving forward (in), nothing if the log has no out leg here
+    std::optional<double> back; ///< parallel wheel travel driving back (in), nothing if the log has no back leg here
+};
+
+/**
  * @brief Tracking wheel noise from how far the robot ends from its start mark, and its still jitter.
  *
- * The routine drives each leg back until the parallel wheel reads its start again. If the wheel were
- * perfect the robot would end on its start mark. The EKF puts PER_IN * |ds| of independent error on
- * each cycle, so over the run the error adds up to PER_IN * sqrt(sum ds^2), which is set to the
- * measured distance from the mark.
+ * The routine drives each leg back until the parallel wheel reads its start again, then the robot
+ * coasts, so the wheel's net reading over the run isn't exactly 0. The closure error is the measured
+ * distance from the mark minus the wheel's net reading. The EKF puts PER_IN * |ds| + FLOOR of
+ * independent error on each cycle, so the predicted closure variance is sum (PER_IN * |ds| + FLOOR)^2.
+ * With FLOOR fixed to the still jitter this is solved for PER_IN against the squared closure error.
  *
  * @param log tracking_repeat run.
- * @param closureIn Measured distance from the start mark along the drive direction (in), nothing if not given.
+ * @param closureIn Signed distance of the robot from its start mark along the drive direction (in),
+ *                  positive if the robot ended ahead of the mark (forward), nothing if not given.
  * @return bool false if the parallel wheel never moved.
  */
 bool fitTrackingRepeat(const EkfLog& log, std::optional<double> closureIn) {
     double sumSq = 0.0;
     double travel = 0.0;
+    double net = 0.0;
+    std::size_t cycles = 0;
     double smallestStep = INFINITY;
     std::vector<double> still;
     std::vector<double> legs;
@@ -147,6 +165,8 @@ bool fitTrackingRepeat(const EkfLog& log, std::optional<double> closureIn) {
         const double ds = std::abs(in.dsPar);
         sumSq += in.dsPar * in.dsPar;
         travel += ds;
+        net += in.dsPar;
+        ++cycles;
         if (ds > 0.0) {
             smallestStep = std::min(smallestStep, ds);
         }
@@ -171,9 +191,31 @@ bool fitTrackingRepeat(const EkfLog& log, std::optional<double> closureIn) {
         return false;
     }
 
-    std::printf("tracking_repeat: %zu legs, %.1f in of parallel wheel travel\n", legs.size(), travel);
-    for (std::size_t i = 0; i < legs.size(); ++i) {
-        std::printf("  leg %zu: %+.2f in\n", i + 1, legs[i]);
+    // pair each forward leg with the back leg after it
+    std::vector<LegPair> pairs;
+    for (const double leg : legs) {
+        if (leg >= 0.0 || pairs.empty() || pairs.back().back) {
+            pairs.emplace_back();
+        }
+        if (leg >= 0.0) {
+            pairs.back().out = leg;
+        }
+        else {
+            pairs.back().back = leg;
+        }
+    }
+
+    std::printf("tracking_repeat: %zu out and back legs, %.1f in of parallel wheel travel\n", pairs.size(), travel);
+    for (std::size_t i = 0; i < pairs.size(); ++i) {
+        char outText[32] = "none";
+        char backText[32] = "none";
+        if (pairs[i].out) {
+            std::snprintf(outText, sizeof(outText), "%+.2f in", *pairs[i].out);
+        }
+        if (pairs[i].back) {
+            std::snprintf(backText, sizeof(backText), "%+.2f in", *pairs[i].back);
+        }
+        std::printf("  leg %zu: out %s, back %s\n", i + 1, outText, backText);
     }
 
     // floor: the still jitter, at least the encoder's own step over sqrt(12)
@@ -183,16 +225,36 @@ bool fitTrackingRepeat(const EkfLog& log, std::optional<double> closureIn) {
     }
     rms = still.empty() ? 0.0 : std::sqrt(rms / static_cast<double>(still.size()));
     const double quantum = std::isfinite(smallestStep) ? smallestStep / std::sqrt(12.0) : 0.0;
+    const double floorIn = std::max(rms, quantum);
     std::printf("\nstill jitter %.2e in over %zu cycles, encoder step %.2e in\n\n", rms, still.size(), smallestStep);
-    suggest("ODOM_EKF_TRACKING_SIGMA_FLOOR", std::max(rms, quantum), ODOM_EKF_TRACKING_SIGMA_FLOOR, "in");
+    suggest("ODOM_EKF_TRACKING_SIGMA_FLOOR", floorIn,ODOM_EKF_TRACKING_SIGMA_FLOOR, "in");
 
-    // per inch: the closure against the summed squared travel
+    // per inch: needs the measured closure
     if (!closureIn) {
-        std::printf("  ODOM_EKF_TRACKING_SIGMA_PER_IN needs --closure-in <distance from the start mark (in)>\n");
+        std::printf("  ODOM_EKF_TRACKING_SIGMA_PER_IN needs --closure-in <signed distance from the start mark (in),"
+                    " + if the robot ended ahead of it>\n");
         return true;
     }
-    suggest("ODOM_EKF_TRACKING_SIGMA_PER_IN", std::abs(*closureIn) / std::sqrt(sumSq), ODOM_EKF_TRACKING_SIGMA_PER_IN, "");
-    std::printf("  one run is one sample of the closure, repeat it 3 or more times and use the rms of the closures\n");
+
+    // closure error: where the robot is against where the wheel says it is
+    const double error = *closureIn - net;
+    std::printf("\n  closure %+.4f in (+ = robot ahead of the start mark), wheel net reading %+.4f in, error %+.4f in\n",
+                *closureIn, net, error);
+
+    // solve error^2 = sum (PER_IN |ds| + FLOOR)^2 for PER_IN >= 0, a quadratic a p^2 + b p + c = 0
+    const double a = sumSq;
+    const double b = 2.0 * floorIn * travel;
+    const double c = static_cast<double>(cycles) * floorIn * floorIn - error * error;
+    if (c >= 0.0) {
+        std::printf("  the floor alone gives a closure sigma of %.4f in over %zu cycles, which covers the error, PER_IN fits as 0\n",
+                    std::sqrt(static_cast<double>(cycles)) * floorIn, cycles);
+        suggest("ODOM_EKF_TRACKING_SIGMA_PER_IN", 0.0, ODOM_EKF_TRACKING_SIGMA_PER_IN, "");
+    }
+    else {
+        const double perIn = (-b + std::sqrt(b * b - 4.0 * a * c)) / (2.0 * a);
+        suggest("ODOM_EKF_TRACKING_SIGMA_PER_IN", perIn, ODOM_EKF_TRACKING_SIGMA_PER_IN, "with the FLOOR above");
+    }
+    std::printf("  one run is one sample of the closure, repeat it 3 or more times and use the rms of the PER_IN fits\n");
     return true;
 }
 
@@ -387,14 +449,18 @@ bool fitLatency(const EkfLog& log) {
 int main(int argc, char** argv) {
     // need the routine and the log folder
     if (argc < 3) {
-        std::fprintf(stderr, "usage: %s <imu_still|tracking_repeat|spin|ime_slip|latency> <logDir> [--closure-in <in>]\n", argv[0]);
+        std::fprintf(stderr,
+                     "usage: %s <imu_still|tracking_repeat|spin|ime_slip|latency> <logDir> [--closure-in <in>]\n"
+                     "  --closure-in  tracking_repeat only, the robot's signed distance from its start mark along the\n"
+                     "                drive direction (in), + if it ended ahead of the mark (forward), - if behind\n",
+                     argv[0]);
         return 2;
     }
 
     const char* routine = argv[1];
     const std::string logDir = argv[2];
 
-    // tracking_repeat's measured distance from the start mark
+    // tracking_repeat's signed distance from the start mark, + ahead
     std::optional<double> closureIn;
     for (int i = 3; i + 1 < argc; ++i) {
         if (std::strcmp(argv[i], "--closure-in") == 0) {

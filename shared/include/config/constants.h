@@ -299,17 +299,25 @@ constexpr double TUNING_SLIP_STEP_SEC = 1.0; // how long each slip step drives (
 constexpr int TUNING_LATENCY_STEPS = 20; // voltage steps the latency probe sends
 constexpr int TUNING_LATENCY_MV = 4000; // latency probe step voltage (mV)
 constexpr int TUNING_SPIN_TURNS = 4; // full turns the spin routine makes each way
+constexpr int TUNING_SPIN_MV = 4000; // spin voltage until TUNING_SPIN_SLOW_DEG before the target (mV)
+constexpr double TUNING_SPIN_HOLD_TOL_DEG = 1.0; // during a hold the robot brakes within this of the target and steers back past it (deg)
+constexpr double TUNING_SPIN_HOLD_KP = 100.0; // hold steering voltage per degree off the target (mV/deg)
+constexpr int TUNING_SPIN_HOLD_MIN_MV = 2000; // smallest hold steering voltage, enough to turn the robot (1000 stalled 4 to 5 deg off on the 15 in bot) (mV)
+constexpr int TUNING_SPIN_HOLD_MAX_MV = 3000; // largest hold steering voltage (mV)
 constexpr double TUNING_SPIN_SLOW_DEG = 45.0; // the spin drops to TUNING_SPIN_SLOW_MV this far before its target (deg)
 constexpr int TUNING_SPIN_SLOW_MV = 2500; // spin voltage close to the target, so it stops near it (mV)
-constexpr double TUNING_SPIN_HOLD_SEC = 15.0; // still time after each spin, long enough to check the robot against the tile seam (s)
+constexpr double TUNING_SPIN_HOLD_SEC = 15.0; // hold time after each spin at the target heading, long enough to check the robot against the tile seam (s)
 constexpr double TUNING_SPIN_TIMEOUT_SEC = 30.0; // the spin stops early if one way takes longer than this (s)
 constexpr double TUNING_SPIN_IMU_GAP_SEC = 0.5; // the spin stops early if the IMU has no heading for this long (s)
 constexpr double TUNING_TRACKING_SLOW_IN = 3.0; // tracking_repeat's back leg drops to TUNING_TRACKING_SLOW_MV this far before the start reading (in)
 constexpr int TUNING_TRACKING_SLOW_MV = 2500; // tracking_repeat's back leg voltage close to the start reading (mV)
 constexpr double TUNING_TRACKING_TIMEOUT_SEC = 10.0; // tracking_repeat stops early if a back leg takes longer than this (s)
+constexpr double TUNING_TRACKING_MIN_OUT_IN = 1.0; // tracking_repeat stops if a forward leg moves the parallel wheel forward by this or less (in)
 constexpr double TUNING_LATENCY_TIMEOUT_SEC = 0.5; // a latency step that hasn't moved the wheels by then is skipped (s)
 constexpr double TUNING_LATENCY_MOVE_RAD = 0.002; // drive IME change on either side that counts as moving (rad of output shaft)
-constexpr double TUNING_LATENCY_DRIVE_SEC = 0.2; // how long a latency step keeps driving once it moved, then drives back as long (s)
+constexpr double TUNING_LATENCY_DRIVE_SEC = 0.2; // how long a latency step keeps driving once it moved (s)
+constexpr double TUNING_LATENCY_BRAKE_SEC = 0.3; // how long a latency step brakes before driving back to its start reading (s)
+constexpr double TUNING_LATENCY_MIN_OUT_IN = 0.25; // latency stops if a step moves the parallel wheel forward by this or less (in)
 constexpr double TUNING_STOP_GO_SEC = 0.4; // fwd_rev_stop_go's short drives and stops each last this long (s)
 
 
