@@ -119,6 +119,7 @@ public:
      */
     Pose mountFor(const Run& run) const {
         const bool second = run.sensor() == 1;
+        // if this sensor has its own --mount-a or --mount-b use it whole
         const std::optional<Pose>& perSensor = second ? m_mountB : m_mountA;
         if (perSensor) {
             return *perSensor;
@@ -237,6 +238,8 @@ private:
         if (!opts.has(key)) {
             return std::nullopt;
         }
+
+        // x and y in inches, psi in degrees turned to radians
         double v[3] = {};
         if (std::sscanf(opts.text(key, "").c_str(), "%lf,%lf,%lf", &v[0], &v[1], &v[2]) != 3) {
             std::fprintf(stderr, "--%s is x,y,deg, ignored\n", key.c_str());

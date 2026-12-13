@@ -92,6 +92,8 @@ struct C1Info {
  */
 C1Info queryC1(const std::string& device, int baud) {
     C1Info out;
+
+    // the SDK's serial channel and driver for this port
     auto channelResult = sl::createSerialPortChannel(device, baud);
     if (!channelResult || !*channelResult) {
         out.error = "couldn't create the serial channel";
@@ -106,15 +108,18 @@ C1Info queryC1(const std::string& device, int baud) {
     }
     sl::ILidarDriver* drv = *driverResult;
 
+    // if the port doesn't open report it and skip the questions
     if (SL_IS_FAIL(drv->connect(channel))) {
         out.error = "the port didn't open. Unplug the USB cable for 5 s and plug it back in, dmesg shows the cause";
     }
     else {
+        // ask for the info packet: model, firmware, hardware and serial
         sl_lidar_response_device_info_t info{};
         if (SL_IS_FAIL(drv->getDeviceInfo(info, 500))) {
             out.error = "the port opened but the C1 didn't answer, check its power and the TX and RX wires";
         }
         else {
+            // the 16 serial bytes as 32 hex digits, the same form the driver prints and --expected-serial takes
             char serial[33]{};
             for (std::size_t i = 0; i < sizeof(info.serialnum); ++i) {
                 std::snprintf(serial + 2 * i, 3, "%02X", unsigned(info.serialnum[i]));
@@ -122,16 +127,19 @@ C1Info queryC1(const std::string& device, int baud) {
             out.ok = true;
             out.serial = serial;
             out.model = info.model;
+            // the firmware version is major in the high byte and minor in the low byte
             out.firmwareMajor = info.firmware_version >> 8;
             out.firmwareMinor = info.firmware_version & 0xFF;
             out.hardware = info.hardware_version;
 
+            // ask for its health, left as "no answer" if it doesn't reply
             sl_lidar_response_device_health_t health{};
             if (SL_IS_OK(drv->getHealth(health, 500))) {
                 out.healthStatus = health.status;
                 out.healthCode = health.error_code;
             }
         }
+        // stop any scan and close the port
         drv->stop(300);
         drv->disconnect();
     }
@@ -182,6 +190,7 @@ int printInfo(std::vector<std::string> devices, int baud) {
 
     int failed = 0;
     for (const std::string& device : devices) {
+        // the tty the name points to, e.g. /dev/ttyUSB0. If it doesn't exist count it as failed
         std::error_code ec;
         const std::filesystem::path resolved = std::filesystem::canonical(device, ec);
         std::printf("%s\n  port %s\n", device.c_str(), ec ? "doesn't exist" : resolved.c_str());
@@ -189,12 +198,16 @@ int printInfo(std::vector<std::string> devices, int baud) {
             ++failed;
             continue;
         }
+
+        // if the C1 didn't answer print why
         const C1Info info = queryC1(device, baud);
         if (!info.ok) {
             std::printf("  FAILED: %s\n", info.error.c_str());
             ++failed;
             continue;
         }
+
+        // what it reported, and its error code if it has one
         std::printf("  C1 serial %s (--expected-serial)\n  model 0x%02X%s, firmware %u.%02u, hardware %u\n"
                     "  health %s",
                     info.serial.c_str(), info.model, info.model == 0x41 ? " (C1)" : "", info.firmwareMajor,
@@ -244,6 +257,7 @@ struct Recording {
 }
 
 int main(int argc, char** argv) {
+    // one entry per --dev, plus the options shared by every sensor
     std::vector<Recording> recordings;
     double seconds = 30.0;
     int baud = LidarConfig{}.baud;
@@ -260,7 +274,7 @@ int main(int argc, char** argv) {
         return recordings.back();
     };
 
-    // read the options
+    // read the options. --out, --sensor and --expected-serial go to the last --dev, the rest apply to all
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         const bool hasValue = i + 1 < argc;
@@ -316,6 +330,7 @@ int main(int argc, char** argv) {
         }
     }
 
+    // if --info was given print every C1's info for the ports given, or all of them, and record nothing
     if (info) {
         std::vector<std::string> devices;
         for (const Recording& r : recordings) {
@@ -326,11 +341,13 @@ int main(int argc, char** argv) {
         return printInfo(devices, baud);
     }
 
-    // if a port or folder is missing or the time isn't positive print the usage
+    // if there's no sensor, more than two, or the time isn't positive print the usage
     if (recordings.empty() || recordings.size() > 2 || !(seconds > 0.0)) {
         usage(argv[0]);
         return 2;
     }
+
+    // if a sensor is missing its port or folder print the usage, else give it the shared options and a default letter
     for (std::size_t i = 0; i < recordings.size(); ++i) {
         Recording& r = recordings[i];
         if (r.cfg.device.empty() || r.outDir.empty()) {
@@ -343,6 +360,7 @@ int main(int argc, char** argv) {
             r.cfg.sensorId = i == 0 ? LidarSensor::A : LidarSensor::B;
         }
     }
+    // if there are two sensors they need different letters, ports and folders
     if (recordings.size() == 2) {
         if (recordings[0].cfg.sensorId == recordings[1].cfg.sensorId) {
             std::fprintf(stderr, "both ports are sensor %s, give one --sensor A and one --sensor B\n",
@@ -380,7 +398,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    // the C1's own serial for meta.txt, and a clear message if a port doesn't open
+    // ask each C1 for its serial for meta.txt. If a port doesn't open or the C1 doesn't answer stop before making folders
     for (Recording& r : recordings) {
         const C1Info c1 = queryC1(r.cfg.device, r.cfg.baud);
         if (!c1.ok) {
@@ -392,6 +410,7 @@ int main(int argc, char** argv) {
                      r.cfg.device.c_str(), c1.serial.c_str(), healthName(c1.healthStatus));
     }
 
+    // make each run folder with its sweeps.csv and health.csv headers
     const uint64_t startUs = monotonicUs();
     for (Recording& r : recordings) {
         std::error_code ec;
@@ -410,7 +429,8 @@ int main(int argc, char** argv) {
         }
         std::fprintf(r.healthFile, "%s\n", HEALTH_HEADER);
 
-        // the setup, written now so a crash still leaves it, and again at the end with the counts
+        // the setup, written now so a crash still leaves it, and again at the end with the counts.
+        // every --set goes in each run. If there are two sensors a label gets _A or _B added
         for (const auto& [key, value] : shared.values) {
             r.meta.values[key] = value;
         }
@@ -431,7 +451,8 @@ int main(int argc, char** argv) {
         writeMeta(r.outDir, r.meta);
     }
 
-    // scans from the driver threads wait here for the main thread to write them
+    // scans from the driver threads wait in each sensor's queue for the main thread to write them.
+    // one mutex guards every queue and one condition variable wakes the main thread for either sensor
     std::mutex queueMutex;
     std::condition_variable queueReady;
 
@@ -439,6 +460,7 @@ int main(int argc, char** argv) {
     std::signal(SIGINT, [](int) { g_stop = true; });
     std::signal(SIGTERM, [](int) { g_stop = true; });
 
+    // start each driver. Its callback puts every scan in that sensor's queue
     for (Recording& r : recordings) {
         r.driver = std::make_unique<LidarDriver>(r.cfg);
         Recording* target = &r;
@@ -449,6 +471,7 @@ int main(int argc, char** argv) {
             }
             queueReady.notify_one();
         });
+        // if a driver doesn't start stop the ones already running and quit
         if (!started) {
             std::fprintf(stderr, "the driver didn't start for %s, check the options. A wrong --expected-serial stops it "
                                  "too, the driver prints the C1's serial above\n",
@@ -469,6 +492,7 @@ int main(int argc, char** argv) {
 
     // write each sweep as it arrives until the time is up or Ctrl-C
     while (!g_stop && monotonicUs() < endUs) {
+        // wait up to 200 ms for a scan from either sensor, then take every queued scan out under the lock
         std::vector<std::pair<Recording*, Scan>> ready;
         {
             std::unique_lock<std::mutex> lock(queueMutex);
@@ -489,7 +513,9 @@ int main(int argc, char** argv) {
             }
         }
 
+        // write the taken scans with the lock released
         for (auto& [r, scan] : ready) {
+            // the time the first sweep arrived for meta.txt
             if (r->sweep == 0) {
                 r->firstSweepUs = monotonicUs();
             }
@@ -509,7 +535,7 @@ int main(int argc, char** argv) {
             ++r->sweep;
         }
 
-        // if a second has passed print progress
+        // if a second has passed print one progress line per sensor
         const uint64_t now = monotonicUs();
         if (now - lastPrintUs >= 1000000) {
             for (const Recording& r : recordings) {
@@ -523,6 +549,7 @@ int main(int argc, char** argv) {
         }
     }
 
+    // stop each driver and close its files. The exit code is 1 if a sensor wrote no sweeps
     bool allWrote = true;
     for (Recording& r : recordings) {
         r.driver->stop();

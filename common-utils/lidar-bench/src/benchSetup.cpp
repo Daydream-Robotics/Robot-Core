@@ -31,6 +31,7 @@ struct NearCluster {
  * @return NearCluster The widest group, widthDeg 0 if there's none.
  */
 NearCluster widestNear(const Run& run, double minIn, double nearIn, double binDeg, double minShare) {
+    // bins over the full turn, each counting the sweeps that had a close return in it and those returns' ranges
     const int bins = std::max(1, static_cast<int>(std::lround(360.0 / binDeg)));
     std::vector<int> sweepsWith(bins, 0);
     std::vector<std::vector<double>> ranges(bins);
@@ -39,18 +40,24 @@ NearCluster widestNear(const Run& run, double minIn, double nearIn, double binDe
     for (const SweepRecord& sweep : run.sweeps) {
         std::vector<bool> hit(bins, false);
         for (const BenchPoint& p : sweep.points) {
+            // if the return isn't between minIn and nearIn skip it
             if (!std::isfinite(p.rangeIn) || p.rangeIn < minIn || p.rangeIn > nearIn) {
                 continue;
             }
+
+            // bin 0 starts at -180 deg
             const int bin = static_cast<int>(std::floor((toDeg(p.bearingRad) + 180.0) / binDeg)) % bins;
             hit[bin] = true;
             ranges[bin].push_back(p.rangeIn);
         }
+
+        // a bin counts once per sweep however many returns it had
         for (int b = 0; b < bins; ++b) {
             sweepsWith[b] += hit[b] ? 1 : 0;
         }
     }
 
+    // a bin is solid if it had a close return in at least minShare of sweeps. If none is solid there's no group
     std::vector<bool> solid(bins, false);
     bool any = false;
     bool all = true;
@@ -63,12 +70,13 @@ NearCluster widestNear(const Run& run, double minIn, double nearIn, double binDe
         return {};
     }
 
-    // start after an empty bin so a group across ±180 deg isn't split
+    // the walk starts at the first empty bin. If every bin is solid it starts at 0
     int start = 0;
     while (!all && solid[start]) {
         ++start;
     }
 
+    // walk once round from start. runStart and runEnd are steps from start, runStart is -1 outside a group
     NearCluster best;
     int runStart = -1;
     for (int i = 1; i <= bins; ++i) {
@@ -76,10 +84,14 @@ NearCluster widestNear(const Run& run, double minIn, double nearIn, double binDe
         if (solid[b] && runStart < 0) {
             runStart = i;
         }
+
+        // a group ends at an empty bin or at the end of the walk
         const bool ends = !solid[b] || i == bins;
         if (runStart >= 0 && ends) {
             const int runEnd = solid[b] ? i : i - 1;
             const int width = runEnd - runStart + 1;
+
+            // if it's the widest so far keep its width, middle bearing and median range
             if (width * binDeg > best.widthDeg) {
                 std::vector<double> inside;
                 for (int j = runStart; j <= runEnd; ++j) {
@@ -104,6 +116,7 @@ int cmdWhich(const Options& opts) {
     if (!runs) {
         return 1;
     }
+    // the flags, defaults as in README.md
     const double minIn = opts.number("min-in", 8.0);
     const double nearIn = opts.number("near-in", 24.0);
     const double binDeg = opts.number("bin-deg", 5.0);
@@ -114,7 +127,7 @@ int cmdWhich(const Options& opts) {
         return 2;
     }
 
-    // the widest close object each run saw
+    // one table row per run with the widest close object it saw. Runs with one at least minWidthDeg wide go in saw
     std::printf("returns %.0f to %.0f in, in %.0f deg bins seen in %.0f%% of sweeps\n\n%-24s %6s %-34s %9s %10s %8s  %s\n",
                 minIn, nearIn, binDeg, 100.0 * minShare, "run", "sensor", "C1 serial", "width", "bearing", "range",
                 "device");
@@ -139,7 +152,7 @@ int cmdWhich(const Options& opts) {
         }
     }
 
-    // if exactly one run saw something wide enough that sensor is the one the object was held at
+    // if exactly one run saw something wide enough print its port and serial, else say why there's no answer
     std::printf("\n");
     if (saw.size() == 1) {
         const Run& r = *saw.front();
