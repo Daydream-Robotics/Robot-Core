@@ -26,12 +26,15 @@ void Claw::control() {
         const bool inHeld = m_controller.get_digital(m_inButton);
         const bool outHeld = m_controller.get_digital(m_outButton);
 
-        // if only one button is held spin that way, otherwise stop
+        // if only one button is held spin that way, if neither pull in gently, if both stop
         if (inHeld && !outHeld) {
             set(Direction::In);
         }
         else if (outHeld && !inHeld) {
             set(Direction::Out);
+        }
+        else if (!inHeld && !outHeld) {
+            set(Direction::IdleIn);
         }
         else {
             set(Direction::Stopped);
@@ -54,6 +57,9 @@ void Claw::set(Direction direction) {
             break;
         case Direction::Out:
             m_motor.move_voltage(-CLAW_MV);
+            break;
+        case Direction::IdleIn:
+            m_motor.move_voltage(CLAW_IDLE_MV);
             break;
         case Direction::Stopped:
             m_motor.brake();

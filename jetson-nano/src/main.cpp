@@ -46,8 +46,13 @@ int main() {
     // main_ekf_'s pose in the field frame for the MPC
     PathFollower pathFollower(mpc, link, ekfLoop.poseSource());
 
-    // reseeds main_ekf_ at the start pose when each auton starts
-    Autonomous autonomous(pathFollower, link, paths, pathFlags, ekfLoop.resetCallback());
+    // the cascade, toggle and claw through their link groups
+    Mechanisms mechanisms(link);
+
+    // runs autonRoutine() (src/autonomous/routine.cpp), reseeds main_ekf_ at the start pose when each auton starts
+    // the BNO085's heading change is only read by step::measureTrackWidth()
+    Autonomous autonomous(pathFollower, mechanisms, link, paths, pathFlags, autonRoutine(), ekfLoop.resetCallback(),
+                          [&imu](int64_t t0Us, int64_t t1Us) { return imu.headingIncrement(t0Us, t1Us); });
 
     installShutdownHandlers();
 

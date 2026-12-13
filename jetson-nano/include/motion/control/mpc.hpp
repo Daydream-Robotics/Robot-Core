@@ -80,6 +80,19 @@ class MPCController : public MotionController {
         //drive.omega and the command use Drive's group order
         DriveCommand compute(const Pose& currentPose, const DriveState& drive, const ALS_Path& als_path, std::size_t& closestSampleIdx, PathFlag flag) override;
 
+        /**
+         * @brief Builds the reference from referenceAt() at each stage's time and solves, for moves that aren't a path.
+         *
+         * Each stage's heading is unwrapped from the one before it, starting at the robot's heading, so the reference
+         * doesn't jump across +-pi.
+         *
+         * @param currentPose Robot pose, Pose convention.
+         * @param drive Drivetrain measurements, Drive's group order.
+         * @param referenceAt Target pose a given time from now (s).
+         * @return DriveCommand INPUT_VOLTAGE in mV per group, 0 mV if the solve fails.
+         */
+        DriveCommand computeTrajectory(const Pose& currentPose, const DriveState& drive, const std::function<Pose(double)>& referenceAt) override;
+
         //moves the wheel speeds forward by their age plus command_delay, and the pose by command_delay,
         //with the motor model and the voltage this controller last sent (what the brain is applying)
         void predict(Pose& pose, DriveState& drive) const override;
