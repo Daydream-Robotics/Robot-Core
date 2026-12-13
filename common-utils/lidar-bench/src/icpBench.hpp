@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <memory>
 #include <optional>
@@ -30,7 +31,7 @@ public:
      * @brief Reads the shared flags.
      *
      * @param opts Parsed command line: --map, --venue, --height, --psi-deg, --rmin, --rmax, --mount-x, --mount-y,
-     * --mount-psi-deg, --masks-deg, --masks-deg-1, --footprint, --footprint-margin.
+     * --mount-psi-deg, --mount-a, --mount-b, --masks-deg, --masks-deg-1, --footprint, --footprint-margin.
      */
     explicit IcpBench(const Options& opts)
         : m_mapFile(opts.text("map", LIDAR_BENCH_DEFAULT_MAP)),
@@ -42,6 +43,8 @@ public:
           m_mountX(opts.maybe("mount-x")),
           m_mountY(opts.maybe("mount-y")),
           m_mountPsiDeg(opts.maybe("mount-psi-deg")),
+          m_mountA(mountFlag(opts, "mount-a")),
+          m_mountB(mountFlag(opts, "mount-b")),
           m_masks(parseMasks(opts.text("masks-deg", ""))),
           m_masks1(opts.has("masks-deg-1") ? parseMasks(opts.text("masks-deg-1", "")) : m_masks),
           m_footprint(footprintFrom(opts)) {}
@@ -109,14 +112,19 @@ public:
     }
 
     /**
-     * @brief The sensor's mount for a run: --mount-x, --mount-y and --mount-psi-deg where given, LIDAR_0_* or
-     * LIDAR_1_* by the run's sensor (A or B) for the rest.
+     * @brief The sensor's mount for a run: --mount-a or --mount-b for its sensor if given, else --mount-x, --mount-y
+     * and --mount-psi-deg where given, LIDAR_0_* or LIDAR_1_* by the run's sensor (A or B) for the rest.
      *
      * @param run The run, its sensor key picks the constants.
      * @return Pose Sensor pose in the robot frame: x right, y forward (in), yaw CW+ (rad).
      */
     Pose mountFor(const Run& run) const {
         const bool second = run.sensor() == 1;
+        // if this sensor has its own --mount-a or --mount-b use it whole
+        const std::optional<Pose>& perSensor = second ? m_mountB : m_mountA;
+        if (perSensor) {
+            return *perSensor;
+        }
         return Pose{m_mountX.value_or(second ? LIDAR_1_X_IN : LIDAR_0_X_IN),
                     m_mountY.value_or(second ? LIDAR_1_Y_IN : LIDAR_0_Y_IN),
                     m_mountPsiDeg ? toRad(*m_mountPsiDeg) : (second ? LIDAR_1_PSI_RAD : LIDAR_0_PSI_RAD)};
@@ -221,6 +229,30 @@ public:
 
 private:
     /**
+     * @brief Reads a per-sensor mount flag written as "x,y,deg".
+     *
+     * @param opts Parsed command line.
+     * @param key Flag name without the dashes.
+     * @return std::optional<Pose> Nothing if the flag is missing. If it isn't three numbers the program stops with
+     * exit code 2, a wrong first guess would otherwise run on silently.
+     */
+    static std::optional<Pose> mountFlag(const Options& opts, const std::string& key) {
+        if (!opts.has(key)) {
+            return std::nullopt;
+        }
+
+        // x and y in inches, psi in degrees turned to radians
+        double v[3] = {};
+        char extra = 0;
+        const std::string text = opts.text(key, "");
+        if (std::sscanf(text.c_str(), "%lf,%lf,%lf%c", &v[0], &v[1], &v[2], &extra) != 3) {
+            std::fprintf(stderr, "--%s is x,y,deg, got \"%s\"\n", key.c_str(), text.c_str());
+            std::exit(2);
+        }
+        return Pose{v[0], v[1], toRad(v[2])};
+    }
+
+    /**
      * @brief One loaded slice and the ICP that searches it.
      */
     struct Slice {
@@ -271,6 +303,8 @@ private:
     std::optional<double> m_mountX; ///< --mount-x, overrides LIDAR_n_X_IN (in)
     std::optional<double> m_mountY; ///< --mount-y, overrides LIDAR_n_Y_IN (in)
     std::optional<double> m_mountPsiDeg; ///< --mount-psi-deg, overrides LIDAR_n_PSI_RAD (deg)
+    std::optional<Pose> m_mountA; ///< --mount-a, sensor A's whole mount, overrides the flags above and LIDAR_0_*
+    std::optional<Pose> m_mountB; ///< --mount-b, sensor B's whole mount, overrides the flags above and LIDAR_1_*
     std::vector<BearingMask> m_masks; ///< --masks-deg, bearings the self-filter drops
     std::vector<BearingMask> m_masks1; ///< --masks-deg-1, sensor B's masks, --masks-deg if not given
     Footprint m_footprint; ///< --footprint or LIDAR_FOOTPRINT_*, points inside are dropped

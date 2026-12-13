@@ -141,6 +141,63 @@ constexpr const char* HEALTH_HEADER_NO_STANDARD =
  */
 std::optional<Run> readRun(const std::string& dir, bool withSweeps = true);
 
+/// @brief file in the runs folder that says which port is sensor A and which is B, written by lidar_bench which
+constexpr const char* SENSORS_FILE = "sensors.txt";
+
+/**
+ * @brief File in the runs folder with a sensor's last run folder, written by lidar_record. One per sensor, so two
+ * recorders running at once (one per sensor, as the UI starts them) don't overwrite each other.
+ *
+ * @param sensor "A" or "B".
+ * @return std::string last_lidar_A.txt or last_lidar_B.txt.
+ */
+std::string lastRunFile(const std::string& sensor);
+
+/**
+ * @brief The runs folder when none is given.
+ *
+ * @return std::string ~/runs, or runs in the current folder if HOME isn't set.
+ */
+std::string defaultRunsDir();
+
+/**
+ * @brief Reads a file of key=value lines, blank lines and # comments skipped.
+ *
+ * @param path File path.
+ * @return std::map<std::string, std::string> Every key and its value, empty if the file is missing.
+ */
+std::map<std::string, std::string> readKeyValues(const std::string& path);
+
+/**
+ * @brief Writes a file of key=value lines.
+ *
+ * @param path File path.
+ * @param values Keys and values.
+ * @return bool false if the file couldn't be written.
+ */
+bool writeKeyValues(const std::string& path, const std::map<std::string, std::string>& values);
+
+/**
+ * @brief The last recording's run folders, from each sensor's lastRunFile().
+ *
+ * Both sensors' folders are returned only if their recordings overlapped in time, so a new A run isn't paired with
+ * an old B one. Otherwise only the one that finished last is returned, and stderr says which was left out.
+ *
+ * @param runsDir Runs folder.
+ * @return std::vector<std::string> The folders, A first, empty if neither file names a folder.
+ */
+std::vector<std::string> readLastRuns(const std::string& runsDir);
+
+/**
+ * @brief Saves a sensor's run folder as its last recording, in lastRunFile(sensor).
+ *
+ * @param runsDir Runs folder.
+ * @param sensor "A" or "B".
+ * @param dir The run folder.
+ * @return bool false if the file couldn't be written.
+ */
+bool writeLastRun(const std::string& runsDir, const std::string& sensor, const std::string& dir);
+
 /**
  * @brief Writes meta.txt.
  *

@@ -1,8 +1,10 @@
 #include "runFiles.hpp"
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <sstream>
@@ -205,9 +207,99 @@ std::optional<Run> readRun(const std::string& dir, bool withSweeps) {
 }
 
 bool writeMeta(const std::string& dir, const RunMeta& meta) {
-    std::ofstream file(dir + "/meta.txt");
-    for (const auto& [key, value] : meta.values) {
+    return writeKeyValues(dir + "/meta.txt", meta.values);
+}
+
+std::string defaultRunsDir() {
+    const char* home = std::getenv("HOME");
+    return home ? std::string(home) + "/runs" : "runs";
+}
+
+std::map<std::string, std::string> readKeyValues(const std::string& path) {
+    std::map<std::string, std::string> values;
+    std::ifstream file(path);
+    for (std::string line; std::getline(file, line);) {
+        // if the line is blank, a comment or has no = skip it
+        const std::size_t eq = line.find('=');
+        if (line.empty() || line[0] == '#' || eq == std::string::npos) {
+            continue;
+        }
+        values[line.substr(0, eq)] = line.substr(eq + 1);
+    }
+    return values;
+}
+
+bool writeKeyValues(const std::string& path, const std::map<std::string, std::string>& values) {
+    std::ofstream file(path);
+    for (const auto& [key, value] : values) {
         file << key << '=' << value << '\n';
     }
+    return static_cast<bool>(file);
+}
+
+std::string lastRunFile(const std::string& sensor) {
+    return "last_lidar_" + sensor + ".txt";
+}
+
+namespace {
+
+/**
+ * @brief When a run was recording, in seconds on the file clock: from its length before meta.txt's last write to
+ * that write. The recorder writes meta.txt again when it stops, so its write time is the end of the run.
+ *
+ * @param dir Run folder.
+ * @return std::optional<std::pair<double, double>> Start and end, nothing if meta.txt or its start_us and end_us are missing.
+ */
+std::optional<std::pair<double, double>> recordedSpan(const std::string& dir) {
+    const std::string metaPath = dir + "/meta.txt";
+    std::error_code ec;
+    const auto written = std::filesystem::last_write_time(metaPath, ec);
+    if (ec) {
+        return std::nullopt;
+    }
+    const std::map<std::string, std::string> meta = readKeyValues(metaPath);
+    double startUs = 0.0;
+    double endUs = 0.0;
+    if (!meta.count("start_us") || !meta.count("end_us") || !parseDouble(meta.at("start_us"), startUs) ||
+        !parseDouble(meta.at("end_us"), endUs) || endUs < startUs) {
+        return std::nullopt;
+    }
+    const double end = std::chrono::duration<double>(written.time_since_epoch()).count();
+    return std::make_pair(end - (endUs - startUs) * 1e-6, end);
+}
+
+}
+
+std::vector<std::string> readLastRuns(const std::string& runsDir) {
+    // each sensor's last folder, if its file names one
+    std::vector<std::string> dirs;
+    for (const char* sensor : {"A", "B"}) {
+        std::ifstream file(runsDir + "/" + lastRunFile(sensor));
+        std::string line;
+        if (std::getline(file, line) && !line.empty()) {
+            dirs.push_back(line);
+        }
+    }
+    if (dirs.size() < 2) {
+        return dirs;
+    }
+
+    // if both recordings overlapped in time (with a second of slack) they're one recording, keep both
+    const std::optional<std::pair<double, double>> a = recordedSpan(dirs[0]);
+    const std::optional<std::pair<double, double>> b = recordedSpan(dirs[1]);
+    if (a && b && a->first <= b->second + 1.0 && b->first <= a->second + 1.0) {
+        return dirs;
+    }
+
+    // otherwise keep the one that finished last, A if that can't be told
+    const bool keepB = a && b && b->second > a->second;
+    std::fprintf(stderr, "%s wasn't recorded at the same time as %s, using only the newer one\n",
+                 dirs[keepB ? 0 : 1].c_str(), dirs[keepB ? 1 : 0].c_str());
+    return {dirs[keepB ? 1 : 0]};
+}
+
+bool writeLastRun(const std::string& runsDir, const std::string& sensor, const std::string& dir) {
+    std::ofstream file(runsDir + "/" + lastRunFile(sensor));
+    file << dir << '\n';
     return static_cast<bool>(file);
 }

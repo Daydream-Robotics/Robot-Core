@@ -13,6 +13,7 @@ Clear the field of game objects first if you can. Only the walls and fixed eleme
 
 | Test | Constants |
 |---|---|
+| `lidar_record --info`, `which` (on the robot) | which C1 is which: its port and its serial for `--expected-serial` |
 | 1. `health` | `LIDAR_SWEEP_US`, `LIDAR_STALE_SWEEPS`, `LIDAR_MAX_SCAN_SAMPLES`, `LIDAR_SYNC_RESYNC_US` check, `LidarConfig::minPoints`, `timeoutUs`, `startupGraceUs` |
 | 2. `range` | `SIM_LIDAR_RANGE_NOISE_IN`, `LIDAR_R_MIN_IN`, `LIDAR_R_MAX`, checks on `LIDAR_VOXEL_IN` and `LIDAR_TAU_MIN`, and whether the walls return at all |
 | 3. `bearing` | the C1's bearing zero, its part of `LIDAR_0_PSI_RAD` / `LIDAR_1_PSI_RAD`, and bearing direction |
@@ -21,6 +22,7 @@ Clear the field of game objects first if you can. Only the walls and fixed eleme
 | 6. `timing` (on the Nano) | `LIDAR_RELOC_ENABLED`, `LIDAR_ICP_MAX_ITERS`, frame time against the sweep |
 | 7. `voxel` | a first pick of `LIDAR_VOXEL_IN`, `LIDAR_VOXEL_ALPHA`, `LIDAR_VOXEL_BETA` (redo on motion logs) |
 | 8. `mount` (on the robot) | `LIDAR_n_X_IN`, `LIDAR_n_Y_IN`, `LIDAR_n_PSI_RAD` from runs taped at robot poses |
+| `spin` (on the robot, with an EKF log) | the same three from a step-turn spin, no tape |
 | 9. `cross` (on the robot) | checks both sensors put the robot in the same place, a steady gap means a mount is off |
 | 10. `height` | checks `LIDAR_n_HEIGHT_IN` and that the C1 is level: which map slice the scans land closest to the tape on |
 | 11. `mask` (on the robot) | `blockedBearings` per sensor, a check on `LIDAR_FOOTPRINT_*`, `LIDAR_R_MIN_IN` |
@@ -73,7 +75,7 @@ The page runs the same `lidar_bench` subcommands and a `lidar_bench view <run>` 
 
 - Put the C1 on a box so the scan plane is at the robot's scan height, `LIDAR_0_HEIGHT_IN` (1.5 in). Measure to the middle of the C1's window, and keep it level.
 - Mark the sensor's center (its spin axis) on the tape, and its forward direction (bearing 0). The `bearing` test checks how accurate that forward mark is.
-- Find the port with `ls -l /dev/serial/by-path/`. The driver refuses `/dev/ttyUSB*` and `/dev/ttyACM*` names, which can swap on a reboot, unless `--expected-serial <the C1's 32 hex digits>` is given. The recorder prints `C1 serial=…` when it starts. With two C1s, keep each in its own USB port so its by-path name stays the same.
+- Find the port with `ls -l /dev/serial/by-path/`, or run `lidar_record --info` to list every C1 plugged in (see "On the robot: which C1 is which"). The driver refuses `/dev/ttyUSB*` and `/dev/ttyACM*` names, which can swap on a reboot, unless `--expected-serial <the C1's 32 hex digits>` is given. The recorder prints `C1 serial=…` when it starts. With two C1s, keep each in its own USB port so its by-path name stays the same.
 
 ### Frames, so the setup numbers are right
 
@@ -95,12 +97,21 @@ The page runs the same `lidar_bench` subcommands and a `lidar_bench view <run>` 
 | `sensor` | mount, cross, mask | which sensor, `A` or `B`, picks `LIDAR_0_*` or `LIDAR_1_*` (the recorder's `--sensor` sets it). Runs recorded before the letters say 0 or 1, read as A or B |
 | `latency_us` | latency | the `LidarConfig::latencyUs` the recorder already took out of the stamps, written by the recorder |
 | `expected_serial` | (record only) | the `--expected-serial` the recorder was given, if any |
+| `c1_serial` | which | the C1's own serial, written by the recorder |
 | `robot_pose` | mount, cross, icp… | 1 if `x_in`, `y_in`, `theta_deg` are the robot's EKF origin, not the sensor |
 | `on_robot` | mask, View | 1 if the sensor is on the robot but no pose was taped |
 
 ## The tests, in order
 
 Copy the run folders to the desktop afterwards, e.g. `rsync -a nano:~/runs/ ~/runs/`.
+
+**Less typing:**
+- `--out` is optional. Without it the recorder makes `~/runs/<label>_<A|B>_<date>_<time>` (`run` if there's no `label`, `--runs` changes `~/runs`). If a folder already exists, `_2`, `_3` and so on is added and the recorder prints the folder it used.
+- `--dev` is optional on the robot. Without it the recorder records the ports in `~/runs/sensors.txt`, which `which` saves, or every C1 plugged in before that (the Silicon Labs CP210x ports in `/dev/serial/by-id/`, other USB serial ports such as the brain's are never opened).
+- `lidar_bench` with no run folders uses the last recording: each sensor's last run folder is in `~/runs/last_lidar_A.txt` and `last_lidar_B.txt`. Both are used if the two recordings overlapped in time, so two recorders started one per sensor (as the UI does) still pair up. Otherwise only the newer one is used.
+- `--label <name>` is `--set label=<name>` and `--on-robot` is `--set on_robot=1`.
+
+So on the robot a test is two short commands, e.g. `lidar_record --label self --on-robot` then `lidar_bench mask`.
 
 ### 1. Health (5–10 min)
 
@@ -191,7 +202,30 @@ lidar_bench voxel --psi-deg <offset> ~/runs/pose_*
 
 This ranks a grid of `v`, `alpha` and `beta` by failures, then error, then time, and marks the current constants. Static scans only, so treat the pick as a starting point.
 
+### On the robot: which C1 is which (`--info`, `which`)
+
+Check that both C1s answer:
+
+```
+lidar_record --info
+```
+
+For every C1 in `/dev/serial/by-id/` (or each `--dev` given) it prints the port it points to, the C1's serial, model, firmware, hardware and health, and stops the C1. A C1 is a port with a Silicon Labs CP210x USB-UART bridge, the C1's own adapter. Other USB serial ports, such as the V5 brain's when the link is over USB, are listed but never opened, a C1 query sent into the brain link would corrupt it while `MPCController` runs. A port that fails says why. "the port didn't open" is the USB serial chip refusing the port (`cp210x_open - Unable to enable UART` in `dmesg`): unplug that C1's USB cable for 5 s and plug it back in.
+
+Then tell them apart. Hold a box or a book 10 to 20 in from the C1 that should be sensor A, level with its window, and record both at once:
+
+```
+lidar_record --label which --on-robot --seconds 10
+lidar_bench which
+```
+
+With no `--dev` and no `sensors.txt` yet the recorder records every C1 plugged in. With them on other ports give both, `--dev <port 1> --dev <port 2>`.
+
+With two sensors a `label` gets `_A` or `_B` added. For each run, `which` finds the widest group of bearings with a return between `--min-in` (8 in) and `--near-in` (24 in) in at least `--min-share` (50%) of sweeps, in `--bin-deg` (5°) bins. The run with a group at least `--min-width-deg` (15°) wide is the one the object was held at. It prints that run's port and C1 serial, and with two runs on different ports saves `~/runs/sensors.txt`: the held one as sensor A (`--held B` for B), the other as the other letter, each with its C1 serial. From then on the recorder records those two with no `--dev`, and the driver refuses any other C1 on either port. If both runs see something, a robot part is in that range: run it again with nothing held to see which.
+
 ### 8. Mount, with the sensor on the robot (about 8 poses, 10 s each)
+
+No tape: `spin` (after "Recording with an EKF log") gets the same three numbers from a step-turn spin.
 
 Tape the robot instead of the sensor: the EKF origin's field x and y, and the robot's heading, squared to the walls. Use poses across the field at 2 or more headings, and one along a wall. Record each with `robot_pose=1` and the sensor, A or B (the UI's "Robot pose" preset and Sensor box do both):
 
@@ -260,6 +294,27 @@ Two things on `dev/integration` stop this working yet:
 - **No odometry in driver control.** In `opcontrol()` the brain turns Nano control off, and then `SerialLink::linkQuiet()` stops sending STATE. With no samples the Nano's `odom_ekf_` doesn't step and the log has nothing to write. While the brain is disabled STATE is sent but the log pauses. So odometry and the log only run during autonomous.
 
 Until the brain keeps sending STATE in driver control (it already ignores the Nano's motor commands then), record these tests during an autonomous run with the Nano driving.
+
+### Mount from a spin, no tape (spin, about 1 min)
+
+Do test 11 first so the robot's own returns don't reach ICP.
+
+1. Put the robot in an open part of the field with its heading squared to a wall, so the start heading is known. The start x and y only need to be within a few inches, tile seams are close enough.
+2. Start `MPCController` with an auton routine that stops at 8 or more headings over a full turn: turn 45°, wait 2 s, and so on. Record both sensors while it runs, from before it moves (robot pose preset):
+
+```
+lidar_record --label spin --seconds 40 --set robot_pose=1 --set x_in=-36 --set y_in=12 --set theta_deg=90
+lidar_bench spin --ekf-log ~/logs/ekf/ekf_20261212_101500
+```
+
+Each sweep where odometry shows the robot still (moved under `--still-in` 0.1 in and turned under `--still-deg` 0.2°, from `--still-margin-ms` 50 ms before the sweep to 50 ms after) is fitted against the map. Each fit says sensor = odometry's place in the field ∘ odometry ∘ mount. With the heading fixed by the start heading, that's linear in the mount's x and y and odometry's x and y in the field, so a least squares fit over every still sweep gives the mount without measuring anything. psi is the mean of the sensor's heading minus the robot's. It's the whole `LIDAR_n_PSI_RAD`, like `mount`.
+
+- **Start:** `x_in`, `y_in`, `theta_deg` from the run, or `--start x,y,deg`. A start heading off by 1° puts psi off by 1°, so square the robot well. A wrong x and y only move the guesses, the fit finds the real start and prints it next to the one given.
+- **First guess:** the first still sweep is searched around the mount (`--mount-a x,y,deg` or `--mount-b` per sensor, else the `--mount-*` flags or `LIDAR_n_*`) over `--search-in` (6 in) every `--search-step-in` (3 in), and every psi every `--search-step-deg` (15°). The best scoring fit wins. Each later sweep starts from the last fit moved by odometry, then from the solution once the headings spread over 30°. A fit more than `--max-jump-in` (6 in) or `--max-jump-deg` (10°) from its guess is dropped. The self-filter places the footprint with the first guess, so give a rough `--mount-a` and `--mount-b` if `LIDAR_n_*` are far off.
+- **Second pass:** every still sweep is fitted again from the first answer, sweeps more than 3 rms from the fit are dropped, and it's solved again.
+- **Output:** per run, the mount with its standard error (counted per stop, since the sweeps in one stop aren't independent), the rms of the sweeps from the fit, how much of a turn the headings cover, and the start it found. With runs from both sensors it prints how far apart their starts are. Both fit odometry's place in the field on their own, so more than 0.5 in means one is off.
+
+It warns if the headings cover less than 270°, there are fewer than 6 stops, or the sweeps are more than 0.5 in or 0.5° from the fit. A synthetic spin with the C1 mounts 11 in and 50° off the first guess comes back within 0.01 in and 0.02°.
 
 ### 12. Latency (a spin in place, about 30 s)
 

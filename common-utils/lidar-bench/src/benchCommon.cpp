@@ -96,12 +96,25 @@ double toDeg(double rad) {
 }
 
 std::optional<std::vector<Run>> readRuns(const Options& opts, bool withSweeps) {
-    if (opts.runs.empty()) {
-        std::fprintf(stderr, "give at least one run folder\n");
-        return std::nullopt;
+    // if no run folder was given use the last recording's, from the runs folder (--runs, default ~/runs)
+    std::vector<std::string> dirs = opts.runs;
+    if (dirs.empty()) {
+        const std::string runsDir = opts.text("runs", defaultRunsDir());
+        dirs = readLastRuns(runsDir);
+        if (dirs.empty()) {
+            std::fprintf(stderr, "give at least one run folder, %s has no %s or %s\n", runsDir.c_str(),
+                         lastRunFile("A").c_str(), lastRunFile("B").c_str());
+            return std::nullopt;
+        }
+        std::fprintf(stderr, "using the last recording:");
+        for (const std::string& dir : dirs) {
+            std::fprintf(stderr, " %s", dir.c_str());
+        }
+        std::fprintf(stderr, "\n");
     }
+
     std::vector<Run> runs;
-    for (const std::string& dir : opts.runs) {
+    for (const std::string& dir : dirs) {
         std::optional<Run> run = readRun(dir, withSweeps);
         if (!run) {
             return std::nullopt;

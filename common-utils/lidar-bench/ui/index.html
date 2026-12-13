@@ -100,6 +100,14 @@ canvas.dragging { cursor: grabbing; }
 .plan .body p { margin: 4px 0; }
 .plan .body ol, .plan .body ul { margin: 4px 0; padding-left: 20px; }
 .plan .consts { color: var(--text-secondary); }
+.plan .tag.ctag-test { color: var(--accent); border-color: var(--accent); }
+.plan .tag.ctag-replay { color: var(--critical); border-color: var(--critical); }
+.plan .tag.ctag-logs { color: var(--good); border-color: var(--good); }
+.plan h3 { font-size: 13px; margin: 14px 0 4px; }
+.plan .ctab td { vertical-align: top; }
+.plan .ctab td:first-child { width: 18px; }
+.plan .ctab tr.done td code { text-decoration: line-through; color: var(--text-secondary); }
+#constProgress { color: var(--text-secondary); font-size: 13px; font-weight: 400; margin-left: 8px; }
 .plan code { font: 12px ui-monospace, monospace; background: var(--surface-0); padding: 1px 4px; border-radius: 4px; }
 #planProgress { color: var(--text-secondary); font-size: 13px; font-weight: 400; margin-left: 8px; }
 </style>
@@ -195,6 +203,7 @@ canvas.dragging { cursor: grabbing; }
     <div class="row">
       <label>Subcommand
         <select id="cmd">
+          <option value="which">which</option>
           <option value="health">health</option>
           <option value="range">range</option>
           <option value="bearing">bearing</option>
@@ -203,6 +212,7 @@ canvas.dragging { cursor: grabbing; }
           <option value="timing">timing</option>
           <option value="voxel">voxel</option>
           <option value="mount">mount</option>
+          <option value="spin">spin</option>
           <option value="cross">cross</option>
           <option value="height">height</option>
           <option value="mask">mask</option>
@@ -230,8 +240,9 @@ canvas.dragging { cursor: grabbing; }
 <!-- ============================== ROBOT TESTS ============================== -->
 <section id="tab-robot">
   <div class="card">
-    <h2>On-robot tests, both C1s<span id="planProgress"></span></h2>
-    <p class="hint" style="margin-top:0">Do these in order once the C1s are on the robot. Ticks are saved in this browser. A green <span class="tag ready">ready</span> tag means the bench can already do it, a red <span class="tag todo">needs tool</span> tag means the bench or the full stack needs something new first.</p>
+    <h2>On-robot tests, <span id="planBot">15 in bot</span>, both C1s<span id="planProgress"></span></h2>
+    <div class="row" style="margin-bottom:6px"><label>Robot <select id="planRobot"><option value="15">15 in</option><option value="24">24 in</option></select></label></div>
+    <p class="hint" style="margin-top:0">Do these in order once the C1s are on the robot, once per robot. Each robot keeps its own ticks, saved on the Nano in <code>runs/robot_checks.json</code> so every browser sees them, and in this browser too in case the Nano doesn't answer. A green <span class="tag ready">ready</span> tag means the bench can already do it, a red <span class="tag todo">needs tool</span> tag means the bench or the full stack needs something new first.</p>
     <div class="note"><b>From the bench so far (C1 A, on its box):</b> health clean, range noise 0.045 in, a fixed −0.5 in range offset, C1 zero offset about 1.6° from the ICP psi sweep (bearing corner said 2.0–2.6°). ICP poses: 0.56 in, 1.1° rms. Suggested <code>LIDAR_COV_FLOOR_XY_IN</code> 0.6, <code>LIDAR_COV_FLOOR_RAD</code> 0.015. Full notes in <code>~/Desktop/lidar_results.md</code> on the desktop.</div>
   </div>
 
@@ -395,10 +406,64 @@ canvas.dragging { cursor: grabbing; }
       <p class="consts">Sets: <code>config/field_overrides/&lt;venue&gt;.yaml</code>, <code>LIDAR_STATIC_VENUE_FILE</code>.</p>
     </div></details>
 
-    <details data-id="ekf"><summary><input type="checkbox"><span class="t">17. Hand off to the EKF team</span><span class="tag ready">ready</span></summary><div class="body">
-      <p>Give them the floors from test 8 and the motion logs. The final floors come from the NIS of the LiDAR updates in their filter, not from the bench.</p>
-      <p class="consts">Theirs: <code>FULL_EKF_ICP_MIN_*</code> (kept at or below our floors).</p>
+    <details data-id="ekf"><summary><input type="checkbox"><span class="t">17. LiDAR floors in the full EKF</span><span class="tag todo">needs tool</span></summary><div class="body">
+      <p>Start from the floors from test 8, then replay field runs with the LiDAR feeding <code>main_ekf_</code> and keep the floors where the NIS of the LiDAR updates is consistent. Needs the LiDAR pipeline in the Nano's <code>main.cpp</code> (still a TODO there).</p>
+      <p>There should be one LiDAR floor: keep <code>FULL_EKF_ICP_MIN_*</code> at or below <code>LIDAR_COV_FLOOR_*</code>, or remove it.</p>
+      <p class="consts">Sets: <code>LIDAR_COV_FLOOR_XY_IN</code>, <code>LIDAR_COV_FLOOR_RAD</code>, <code>FULL_EKF_ICP_MIN_XY_SIGMA</code>, <code>FULL_EKF_ICP_MIN_THETA_SIGMA</code>, <code>LIDAR_NOT_CONVERGED_COV_SCALE</code>.</p>
     </div></details>
+  </div>
+
+  <div class="card plan">
+    <h2>F. EKF constants</h2>
+    <p class="hint" style="margin-top:0">Odometry and EKF values for this robot, from the tuning routines on <code>feat/ekf-tuning</code>. On the brain's tuning menu pick the routine, arm it and start auton, the Nano runs it in place of the paths and logs it. Then fit the run's EKF log with <code>ekf_calib &lt;routine&gt; &lt;logDir&gt;</code>. No field needed, just floor space.</p>
+
+    <details data-id="ekf_spinimu"><summary><input type="checkbox"><span class="t">18. IMU heading check (<code>spin</code>)</span><span class="tag ready">ready</span></summary><div class="body">
+      <p>Tape a mark along one robot edge on a tile seam. The routine spins 4 turns clockwise by the IMU, holds 15 s, spins back to 0 and holds 15 s again.</p>
+      <ol>
+        <li>During each hold, note how far the robot sits off the tape and which way.</li>
+        <li>Note the printed "still after 15 s" heading. On the mark at 1440° means the scale is right.</li>
+        <li>If it stops with "turned the wrong way", check the drive port signs in <code>LEFT_DRIVE_WHEEL_PORTS</code> and <code>RIGHT_DRIVE_WHEEL_PORTS</code>, or flip <code>NANO_IMU_YAW_SIGN</code> if the drive turns the right way.</li>
+      </ol>
+      <p>Do this first, the <code>TRACK_WIDTH</code> fit and the LiDAR <code>spin</code> both trust the IMU heading.</p>
+      <p class="consts">Checks: the IMU heading scale, <code>NANO_IMU_YAW_SIGN</code> (1.0).</p>
+    </div></details>
+
+    <details data-id="ekf_imustill"><summary><input type="checkbox"><span class="t">19. IMU noise and drift (<code>imu_still</code>)</span><span class="tag ready">ready</span></summary><div class="body">
+      <p>The robot sits still for 10 min. Don't touch or bump the table. <code>ekf_calib imu_still &lt;logDir&gt;</code> prints the Allan deviation of the heading: the value at 1 s is the noise density, the bottom of the curve the bias sigma.</p>
+      <p class="consts">Sets: <code>ODOM_EKF_IMU_NOISE_DENSITY</code> (2.4e-4 rad/√s), <code>ODOM_EKF_IMU_BIAS_SIGMA</code> (0.005 rad/s).</p>
+    </div></details>
+
+    <details data-id="ekf_spinfit"><summary><input type="checkbox"><span class="t">20. Track width and wheel offsets (<code>spin</code> fit)</span><span class="tag ready">ready</span></summary><div class="body">
+      <p>Fit the log from test 18 with <code>ekf_calib spin &lt;logDir&gt;</code>: the drive IMEs and tracking wheels against the IMU heading over the 8 turns, clockwise, counterclockwise and both. The two directions should agree within a few hundredths. <code>TRACK_WIDTH</code> comes from the IMEs, so it includes their scrub.</p>
+      <p class="consts">Sets: <code>TRACK_WIDTH</code> (10.5 in), <code>PARALLEL_TRACKING_WHEEL_OFFSET</code> (0), <code>PERPENDICULAR_TRACKING_WHEEL_OFFSET</code> (0).</p>
+    </div></details>
+
+    <details data-id="ekf_tracking"><summary><input type="checkbox"><span class="t">21. Tracking wheel noise (<code>tracking_repeat</code>)</span><span class="tag ready">ready</span></summary><div class="body">
+      <p>Tape a start mark. The routine drives 5 legs forward, each driven back until the parallel wheel reads its start value again. Measure how far the robot ends from its mark along the drive direction, then run <code>ekf_calib tracking_repeat &lt;logDir&gt; --closure-in &lt;that distance&gt;</code>. Without <code>--closure-in</code> only the floor is fit. One run is one sample of the closure: run it 3 or more times and use the rms of the closures.</p>
+      <p class="consts">Sets: <code>ODOM_EKF_TRACKING_SIGMA_PER_IN</code> (0.01), <code>ODOM_EKF_TRACKING_SIGMA_FLOOR</code> (0.002 in).</p>
+    </div></details>
+
+    <details data-id="ekf_imeslip"><summary><input type="checkbox"><span class="t">22. Drive IME slip (<code>ime_slip</code>)</span><span class="tag ready">ready</span></summary><div class="body">
+      <p>Straight and half-speed arc legs from rest, out and back, at 3, 6, 9 and 12 V. <code>ekf_calib ime_slip &lt;logDir&gt;</code> fits the IME error against the tracking wheel and IMU. It uses <code>TRACK_WIDTH</code> and <code>PARALLEL_TRACKING_WHEEL_OFFSET</code> from <code>constants.h</code>, so do test 20 first.</p>
+      <p class="consts">Sets: <code>ODOM_EKF_IME_SIGMA_PER_IN</code> (0.05), <code>_PER_OMEGA</code> (0.01), <code>_PER_ACCEL</code> (1e-4), <code>_FLOOR</code> (0.005 in).</p>
+    </div></details>
+
+    <details data-id="ekf_latency"><summary><input type="checkbox"><span class="t">23. Link latency (<code>latency</code>)</span><span class="tag ready">ready</span></summary><div class="body">
+      <p>20 voltage steps. The Nano prints the median and max time from sending a voltage to the first IME movement on either side, compare those with <code>EKF_POSE_MAX_AGE_US</code>. <code>ekf_calib latency &lt;logDir&gt;</code> adds the p50, p99 and max gaps between link samples against <code>EKF_STALE_US</code>.</p>
+      <p class="consts">Sets: <code>EKF_POSE_MAX_AGE_US</code> (30000), <code>EKF_STALE_US</code> (100000).</p>
+    </div></details>
+
+    <details data-id="ekf_q"><summary><input type="checkbox"><span class="t">24. Process noise (<code>fwd_rev_stop_go</code>)</span><span class="tag todo">needs tool</span></summary><div class="body">
+      <p>Forward and back legs with no settle, then short drives with hard stops. Fit by replaying with <code>ekf_sweep &lt;logDir&gt;...</code> once 19 to 23 are in. <code>ekf_sweep</code> judges by the NIS of the LiDAR updates, so like test 17 it needs the LiDAR pipeline in the Nano's <code>main.cpp</code> first. It sweeps <code>FULL_EKF_Q_EXTRA_*</code> only: for <code>ODOM_EKF_ACCEL_SIGMA</code> and <code>ODOM_EKF_ANG_ACCEL_SIGMA</code> edit <code>constants.h</code>, rebuild and replay again.</p>
+      <p class="consts">Sets: <code>ODOM_EKF_ACCEL_SIGMA</code> (600 in/s²), <code>ODOM_EKF_ANG_ACCEL_SIGMA</code> (200 rad/s²), <code>FULL_EKF_Q_EXTRA_XY_SIGMA</code> (0.01 in), <code>FULL_EKF_Q_EXTRA_THETA_SIGMA</code> (0.0005 rad).</p>
+    </div></details>
+  </div>
+
+  <div class="card plan">
+    <h2>G. Every LiDAR and EKF constant<span id="constProgress"></span></h2>
+    <p class="hint" style="margin-top:0">Every constant in the <code>[LIDAR]</code>, <code>[ODOM EKF]</code>, <code>[ODOM INPUTS]</code> and <code>[FULL EKF]</code> sections of <code>constants.h</code>, with its value now and where its final value comes from. Tick one once it's set for this robot, a <span class="tag">keep</span> one once you've checked the default holds. LiDAR values are from <code>dev/LiDAR</code>, EKF values from <code>dev/integration</code>, as of 2026-12-13 (<code>a751a80</code>).</p>
+    <p class="hint"><span class="tag ctag-test">test</span> a robot test above sets it, <span class="tag ctag-replay">replay</span> fit from logs with <code>ekf_sweep</code> or the NIS, <span class="tag ctag-logs">logs</span> check against robot or field logs and change only if they show a problem, <span class="tag">keep</span> a design choice or a statistic, no tuning.</p>
+    <div id="constList"></div>
   </div>
 </section>
 
@@ -530,26 +595,261 @@ $$("nav button").forEach((b) => b.addEventListener("click", () => {
 
 /* ---------------- robot test checklist ---------------- */
 
-const planChecks = JSON.parse(localStorage.getItem("robotChecks") || "{}");
+// each robot keeps its own ticks, the 15 in bot uses the key from before there were two
+let planRobot = localStorage.getItem("planRobot") || "15";
+const planKey = () => (planRobot === "15" ? "robotChecks" : "robotChecks" + planRobot);
+let planChecks = {};
 function planProgress() {
   const all = $$(".plan details");
   const done = all.filter((d) => planChecks[d.dataset.id]).length;
   $("#planProgress").textContent = `${done} of ${all.length} done`;
 }
+// every [LIDAR], [ODOM EKF], [ODOM INPUTS] and [FULL EKF] constant: name, value now, where it comes from, how
+const CONSTS = [
+  ["LiDAR: sensors and mounts", [
+    ["LIDAR_NUM_SENSORS", "2", "keep", "two C1s"],
+    ["LIDAR_0_X_IN", "-4.0", "test", "6, from lidar_bench spin (front-right C1, A)"],
+    ["LIDAR_0_Y_IN", "6.0", "test", "6, from lidar_bench spin"],
+    ["LIDAR_0_PSI_RAD", "0.0", "test", "7, from lidar_bench spin (mount yaw plus C1 zero)"],
+    ["LIDAR_0_INVERTED", "false", "test", "6, look at the mount"],
+    ["LIDAR_0_HEIGHT_IN", "1.5", "test", "5, ruler or CAD to the middle of the window"],
+    ["LIDAR_1_X_IN", "4.0", "test", "6, from lidar_bench spin (back-left C1, B)"],
+    ["LIDAR_1_Y_IN", "6.0", "test", "6, from lidar_bench spin"],
+    ["LIDAR_1_PSI_RAD", "0.0", "test", "7, from lidar_bench spin"],
+    ["LIDAR_1_INVERTED", "false", "test", "6, look at the mount"],
+    ["LIDAR_1_HEIGHT_IN", "1.5", "test", "5, same height as C1 0"],
+  ]],
+  ["LiDAR: self-filter", [
+    ["LIDAR_FOOTPRINT_FRONT_IN", "12.0", "test", "11, tracking center to the front edge"],
+    ["LIDAR_FOOTPRINT_REAR_IN", "12.0", "test", "11"],
+    ["LIDAR_FOOTPRINT_LEFT_IN", "9.0", "test", "11"],
+    ["LIDAR_FOOTPRINT_RIGHT_IN", "9.0", "test", "11"],
+    ["LIDAR_FOOTPRINT_MARGIN_IN", "1.0", "test", "11, keep 1.0 unless returns sit just outside"],
+    ["LIDAR_R_MIN_IN", "2.5", "test", "12, measured on the 15 in bot"],
+    ["LIDAR_0_MASKS_DEG", "3 masks", "test", "10, front-right C1 (A), read by lidarMounts()"],
+    ["LIDAR_1_MASKS_DEG", "5 masks", "test", "10, back-left C1 (B), read by lidarMounts()"],
+    ["LIDAR_MASK_EPSILON_RAD", "1e-12", "keep", "float tolerance"],
+  ]],
+  ["LiDAR: driver and timing", [
+    ["LIDAR_MAX_SCAN_SAMPLES", "1024", "test", "2 and 3, the robot health runs needed 764"],
+    ["LIDAR_SYNC_FIT_WINDOW", "16", "keep", "health showed no sync losses"],
+    ["LIDAR_SYNC_MAX_SLOPE_ERROR", "0.02", "keep", "health showed no sync losses"],
+    ["LIDAR_SYNC_RESYNC_US", "3000.0", "keep", "health showed no sync losses"],
+    ["LIDAR_SWEEP_US", "100000", "keep", "10 Hz, health measured 10.01 Hz"],
+    ["LIDAR_STALE_SWEEPS", "3", "keep", "health max period 108 ms"],
+    ["LIDAR_POSE_BUFFER_CAPACITY", "200", "keep", "1 s of odometry"],
+    ["LIDAR_POSE_EXTRAPOLATE_US", "5000", "logs", "13, raise if scans come in past the newest pose"],
+    ["LIDAR_POSE_GAP_US", "30000", "logs", "15, the gap log should stay quiet while driving"],
+    ["LIDAR_POSE_GAP_LOG_US", "1000000", "keep", "log rate limit"],
+    ["LIDAR_POSE_MIN_HZ", "50.0", "logs", "15, the rate log should stay quiet"],
+  ]],
+  ["LiDAR: ICP", [
+    ["LIDAR_TAU_0", "6.0", "logs", "15, first frames after startup"],
+    ["LIDAR_THRESHOLD_DECAY", "0.1", "logs", "15, adaptive threshold in motion"],
+    ["LIDAR_TAU_MIN", "3.0", "keep", "bench converge, tied to the voxel size"],
+    ["LIDAR_TAU_MAX", "12.0", "keep", "matches LIDAR_RELOC_TAU_IN"],
+    ["LIDAR_R_MAX", "204.0", "keep", "bench range test, field diagonal"],
+    ["LIDAR_ICP_MIN_CORRESPONDENCES", "3", "keep", "the 3x3 solve needs 3"],
+    ["LIDAR_ICP_MIN_RELATIVE_PIVOT", "1e-3", "keep", "must match LIDAR_DEGENERATE_EIGEN_RATIO"],
+    ["LIDAR_ICP_KERNEL_MIN_IN", "0.75", "keep", "bench ICP poses, 1.0 made the heading check ambiguous"],
+    ["LIDAR_ICP_MAX_STEP_FRACTION", "0.5", "keep", "stability"],
+    ["LIDAR_ICP_MAX_ITERS", "30", "keep", "bench health, the capped aligns were far-off guesses"],
+    ["LIDAR_ICP_CONVERGENCE", "1e-4", "keep", "solver tolerance"],
+  ]],
+  ["LiDAR: maps", [
+    ["LIDAR_STATIC_MAX_COORD_IN", "10000.0", "keep", "load sanity limit"],
+    ["LIDAR_STATIC_MAX_SAMPLES", "100000.0", "keep", "load sanity limit"],
+    ["LIDAR_STATIC_VOXEL_IN", "1.0", "keep", "static grid cell"],
+    ["LIDAR_STATIC_MAX_GRID_CELLS", "1000000", "keep", "load sanity limit"],
+    ["LIDAR_STATIC_SPACING_IN", "0.5", "keep", "map sampling"],
+    ["LIDAR_STATIC_EDGE_WARN_IN", "1.0", "keep", "warns if the scan height sits near a slice edge"],
+    ["LIDAR_STATIC_MAP_FILE", "field_3d_2026_2027.yaml", "keep", "this season's field"],
+    ["LIDAR_STATIC_VENUE_FILE", "\"\"", "test", "16, per venue"],
+    ["LIDAR_VOXEL_IN", "2.0", "keep", "bench voxel test, 2.5 cuts points about 20% if time is tight"],
+    ["LIDAR_VOXEL_ALPHA", "0.5", "keep", "bench voxel test"],
+    ["LIDAR_VOXEL_BETA", "1.5", "keep", "bench voxel test"],
+    ["LIDAR_DYN_MAX_PER_VOXEL", "20", "logs", "field runs with robots and game pieces"],
+    ["LIDAR_DYN_STATIC_SKIP_MULT", "2.0", "logs", "field runs"],
+    ["LIDAR_DYN_RANGE_MAX_IN", "120.0", "logs", "field runs"],
+    ["LIDAR_DYN_TTL_US", "3000000", "logs", "field runs with moving robots"],
+  ]],
+  ["LiDAR: gates, recovery and measurements to the EKF", [
+    ["LIDAR_PUBLISH_ENABLED", "true", "keep", "on"],
+    ["LIDAR_GATE_MAX_CORRECTION_IN", "6.0", "logs", "15, rejections while driving"],
+    ["LIDAR_GATE_MAX_CORRECTION_RAD", "0.1745", "logs", "15"],
+    ["LIDAR_GATE_MIN_STATIC", "30", "logs", "8 and 15, bench static counts were well above"],
+    ["LIDAR_GATE_MIN_INLIER_RATIO", "0.3", "logs", "15, TODO in constants.h"],
+    ["LIDAR_NOT_CONVERGED_COV_SCALE", "4.0", "replay", "17, NIS of the unconverged updates"],
+    ["LIDAR_THRESHOLD_WIDEN", "0.3", "logs", "15"],
+    ["LIDAR_RECOVERY_FRAMES", "5", "logs", "field runs with a bump or a kidnap"],
+    ["LIDAR_RECOVERY_AGREE_IN", "2.0", "logs", "field runs"],
+    ["LIDAR_RECOVERY_AGREE_RAD", "0.035", "logs", "field runs"],
+    ["LIDAR_DEGENERATE_EIGEN_RATIO", "1e-3", "keep", "must match LIDAR_ICP_MIN_RELATIVE_PIVOT"],
+    ["LIDAR_DEGENERATE_SIGMA_IN", "24.0", "keep", "large enough that the EKF ignores the direction"],
+    ["LIDAR_COV_FLOOR_XY_IN", "0.5", "replay", "8 then 17, bench suggested 0.6"],
+    ["LIDAR_COV_FLOOR_RAD", "0.01", "replay", "8 then 17, bench suggested 0.015"],
+    ["LIDAR_RELOC_ENABLED", "false", "test", "14, turn on once the search time fits on the Nano"],
+    ["LIDAR_RELOC_REJECTS", "10", "logs", "field runs"],
+    ["LIDAR_RELOC_STEP_IN", "8.0", "logs", "field runs"],
+    ["LIDAR_RELOC_STEP_RAD", "0.26", "logs", "field runs"],
+    ["LIDAR_RELOC_TAU_IN", "12.0", "keep", "matches LIDAR_TAU_MAX"],
+    ["LIDAR_RELOC_SIGMA_IN", "6.0", "logs", "field runs"],
+    ["LIDAR_RELOC_MIN_SCORE", "0.8", "logs", "field runs"],
+    ["LIDAR_RELOC_TRACK_FRAMES", "20", "logs", "field runs"],
+    ["LIDAR_WIDE_RETRY_STATIC_SHARE", "0.7", "logs", "field runs, the sim went down to 0.81"],
+    ["LIDAR_WIDE_RETRY_MOVE_IN", "1.0", "logs", "field runs"],
+    ["LIDAR_WIDE_RETRY_MOVE_RAD", "0.02", "logs", "field runs"],
+    ["LIDAR_WARMUP_FRAMES", "10", "keep", "about 1 s"],
+    ["LIDAR_AMBIGUITY_MARGIN", "0.02", "logs", "8, heading check verdicts"],
+    ["LIDAR_AMBIGUITY_RESIDUAL_WEIGHT", "0.05", "logs", "8"],
+    ["LIDAR_AMBIGUITY_EVERY_FRAMES", "10", "keep", "about 1 s"],
+    ["LIDAR_HEADING_WRONG_CHECKS", "3", "keep", "about 0.3 s"],
+  ]],
+  ["Odom EKF", [
+    ["TRACK_WIDTH", "10.5", "test", "20, spin fit"],
+    ["PARALLEL_TRACKING_WHEEL_OFFSET", "0.0", "test", "20, spin fit"],
+    ["PERPENDICULAR_TRACKING_WHEEL_OFFSET", "0.0", "test", "20, spin fit"],
+    ["ODOM_EKF_ACCEL_SIGMA", "600.0", "replay", "24"],
+    ["ODOM_EKF_ANG_ACCEL_SIGMA", "200.0", "replay", "24"],
+    ["ODOM_EKF_MAX_DT", "0.1", "keep", "link stall"],
+    ["ODOM_EKF_TRACKING_SIGMA_PER_IN", "0.01", "test", "21"],
+    ["ODOM_EKF_TRACKING_SIGMA_FLOOR", "0.002", "test", "21"],
+    ["ODOM_EKF_IME_SIGMA_PER_IN", "0.05", "test", "22"],
+    ["ODOM_EKF_IME_SIGMA_PER_OMEGA", "0.01", "test", "22"],
+    ["ODOM_EKF_IME_SIGMA_FLOOR", "0.005", "test", "22"],
+    ["ODOM_EKF_IME_SIGMA_PER_ACCEL", "1e-4", "test", "22"],
+    ["ODOM_EKF_IMU_NOISE_DENSITY", "2.4e-4", "test", "19"],
+    ["ODOM_EKF_IMU_BIAS_SIGMA", "0.005", "test", "19"],
+    ["ODOM_EKF_ROW_GATE", "6.63", "keep", "chi-squared 1 DOF at 99%"],
+  ]],
+  ["Odom inputs", [
+    ["ODOM_LEFT_GROUP", "0", "test", "18, check against the link config (TODO in constants.h)"],
+    ["ODOM_RIGHT_GROUP", "1", "test", "18, check against the link config"],
+    ["ODOM_PAR_WHEEL", "0", "test", "18, check against the link config"],
+    ["ODOM_PERP_WHEEL", "1", "test", "18, check against the link config"],
+    ["ODOM_INPUT_MAX_SPEED", "200.0", "keep", "sanity limit (in/s)"],
+    ["ODOM_INPUT_MAX_OMEGA", "20.0", "keep", "sanity limit (rad/s)"],
+    ["ODOM_INPUT_STALL_DT", "0.8 x NANO_IMU_HISTORY_SEC", "keep", "tied to the IMU history"],
+  ]],
+  ["Full EKF", [
+    ["FULL_EKF_Q_EXTRA_XY_SIGMA", "0.01", "replay", "24"],
+    ["FULL_EKF_Q_EXTRA_THETA_SIGMA", "0.0005", "replay", "24"],
+    ["FULL_EKF_GATE", "11.34", "keep", "chi-squared 3 DOF at 99%"],
+    ["FULL_EKF_ICP_MIN_XY_SIGMA", "0.25", "replay", "17, at or below LIDAR_COV_FLOOR_XY_IN"],
+    ["FULL_EKF_ICP_MIN_THETA_SIGMA", "0.005", "replay", "17, at or below LIDAR_COV_FLOOR_RAD"],
+    ["FULL_EKF_RECOVERY_REJECTS", "5", "logs", "field runs"],
+    ["FULL_EKF_RECOVERY_XY_SIGMA", "12.0", "keep", "recovery reopen"],
+    ["FULL_EKF_RECOVERY_THETA_SIGMA", "0.26", "keep", "recovery reopen"],
+    ["FULL_EKF_HISTORY_SIZE", "100", "logs", "13, must cover the LiDAR delay at 100 Hz"],
+    ["FULL_EKF_INIT_XY_SIGMA", "1.0", "keep", "how well the robot is placed at the start"],
+    ["FULL_EKF_INIT_THETA_SIGMA", "0.035", "keep", "how well the robot is placed at the start"],
+    ["EKF_LOOP_RATE_HZ", "100", "keep", "EKF cycle rate"],
+    ["EKF_POSE_MAX_AGE_US", "30000", "test", "23"],
+    ["EKF_POSE_AGE_WARN_US", "1000000", "keep", "log rate limit"],
+    ["EKF_STALE_US", "100000", "test", "23"],
+    ["EKF_LOG_ROOT", "logs/ekf", "keep", "log folder"],
+    ["EKF_LOG_QUEUE_MAX", "8192", "keep", "log queue"],
+    ["EKF_LOG_MAX_BYTES", "300 MiB", "keep", "log size cap"],
+    ["EKF_LOG_FLUSH_MS", "200", "keep", "log flush"],
+    ["EKF_POSE_DOF", "3", "keep", "x, y, theta"],
+    ["EKF_CONSISTENCY_CONFIDENCE", "0.95", "keep", "NIS and NEES bounds"],
+  ]],
+];
+$("#constList").innerHTML = CONSTS.map(([group, rows]) =>
+  `<h3>${esc(group)}</h3><table class="ctab"><tbody>` + rows.map(([name, value, kind, how]) =>
+    `<tr data-const="${name}"><td><input type="checkbox"></td><td><code>${name}</code></td><td class="num">${esc(value)}</td>` +
+    `<td><span class="tag${kind === "keep" ? "" : " ctag-" + kind}">${kind}</span></td><td>${kind !== "keep" && /^\d/.test(how) ? "test " : ""}${esc(how)}</td></tr>`
+  ).join("") + "</tbody></table>").join("");
+function constProgress() {
+  const all = $$("#constList tr");
+  const done = all.filter((r) => planChecks["c:" + r.dataset.const]).length;
+  $("#constProgress").textContent = `${done} of ${all.length} set`;
+}
+$$("#constList tr").forEach((r) => {
+  const box = r.querySelector("input");
+  box.addEventListener("change", () => {
+    saveTick("c:" + r.dataset.const, box.checked);
+    r.classList.toggle("done", box.checked);
+    constProgress();
+  });
+});
+
+// ticks for every robot from the server's robot_checks.json, null if the server couldn't be reached
+let serverChecks = null;
+
+// saves one tick to the server, and to this browser in case the server is down
+function saveTick(id, checked) {
+  planChecks[id] = checked;
+  localStorage.setItem(planKey(), JSON.stringify(planChecks));
+  if (serverChecks) {
+    serverChecks[planRobot] = planChecks;
+  }
+  api("/api/checks", {robot: planRobot, checks: {[id]: checked}}).catch((e) => status("tick not saved on the Nano: " + e.message, true));
+}
+
+// loads the picked robot's ticks into the boxes
+function planLoad() {
+  // if the server answered use its ticks, otherwise this browser's
+  if (serverChecks) {
+    planChecks = {...(serverChecks[planRobot] || {})};
+  }
+  else {
+    planChecks = JSON.parse(localStorage.getItem(planKey()) || "{}");
+  }
+  $("#planBot").textContent = planRobot + " in bot";
+  $$(".plan details").forEach((d) => {
+    const box = d.querySelector("summary input");
+    box.checked = !!planChecks[d.dataset.id];
+    d.classList.toggle("done", box.checked);
+  });
+  $$("#constList tr").forEach((r) => {
+    const box = r.querySelector("input");
+    box.checked = !!planChecks["c:" + r.dataset.const];
+    r.classList.toggle("done", box.checked);
+  });
+  planProgress();
+  constProgress();
+}
 $$(".plan details").forEach((d) => {
   const box = d.querySelector("summary input");
-  box.checked = !!planChecks[d.dataset.id];
-  d.classList.toggle("done", box.checked);
   // a click on the box ticks it without opening or closing the test
   box.addEventListener("click", (e) => e.stopPropagation());
   box.addEventListener("change", () => {
-    planChecks[d.dataset.id] = box.checked;
-    localStorage.setItem("robotChecks", JSON.stringify(planChecks));
+    saveTick(d.dataset.id, box.checked);
     d.classList.toggle("done", box.checked);
     planProgress();
   });
 });
-planProgress();
+$("#planRobot").value = planRobot;
+$("#planRobot").addEventListener("change", () => {
+  planRobot = $("#planRobot").value;
+  localStorage.setItem("planRobot", planRobot);
+  planLoad();
+});
+
+// gets the server's ticks, copies over any this browser has that the server doesn't, then fills the boxes
+async function planStart() {
+  planLoad();
+  try {
+    serverChecks = await api("/api/checks");
+    for (const robot of ["15", "24"]) {
+      const key = robot === "15" ? "robotChecks" : "robotChecks" + robot;
+      const local = JSON.parse(localStorage.getItem(key) || "{}");
+      const server = serverChecks[robot] || {};
+      const missing = Object.fromEntries(Object.entries(local).filter(([id, on]) => on && !(id in server)));
+      // if this browser has ticks the server hasn't seen send them
+      if (Object.keys(missing).length) {
+        serverChecks[robot] = await api("/api/checks", {robot, checks: missing});
+      }
+    }
+  }
+  catch (e) {
+    serverChecks = null;
+    status("ticks are only saved in this browser, the Nano didn't answer: " + e.message, true);
+  }
+  planLoad();
+}
+planStart();
 
 // the saved theme, else the system's
 document.documentElement.dataset.theme = localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
@@ -706,11 +1006,24 @@ const FLAGS = {
   "frame-delay-us": ["Frame delay after sweep (us)", "0"],
   "start": ["Start pose (x,y,deg)", "last reset"],
   "end": ["Taped end pose (x,y,deg)", "none"],
+  "mount-a": ["Sensor A mount (x,y,deg)", "LIDAR_0_*"],
+  "mount-b": ["Sensor B mount (x,y,deg)", "LIDAR_1_*"],
+  "min-in": ["Object farther than (in)", "8"],
+  "min-width-deg": ["Object at least (deg wide)", "15"],
+  "still-margin-ms": ["Still before and after (ms)", "50"],
+  "still-in": ["Still: moved under (in)", "0.1"],
+  "still-deg": ["Still: turned under (deg)", "0.2"],
+  "search-in": ["Mount search ± (in)", "6"],
+  "search-step-in": ["Mount search step (in)", "3"],
+  "search-step-deg": ["Psi search step (deg)", "15"],
+  "max-jump-in": ["Max fit jump (in)", "6"],
+  "max-jump-deg": ["Max fit jump (deg)", "10"],
 };
-const TEXT_FLAGS = new Set(["map", "venue", "masks-deg", "masks-deg-1", "footprint", "ekf-log", "start", "end"]);
+const TEXT_FLAGS = new Set(["map", "venue", "masks-deg", "masks-deg-1", "footprint", "ekf-log", "start", "end", "mount-a", "mount-b"]);
 // the mount and self-filter flags every on-robot subcommand takes
-const ROBOT = ["mount-x", "mount-y", "mount-psi-deg", "masks-deg", "masks-deg-1", "footprint", "footprint-margin"];
+const ROBOT = ["mount-a", "mount-b", "mount-x", "mount-y", "mount-psi-deg", "masks-deg", "masks-deg-1", "footprint", "footprint-margin"];
 const COMMANDS = {
+  which: {flags: ["min-in", "near-in", "bin-deg", "min-share", "min-width-deg"], kind: "self", hint: "Which C1 is which. Record both at once with an object held 10 to 20 in from the one that should be sensor A, tick both runs. The run that saw the object gives that C1's port and serial, and both ports are saved to sensors.txt for the recorder.", defaults: {"near-in": "24", "bin-deg": "5", "min-share": "0.5"}},
   health: {flags: [], kind: "", hint: "Sweep rate, jitter, returns per sweep and link errors. Any run works, a long health run is best."},
   range: {flags: ["window-deg", "gate-in", "rmin", "rmax"], kind: "wall", hint: "Range bias and noise from wall runs with wall_in. Only returns near the taped wall are fitted. near = hit something in front of the wall, past = went through or over it."},
   bearing: {flags: ["window-deg"], kind: "bearing", hint: "The C1's bearing zero from the bearing run(s) only. Range runs measure how square the sensor was placed, not the C1."},
@@ -719,6 +1032,7 @@ const COMMANDS = {
   timing: {flags: ["psi-deg", ...ROBOT, "sweeps-per-run", "height", "map"], kind: "pose", hint: "Time per frame for each step and peak memory. Run the UI on the Nano for the real numbers."},
   voxel: {flags: ["psi-deg", ...ROBOT, "sweeps-per-run", "offset-in", "offset-deg", "height", "map"], kind: "pose", hint: "Ranks voxel settings by failures, error and time. Static scans only, a starting point."},
   mount: {flags: [...ROBOT, "sweeps-per-run", "passes", "tau", "height", "venue", "map"], kind: "robot", hint: "The sensor's mount x, y and psi from robot pose runs, one answer per sensor, A and B. Starts from the mount flags or LIDAR_n_*, a few inches and degrees off is fine. Needs 3+ runs at 2+ headings."},
+  spin: {flags: ["ekf-log", "start", ...ROBOT, "still-margin-ms", "still-in", "still-deg", "search-in", "search-step-in", "search-step-deg", "max-jump-in", "max-jump-deg", "tau", "height", "venue", "map"], kind: "robot", hint: "Mount x, y and psi without tape, from robot pose runs of a step-turn spin (8+ stops over a full turn) recorded while MPCController logged to the EKF log folder. The start heading must be squared, x and y only within a few inches. Tick both sensors' runs to check they agree."},
   cross: {flags: [...ROBOT, "sweeps-per-run", "tau", "height", "venue", "map"], kind: "robot", hint: "Both sensors at the same taped robot pose should put the robot in the same place. Pick robot pose runs from both sensors, one per sensor at each pose. A steady gap means a mount is off. The mount flags apply to both sensors."},
   height: {flags: ["psi-deg", ...ROBOT, "from", "to", "step", "sweeps-per-run", "tau", "venue", "map"], kind: "pose", hint: "Fits pose or robot pose runs against every map slice. The slice the runs are set to should land closest to the tape. If another does, the height is wrong or the C1 is tilted."},
   mask: {flags: [...ROBOT, "near-in", "margin-deg", "bin-deg", "min-share"], kind: "self", hint: "Bearing masks for returns within reach of the robot that the footprint doesn't drop, wedges with no returns, and the min range. Uses self-filter runs. Pass masks you already have to see what's still needed."},

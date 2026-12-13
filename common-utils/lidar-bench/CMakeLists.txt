@@ -34,6 +34,7 @@ add_executable(lidar_bench
     src/benchIcp.cpp
     src/benchMotion.cpp
     src/benchOdom.cpp
+    src/benchSetup.cpp
 )
 target_link_libraries(lidar_bench PRIVATE lidar_bench_common robotcore_lidar)
 target_compile_definitions(lidar_bench PRIVATE

@@ -104,7 +104,8 @@ double toRad(double deg);
 double toDeg(double rad);
 
 /**
- * @brief Reads every run folder in opts.runs. An on-robot run (isOnRobot()) whose sensor is LIDAR_n_INVERTED gets
+ * @brief Reads every run folder in opts.runs, or the last recording's from readLastRuns() in --runs (default ~/runs)
+ * if there are none. An on-robot run (isOnRobot()) whose sensor is LIDAR_n_INVERTED gets
  * its bearings reflected like LidarTransform, so everything after works in the robot's sensor frame.
  *
  * @param opts Parsed command line.
@@ -305,5 +306,7 @@ int cmdCross(const Options& opts);
 int cmdHeight(const Options& opts);
 int cmdMask(const Options& opts);
 int cmdLatency(const Options& opts);
+int cmdSpin(const Options& opts);
+int cmdWhich(const Options& opts);
 int cmdReplay(const Options& opts);
 int cmdView(const Options& opts);
