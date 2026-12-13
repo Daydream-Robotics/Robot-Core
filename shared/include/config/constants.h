@@ -106,6 +106,7 @@ constexpr double END_TOLERANCE = 0.5;
 
 constexpr int NANO_IMU_RATE_HZ = 100; // game rotation vector report rate requested from the chip (Hz)
 constexpr double NANO_IMU_HISTORY_SEC = 1.0; // how far back headingIncrement() can look (s)
+constexpr double NANO_IMU_HEADING_SCALE = 1.00396; // each heading change is multiplied by this, true turn / IMU turn from imu_turns (13 turns CW 1.00412, 12 turns CCW 1.00381, 15 in bot 2026-12-13)
 constexpr int NANO_IMU_MAX_READ_ERRORS = 10; // consecutive read errors before recover()
 constexpr int NANO_IMU_RESET_ATTEMPTS = 3; // chip resets tried in a row by recover() before giving up until the next error streak
 constexpr int NANO_IMU_POLL_HZ = 400; // how often the read thread checks for a packet, sample times are good to about half of 1 / this

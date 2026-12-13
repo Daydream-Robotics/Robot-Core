@@ -70,7 +70,7 @@ int main() {
             const int64_t tickUs = static_cast<int64_t>(PRINT_PERIOD_SEC * 1e6);
             if (imu.headingIncrement(now - tickUs, now)) {
                 lastUs = now;
-                std::printf("\rcounting from here, start turning now\n");
+                std::printf("\rcounting from here, start turning now                \n");
             }
             else {
                 std::printf("\rwaiting for the IMU, keep the robot still...   ");

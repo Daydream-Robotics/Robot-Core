@@ -636,9 +636,10 @@ void BNO085::addHeading(int64_t tUs, double yaw, uint8_t accuracy) {
     // quaternion, which the yaw formula separates out, so its yaw still turns the same way. a board on its edge
     // would need a mount rotation applied to the quaternion first
     yaw = -yaw;
-    // unwrap and add the short way around from the last yaw, so theta keeps counting past +-pi
+    // unwrap and add the short way around from the last yaw, so theta keeps counting past +-pi, scaled by
+    // NANO_IMU_HEADING_SCALE
     if (m_haveYaw) {
-        m_theta += utils::wrapAngle(yaw - m_lastYaw);
+        m_theta += NANO_IMU_HEADING_SCALE * utils::wrapAngle(yaw - m_lastYaw);
     }
     m_lastYaw = yaw;
     m_haveYaw = true;
