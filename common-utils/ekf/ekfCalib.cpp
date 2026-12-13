@@ -22,6 +22,7 @@
 
 #include "config/constants.h"
 #include "localization/ekf/log/ekfLogReader.hpp"
+#include "utils/mathHelpers.hpp"
 
 namespace {
 
@@ -90,7 +91,7 @@ bool fitImuStill(const EkfLog& log) {
 
     // overlapping Allan deviation of the rate at cluster sizes 1, 2, 4, ... up to a tenth of the run
     std::printf("imu_still: %.0f s, cycle %.1f ms, drift %.3f deg/min over the run\n\n", runSec, tau0 * 1e3,
-                (theta.back() - theta.front()) * 180.0 / M_PI / (runSec / 60.0));
+                (theta.back() - theta.front()) * 180.0 / utils::PI / (runSec / 60.0));
     std::printf("  %10s %14s %14s\n", "tau (s)", "adev (rad/s)", "adev (deg/s)");
     std::vector<std::pair<double, double>> curve;
     for (std::size_t m = 1; 10 * m <= n; m *= 2) {
@@ -102,7 +103,11 @@ bool fitImuStill(const EkfLog& log) {
         }
         const double adev = std::sqrt(sum / (2.0 * tau * tau * static_cast<double>(n - 2 * m)));
         curve.emplace_back(tau, adev);
-        std::printf("  %10.3f %14.3e %14.3e\n", tau, adev, adev * 180.0 / M_PI);
+        std::printf("  %10.3f %14.3e %14.3e\n", tau, adev, adev * 180.0 / utils::PI);
+    }
+    if (curve.empty()) {
+        std::printf("too few samples for Allan deviation\n");
+        return false;
     }
 
     // white noise: the curve at 1 s, interpolated in log-log between the cluster times around it
@@ -296,15 +301,15 @@ bool fitSpin(const EkfLog& log) {
             }
         }
     }
-    if (std::abs(dir[0].turned) + std::abs(dir[1].turned) < 2.0 * M_PI) {
+    if (std::abs(dir[0].turned) + std::abs(dir[1].turned) < 2.0 * utils::PI) {
         std::printf("the IMU turned less than one full turn\n");
         return false;
     }
 
     // a line through the origin, nothing if that source never had a reading
     const auto slope = [](double xy, double xx) { return xx > 0.0 ? xy / xx : NAN; };
-    std::printf("spin: IMU turned %+.1f deg clockwise and %+.1f deg counterclockwise\n\n", dir[0].turned * 180.0 / M_PI,
-                dir[1].turned * 180.0 / M_PI);
+    std::printf("spin: IMU turned %+.1f deg clockwise and %+.1f deg counterclockwise\n\n", dir[0].turned * 180.0 / utils::PI,
+                dir[1].turned * 180.0 / utils::PI);
     std::printf("  %-36s %12s %12s %12s\n", "", "clockwise", "counter", "both");
     std::printf("  %-36s %12.4f %12.4f %12.4f\n", "TRACK_WIDTH (in)", slope(dir[0].track, ttIme[0]),
                 slope(dir[1].track, ttIme[1]), slope(dir[2].track, ttIme[2]));

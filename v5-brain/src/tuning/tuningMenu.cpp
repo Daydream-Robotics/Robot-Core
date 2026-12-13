@@ -73,46 +73,34 @@ MenuState sendArmed() {
  */
 void onLeft() {
     const uint8_t last = static_cast<uint8_t>(TuningId::COUNT) - 1;
-    MenuState state;
+    std::lock_guard<pros::Mutex> lock(s_menuMutex);
 
-    {
-        std::lock_guard<pros::Mutex> lock(s_menuMutex);
-
-        // if it's on the first routine wrap to the last
-        if (s_shown <= 1) {
-            s_shown = last;
-        }
-        else {
-            --s_shown;
-        }
-
-        state = snapshot();
+    // if it's on the first routine wrap to the last
+    if (s_shown <= 1) {
+        s_shown = last;
+    }
+    else {
+        --s_shown;
     }
 
-    show(state);
+    show(snapshot());
 }
 
 /**
  * @brief Center screen button, arms the shown routine, or disarms if it's already armed.
  */
 void onCenter() {
-    MenuState state;
+    std::lock_guard<pros::Mutex> lock(s_menuMutex);
 
-    {
-        std::lock_guard<pros::Mutex> lock(s_menuMutex);
-
-        // if the shown routine is armed disarm it, else arm it
-        if (s_armed == s_shown) {
-            s_armed = 0;
-        }
-        else {
-            s_armed = s_shown;
-        }
-
-        state = sendArmed();
+    // if the shown routine is armed disarm it, else arm it
+    if (s_armed == s_shown) {
+        s_armed = 0;
+    }
+    else {
+        s_armed = s_shown;
     }
 
-    show(state);
+    show(sendArmed());
 }
 
 /**
@@ -120,23 +108,17 @@ void onCenter() {
  */
 void onRight() {
     const uint8_t last = static_cast<uint8_t>(TuningId::COUNT) - 1;
-    MenuState state;
+    std::lock_guard<pros::Mutex> lock(s_menuMutex);
 
-    {
-        std::lock_guard<pros::Mutex> lock(s_menuMutex);
-
-        // if it's on the last routine wrap to the first
-        if (s_shown >= last) {
-            s_shown = 1;
-        }
-        else {
-            ++s_shown;
-        }
-
-        state = snapshot();
+    // if it's on the last routine wrap to the first
+    if (s_shown >= last) {
+        s_shown = 1;
+    }
+    else {
+        ++s_shown;
     }
 
-    show(state);
+    show(snapshot());
 }
 
 }
@@ -149,16 +131,12 @@ void initialize(SerialLink& link) {
         return;
     }
 
-    // tell the Nano nothing is armed
-    MenuState state;
+    // tell the Nano nothing is armed and draw the menu
     {
         std::lock_guard<pros::Mutex> lock(s_menuMutex);
         s_link = &link;
-        state = sendArmed();
+        show(sendArmed());
     }
-
-    // draw the menu
-    show(state);
 
     // left, center and right screen buttons
     pros::lcd::register_btn0_cb(onLeft);
@@ -167,21 +145,15 @@ void initialize(SerialLink& link) {
 }
 
 void disarm() {
-    MenuState state;
+    std::lock_guard<pros::Mutex> lock(s_menuMutex);
 
-    {
-        std::lock_guard<pros::Mutex> lock(s_menuMutex);
-
-        // if nothing is armed there's nothing to send
-        if (s_armed == 0) {
-            return;
-        }
-
-        s_armed = 0;
-        state = sendArmed();
+    // if nothing is armed there's nothing to send
+    if (s_armed == 0) {
+        return;
     }
 
-    show(state);
+    s_armed = 0;
+    show(sendArmed());
 }
 
 }

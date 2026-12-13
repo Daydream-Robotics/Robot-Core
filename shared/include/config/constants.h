@@ -310,7 +310,7 @@ constexpr double EKF_CONSISTENCY_CONFIDENCE = 0.95; // two-sided confidence for 
 
 /* - - - - - - - - - - - - - - [TUNING] - - - - - - - - - - - - - - */
 // on-robot EKF tuning routines, armed on the brain's screen (v5-brain/src/tuning/) and run by the Nano in the
-// next auton (jetson-nano/src/tuning/, fits in common-utils/ekf/ekfCalib.cpp). PLACEHOLDERS until tried on the robot
+// next auton (jetson-nano/src/tuning/, fits in common-utils/ekf/ekfCalib.cpp). starting values unless noted
 
 constexpr bool TUNING_MENU_ENABLED = true; // false hides the brain's tuning menu, auton then always runs the paths
 constexpr int TUNING_LCD_LINE = 6; // brain screen line the menu is drawn on, the button hints go on the next one, below CASCADE_LCD_LINE and TOGGLE_LCD_LINE
