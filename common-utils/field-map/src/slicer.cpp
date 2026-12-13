@@ -579,6 +579,9 @@ std::vector<std::vector<Vec2>> sectionLoops(
         if (!(keyOf(chain.back(), KEY_QUANTUM_IN) == keyOf(chain.front(), KEY_QUANTUM_IN))) {
             while (auto prev = takeFrom(byEnd, chain.front(), false)) {
                 chain.push_front(*prev);
+                if (keyOf(chain.back(), KEY_QUANTUM_IN) == keyOf(chain.front(), KEY_QUANTUM_IN)) {
+                    break;
+                }
             }
         }
         chains.push_back(std::move(chain));
@@ -685,7 +688,7 @@ FieldSection sectionAt(const FieldModel& model, double zIn, const SlicerOptions&
         }
 
         // names are numbered by position, so they don't change when a loop keeps a different vertex count
-        std::sort(shapes.begin(), shapes.end(), [](const FieldShape& l, const FieldShape& r) {
+        std::stable_sort(shapes.begin(), shapes.end(), [](const FieldShape& l, const FieldShape& r) {
             return nameOrder(l) < nameOrder(r);
         });
         for (size_t i = 0; i < shapes.size(); ++i) {
