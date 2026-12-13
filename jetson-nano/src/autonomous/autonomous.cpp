@@ -11,9 +11,9 @@
 
 Autonomous::Autonomous(PathFollower& pathFollower, Mechanisms& mechanisms, const SerialLink& link, const std::vector<ALS_Path>& paths,
                        const std::vector<PathFlag>& flags, std::vector<AutonStep> routine, StartCallback onStart,
-                       HeadingIncrement headingIncrement)
+                       HeadingIncrement headingIncrement, TuningRunner* tuning)
     : m_pathFollower(pathFollower), m_mechanisms(mechanisms), m_link(link), m_onStart(std::move(onStart)),
-      m_headingIncrement(std::move(headingIncrement)), m_paths(paths), m_flags(flags), m_routine(std::move(routine)),
+      m_headingIncrement(std::move(headingIncrement)), m_tuning(tuning), m_paths(paths), m_flags(flags), m_routine(std::move(routine)),
       m_ticker(MPC_SAMPLE_PERIOD) {
     // if there's no routine run every path in order
     if (m_routine.empty()) {
@@ -386,11 +386,19 @@ void Autonomous::run() {
             m_onStart();
         }
         m_linkLost = false;
-        bool finished = true;
-        for (const AutonStep& s : m_routine) {
-            if (!runStep(s)) {
-                finished = false;
-                break;
+        bool finished = false;
+        // if the brain has a tuning routine armed run it instead of the routine steps
+        const std::optional<TuningId> tuningId = m_tuning ? m_tuning->armed() : std::nullopt;
+        if (tuningId) {
+            m_tuning->run(*tuningId, [this] { return autonOver(); });
+        }
+        else {
+            finished = true;
+            for (const AutonStep& s : m_routine) {
+                if (!runStep(s)) {
+                    finished = false;
+                    break;
+                }
             }
         }
         // if the last move was async let it finish

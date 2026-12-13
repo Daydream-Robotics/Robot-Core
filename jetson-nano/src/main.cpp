@@ -12,6 +12,7 @@
 #include "motion/pathFollower.hpp"
 #include "motion/pathing/paths.hpp"
 #include "protocol/serial.hpp"
+#include "tuning/tuningRunner.hpp"
 #include "utils/helpers.hpp"
 
 // The Nano runs everything: it reads the brain's STATE through SerialLink, runs the path
@@ -49,10 +50,13 @@ int main() {
     // the cascade, toggle and claw through their link groups
     Mechanisms mechanisms(link);
 
-    // runs autonRoutine() (src/autonomous/routine.cpp), reseeds main_ekf_ at the start pose when each auton starts
-    // the BNO085's heading change is only read by step::measureTrackWidth()
+    // runs the tuning routine armed on the brain's screen
+    TuningRunner tuning(link, ekfLoop, imu);
+
+    // runs autonRoutine() (src/autonomous/routine.cpp), reseeds main_ekf_ at the start pose when each auton starts,
+    // or runs an armed tuning routine instead. the BNO085's heading change is only read by step::measureTrackWidth()
     Autonomous autonomous(pathFollower, mechanisms, link, paths, pathFlags, autonRoutine(), ekfLoop.resetCallback(),
-                          [&imu](int64_t t0Us, int64_t t1Us) { return imu.headingIncrement(t0Us, t1Us); });
+                          [&imu](int64_t t0Us, int64_t t1Us) { return imu.headingIncrement(t0Us, t1Us); }, &tuning);
 
     installShutdownHandlers();
 

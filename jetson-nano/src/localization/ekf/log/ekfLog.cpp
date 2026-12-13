@@ -42,7 +42,7 @@ const char* ekfLogHeader(EkfLogStream stream) {
     switch (stream) {
         case EkfLogStream::SAMPLE:
             return "tNanoUs,stateSeq,imeRad,wheelRad,imeStepRad,wheelStepRad,positionDeg,positionsKnown,positionEpoch,omegaRadS,"
-                   "groupFlags,wheelFlags,status,lastRequestId,lastError,batteryMv,ctrlAxes,ctrlButtons,rxErrors";
+                   "groupFlags,wheelFlags,status,lastRequestId,lastError,batteryMv,ctrlAxes,ctrlButtons,rxErrors,tuningId";
         case EkfLogStream::HEADING:
             return "t0Us,t1Us,valid,dTheta";
         case EkfLogStream::INPUTS:
@@ -307,8 +307,8 @@ std::string EkfLogger::runDir(const std::string& root) {
     }
 }
 
-// 19 fields, ctrlAxes[4] counts as 4
-static_assert(utils::fieldCount<SerialLink::Sample>() == 22,
+// 20 fields, ctrlAxes[4] counts as 4
+static_assert(utils::fieldCount<SerialLink::Sample>() == 23,
               "SerialLink::Sample changed: update logSample(), the sample.csv header in ekfLogHeader() and readEkfLog()");
 
 void EkfLogger::logSample(const SerialLink::Sample& sample) {
@@ -337,10 +337,11 @@ void EkfLogger::logSample(const SerialLink::Sample& sample) {
     row += "," + std::to_string(sample.lastError);
     row += "," + std::to_string(sample.batteryMv);
 
-    // controller, then dropped frame count
+    // controller, dropped frame count, then the tuning routine armed on the brain
     row += "," + joinedString(sample.ctrlAxes);
     row += "," + std::to_string(sample.ctrlButtons);
     row += "," + std::to_string(sample.rxErrors);
+    row += "," + std::to_string(sample.tuningId);
 
     push(EkfLogStream::SAMPLE, std::move(row));
 }

@@ -12,6 +12,7 @@
 #include "motion/pathFollower.hpp"
 #include "motion/pathing/arclengthSplining.hpp"
 #include "protocol/serial.hpp"
+#include "tuning/tuningRunner.hpp"
 #include "utils/helpers.hpp"
 
 /**
@@ -35,10 +36,11 @@ class Autonomous {
          * @param routine steps to run in order, every autonomous period. empty runs every path in order
          * @param onStart called when each autonomous period starts, before the first step
          * @param headingIncrement IMU heading change for step::measureTrackWidth(), which is skipped without it
+         * @param tuning runs the routine armed on the brain's screen instead of the routine steps. nullptr for none
          */
         Autonomous(PathFollower& pathFollower, Mechanisms& mechanisms, const SerialLink& link, const std::vector<ALS_Path>& paths,
                    const std::vector<PathFlag>& flags, std::vector<AutonStep> routine, StartCallback onStart = {},
-                   HeadingIncrement headingIncrement = {});
+                   HeadingIncrement headingIncrement = {}, TuningRunner* tuning = nullptr);
 
         /**
          * @brief runs until shutdown is requested: waits for autonomous, runs every step, holds still until it ends
@@ -127,6 +129,7 @@ class Autonomous {
         const SerialLink& m_link; /**< competition state */
         StartCallback m_onStart; /**< called when autonomous starts */
         HeadingIncrement m_headingIncrement; ///< IMU heading change, for measureTrackWidth()
+        TuningRunner* m_tuning; /**< runs the brain's armed tuning routine, nullptr for none */
         const std::vector<ALS_Path>& m_paths; /**< paths, step::path() index order */
         const std::vector<PathFlag>& m_flags; /**< direction of each path */
         std::vector<AutonStep> m_routine; ///< steps, in run order

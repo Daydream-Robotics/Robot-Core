@@ -115,6 +115,7 @@ constexpr double END_TOLERANCE = 0.5;
 
 constexpr int NANO_IMU_RATE_HZ = 100; // game rotation vector report rate requested from the chip (Hz)
 constexpr double NANO_IMU_HISTORY_SEC = 1.0; // how far back headingIncrement() can look (s)
+constexpr double NANO_IMU_HEADING_SCALE = 1.00396; // each heading change is multiplied by this, true turn / IMU turn from imu_turns (13 turns CW 1.00412, 12 turns CCW 1.00381, 15 in bot 2026-12-13)
 constexpr int NANO_IMU_MAX_READ_ERRORS = 10; // consecutive read errors before recover()
 constexpr int NANO_IMU_RESET_ATTEMPTS = 3; // chip resets tried in a row by recover() before giving up until the next error streak
 constexpr int NANO_IMU_POLL_HZ = 400; // how often the read thread checks for a packet, sample times are good to about half of 1 / this
@@ -306,6 +307,43 @@ constexpr uint64_t EKF_LOG_MAX_BYTES = 300ull * 1024 * 1024; // one run folder s
 constexpr int EKF_LOG_FLUSH_MS = 200; // writer thread flushes the files at least this often (ms)
 constexpr int EKF_POSE_DOF = 3; // degrees of freedom of a pose measurement and of main_ekf_'s state (x, y, theta)
 constexpr double EKF_CONSISTENCY_CONFIDENCE = 0.95; // two-sided confidence for the NIS and NEES mean bounds
+
+/* - - - - - - - - - - - - - - [TUNING] - - - - - - - - - - - - - - */
+// on-robot EKF tuning routines, armed on the brain's screen (v5-brain/src/tuning/) and run by the Nano in the
+// next auton (jetson-nano/src/tuning/, fits in common-utils/ekf/ekfCalib.cpp). starting values unless noted
+
+constexpr bool TUNING_MENU_ENABLED = true; // false hides the brain's tuning menu, auton then always runs the paths
+constexpr int TUNING_LCD_LINE = 6; // brain screen line the menu is drawn on, the button hints go on the next one, below CASCADE_LCD_LINE and TOGGLE_LCD_LINE
+constexpr double TUNING_IMU_STILL_SEC = 600.0; // how long the IMU still test holds the robot still (s)
+constexpr int TUNING_DRIVE_MV = 6000; // drive voltage for the straight and spin routines (mV)
+constexpr double TUNING_DRIVE_SEC = 1.5; // how long each straight leg drives (s)
+constexpr int TUNING_REPEATS = 5; // legs per routine, the spin routine uses TUNING_SPIN_TURNS
+constexpr double TUNING_SETTLE_SEC = 1.0; // still time between legs, so each leg starts from rest (s)
+constexpr int TUNING_SLIP_MV[] = {3000, 6000, 9000, 12000}; // step voltages for the IME slip fit (mV)
+constexpr double TUNING_SLIP_STEP_SEC = 1.0; // how long each slip step drives (s)
+constexpr int TUNING_LATENCY_STEPS = 20; // voltage steps the latency probe sends
+constexpr int TUNING_LATENCY_MV = 4000; // latency probe step voltage (mV)
+constexpr int TUNING_SPIN_TURNS = 4; // full turns the spin routine makes each way
+constexpr int TUNING_SPIN_MV = 4000; // spin voltage until TUNING_SPIN_SLOW_DEG before the target (mV)
+constexpr double TUNING_SPIN_HOLD_TOL_DEG = 1.0; // during a hold the robot brakes within this of the target and steers back past it (deg)
+constexpr double TUNING_SPIN_HOLD_KP = 100.0; // hold steering voltage per degree off the target (mV/deg)
+constexpr int TUNING_SPIN_HOLD_MIN_MV = 2000; // smallest hold steering voltage, enough to turn the robot (1000 stalled 4 to 5 deg off on the 15 in bot) (mV)
+constexpr int TUNING_SPIN_HOLD_MAX_MV = 3000; // largest hold steering voltage (mV)
+constexpr double TUNING_SPIN_SLOW_DEG = 45.0; // the spin drops to TUNING_SPIN_SLOW_MV this far before its target (deg)
+constexpr int TUNING_SPIN_SLOW_MV = 2500; // spin voltage close to the target, so it stops near it (mV)
+constexpr double TUNING_SPIN_HOLD_SEC = 15.0; // hold time after each spin at the target heading, long enough to check the robot against the tile seam (s)
+constexpr double TUNING_SPIN_TIMEOUT_SEC = 30.0; // the spin stops early if one way takes longer than this (s)
+constexpr double TUNING_SPIN_IMU_GAP_SEC = 0.5; // the spin stops early if the IMU has no heading for this long (s)
+constexpr double TUNING_TRACKING_SLOW_IN = 3.0; // tracking_repeat's back leg drops to TUNING_TRACKING_SLOW_MV this far before the start reading (in)
+constexpr int TUNING_TRACKING_SLOW_MV = 2500; // tracking_repeat's back leg voltage close to the start reading (mV)
+constexpr double TUNING_TRACKING_TIMEOUT_SEC = 10.0; // tracking_repeat stops early if a back leg takes longer than this (s)
+constexpr double TUNING_TRACKING_MIN_OUT_IN = 1.0; // tracking_repeat stops if a forward leg moves the parallel wheel forward by this or less (in)
+constexpr double TUNING_LATENCY_TIMEOUT_SEC = 0.5; // a latency step that hasn't moved the wheels by then is skipped (s)
+constexpr double TUNING_LATENCY_MOVE_RAD = 0.002; // drive IME change on either side that counts as moving (rad of output shaft)
+constexpr double TUNING_LATENCY_DRIVE_SEC = 0.2; // how long a latency step keeps driving once it moved (s)
+constexpr double TUNING_LATENCY_BRAKE_SEC = 0.3; // how long a latency step brakes before driving back to its start reading (s)
+constexpr double TUNING_LATENCY_MIN_OUT_IN = 0.25; // latency stops if a step moves the parallel wheel forward by this or less (in)
+constexpr double TUNING_STOP_GO_SEC = 0.4; // fwd_rev_stop_go's short drives and stops each last this long (s)
 
 
 /* - - - - - - - - - - - - - - [LIDAR] - - - - - - - - - - - - - - */

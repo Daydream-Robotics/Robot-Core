@@ -140,7 +140,7 @@ namespace packets {
         uint8_t flags; ///< bit0 = reversed
     };
 
-    /// @brief state fixed part (30 bytes). followed by GroupState[nGroups] and RotationState[nRotations]
+    /// @brief state fixed part (31 bytes). followed by GroupState[nGroups] and RotationState[nRotations]
     struct StateFixed {
         uint32_t tUs; ///< brain µs clock, taken after device reads, just before sending. wraps every ~71.6 min
         uint32_t cmdAgeUs; ///< µs from the end of the last valid command to tUs. NO_COMMAND = none since config
@@ -155,6 +155,7 @@ namespace packets {
         int8_t ctrlAxes[4]; ///< master controller LX, LY, RX, RY, −127..127
         uint16_t ctrlButtons; ///< bits 0–11: L1 L2 R1 R2 up down left right X B Y A
         uint16_t rxErrors; ///< running count of frames the brain dropped. wraps
+        uint8_t tuningId; ///< TuningId armed on the brain's screen. 0 = none
         uint8_t nGroups;
         uint8_t nRotations;
     };
@@ -197,7 +198,7 @@ namespace packets {
 
     // layout checks: fail the build if packing or a field type changes a wire size
     static_assert(sizeof(ConfigFixed) == 13 && sizeof(GroupCfg) == 11 && sizeof(RotationCfg) == 2);
-    static_assert(sizeof(StateFixed) == 30 && sizeof(GroupState) == 13 && sizeof(RotationState) == 5);
+    static_assert(sizeof(StateFixed) == 31 && sizeof(GroupState) == 13 && sizeof(RotationState) == 5);
     static_assert(sizeof(CommandFixed) == 17 && sizeof(GroupCmd) == 7);
     static_assert(sizeof(float) == 4, "float fields must be IEEE-754 binary32");
 
