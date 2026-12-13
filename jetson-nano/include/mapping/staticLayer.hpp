@@ -24,10 +24,11 @@ public:
     /**
      * @brief Loads the field slice at one scan height, applies the venue offsets and samples every shape.
      *
-     * The current map is only replaced if the whole slice loads.
+     * The current map is only replaced if the whole slice loads. If it doesn't load the reason is logged to stderr.
      *
      * @param fieldFile 3D field YAML from field_map_tool build, or a single 2D map from slice (height is then unused).
-     * @param overrideFile Venue offsets YAML, or "" for none.
+     * @param overrideFile Venue offsets YAML, or "" for none. Offsets move walls only, a name that isn't a wall of
+     * the slice fails the load.
      * @param scanHeightIn Scan plane height above the tiles (in), picks the slice with z_min <= height < z_max.
      * @param voxelSizeIn Grid cell size (in).
      * @param spacingIn Largest gap between samples (in), at most voxelSizeIn / 2.

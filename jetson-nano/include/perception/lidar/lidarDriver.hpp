@@ -23,7 +23,7 @@ struct LidarConfig {
     uint64_t latencyUs = 0;       // calibrate on the actual UART; zero = uncalibrated
     uint64_t timeoutUs = 500000; // no data or sync for 0.5 s -> recovery
     std::size_t minPoints = 50;   // tune after measuring your sensor's valid return count
-    uint64_t startupGraceUs = 5000000; // allow motor spin-up before timeout checks
+    uint64_t startupGraceUs = 6000000; // allow motor spin-up before timeout checks, the slowest cold start was 3.68 s
     uint64_t retryBackoffUs = 500000;  // delay between reconnection attempts
     int readThreadPriority = 70;       // Linux SCHED_FIFO priority, 0 disables elevation
     std::string expectedSerial; // optional C1 serial, 32 hex digits (not the USB adapter ID)

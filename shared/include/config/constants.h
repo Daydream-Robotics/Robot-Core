@@ -310,13 +310,17 @@ constexpr double LIDAR_FOOTPRINT_LEFT_IN = 9.0;
 constexpr double LIDAR_FOOTPRINT_RIGHT_IN = 9.0;
 constexpr double LIDAR_FOOTPRINT_MARGIN_IN = 1.0; // extra clearance around the footprint (in)
 
-// C1 usable range (in), TODO: measure on hardware
-constexpr double LIDAR_R_MIN_IN = 2.0;
+// C1 usable range (in), 2.5 drops the standoffs around each C1
+constexpr double LIDAR_R_MIN_IN = 2.5;
 
 constexpr double LIDAR_MASK_EPSILON_RAD = 1e-12; // tolerance on bearing mask edges (rad)
 
+// bearings each C1 sees the robot on, {start, end} in the sensor frame (deg, CW+), clockwise from start to end, may wrap across 180
+constexpr double LIDAR_0_MASKS_DEG[][2] = {{-135.0, -96.0}, {-91.0, -78.0}, {173.0, -161.0}}; // sensor A, front-right C1
+constexpr double LIDAR_1_MASKS_DEG[][2] = {{-122.0, -117.0}, {-107.0, -95.0}, {-89.0, -80.0}, {-70.0, -62.0}, {170.0, -166.0}}; // sensor B, back-left C1
+
 // driver sweep building and sync fit
-constexpr std::size_t LIDAR_MAX_SCAN_SAMPLES = 4096; // most samples kept in one sweep
+constexpr std::size_t LIDAR_MAX_SCAN_SAMPLES = 1024; // most samples kept in one sweep, the robot health runs needed 764
 constexpr std::size_t LIDAR_SYNC_FIT_WINDOW = 16; // sync times fitted over this many sweeps, ~1.6 s at 10 Hz
 constexpr double LIDAR_SYNC_MAX_SLOPE_ERROR = 0.02; // fitted sample period must stay this close to us_per_sample (fraction)
 constexpr double LIDAR_SYNC_RESYNC_US = 3000.0; // resync after two early or two late observations beyond this tolerance (us)
@@ -326,14 +330,14 @@ constexpr double LIDAR_0_X_IN = -4.0;
 constexpr double LIDAR_0_Y_IN = 6.0;
 constexpr bool LIDAR_0_INVERTED = false; // true when mounted upside down
 constexpr double LIDAR_0_PSI_RAD = 0.0; // mount yaw plus the C1's 0 deg offset, check with a target on the left (should read bearing −90 deg)
-constexpr double LIDAR_0_HEIGHT_IN = 1.5; // scan plane height, below the field wall top 
+constexpr double LIDAR_0_HEIGHT_IN = 5.55; // scan plane height from the tile top, below the field wall top, measured 5.5 to 5.6 in on the 15 in bot
 
 // sensor B mount (LidarSensor::B), robot frame, x sideways (+X at heading 0), y forward (+Y at heading 0), yaw CW+, TODO: measure, placeholder values
 constexpr double LIDAR_1_X_IN = 4.0;
 constexpr double LIDAR_1_Y_IN = 6.0;
 constexpr bool LIDAR_1_INVERTED = false; // true when mounted upside down
 constexpr double LIDAR_1_PSI_RAD = 0.0; // mount yaw plus the C1's 0 deg offset, check with a target on the left (should read bearing −90 deg)
-constexpr double LIDAR_1_HEIGHT_IN = 1.5; // scan plane height, below the field wall top
+constexpr double LIDAR_1_HEIGHT_IN = 5.55; // scan plane height from the tile top, below the field wall top, measured 5.5 to 5.6 in on the 15 in bot
 
 // both scans are merged and matched against one static map slice, so the mounts have to be at the same height
 static_assert(LIDAR_0_HEIGHT_IN == LIDAR_1_HEIGHT_IN, "both LiDARs must be at the same height");
@@ -361,7 +365,8 @@ constexpr double LIDAR_STATIC_MAX_SAMPLES = 100000.0; // most points one wall or
 constexpr double LIDAR_STATIC_VOXEL_IN = 1.0; // static map grid cell size (in), its nearest-distance table reaches max(LIDAR_TAU_MAX, LIDAR_RELOC_TAU_IN) plus a cell
 constexpr int64_t LIDAR_STATIC_MAX_GRID_CELLS = 1000000; // most cells the static map grid can have, load fails past it. the field is about 30000 at 1 in cells
 constexpr double LIDAR_STATIC_SPACING_IN = 0.5; // largest gap between static map samples (in)
-constexpr double LIDAR_STATIC_EDGE_WARN_IN = 1.0; // load warns if the scan height is this close to its slice's edge (in), tilt may see the next slice
+constexpr double LIDAR_STATIC_EDGE_WARN_IN = 1.0; // load and field_map_tool slice warn if the scan height is this close to its slice's edge (in), mount height error may see the next slice
+constexpr double LIDAR_STATIC_TILT_WARN_DEG = 0.5; // load warns if a scan plane tilted this much leaves its slice within LIDAR_R_MAX (deg), TODO: measure the mount tilt
 constexpr const char* LIDAR_STATIC_MAP_FILE = "config/field_3d_2026_2027.yaml"; // 3D static field map, loaded as the slice at the LiDAR height, relative to where the program runs
 constexpr const char* LIDAR_STATIC_VENUE_FILE = ""; // venue wall offsets (config/field_overrides/<venue>.yaml), "" for none
 

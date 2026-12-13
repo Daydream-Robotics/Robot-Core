@@ -25,4 +25,4 @@ Everything the LiDAR code assumes about the EKFs. The LiDAR code only talks to t
 
 - **A5:** measure the LiDAR mounts and footprint from the odometry's tracking center and update the `[LIDAR]` constants.
 - **A9:** measure the latency from sweep end to `submitLidarMeasurement()` on the robot.
-- **Time types:** the EKFs and `EkfInterface` use `int64_t` us, `LidarDriver` (`stampUs`) and `PoseBuffer` use `uint64_t` us. Cast at the boundary for now, make them match later.
+- **Time types:** the EKFs, `EkfInterface` and `PoseBuffer` use `int64_t` us, `LidarDriver` (`stampUs` in `lidarTypes.hpp`) uses `uint64_t` us. Cast at the boundary for now, make them match later.
