@@ -330,14 +330,14 @@ constexpr double LIDAR_0_X_IN = -4.0;
 constexpr double LIDAR_0_Y_IN = 6.0;
 constexpr bool LIDAR_0_INVERTED = false; // true when mounted upside down
 constexpr double LIDAR_0_PSI_RAD = 0.0; // mount yaw plus the C1's 0 deg offset, check with a target on the left (should read bearing −90 deg)
-constexpr double LIDAR_0_HEIGHT_IN = 1.5; // scan plane height, below the field wall top 
+constexpr double LIDAR_0_HEIGHT_IN = 5.55; // scan plane height from the tile top, below the field wall top, measured 5.5 to 5.6 in on the 15 in bot
 
 // sensor B mount (LidarSensor::B), robot frame, x sideways (+X at heading 0), y forward (+Y at heading 0), yaw CW+, TODO: measure, placeholder values
 constexpr double LIDAR_1_X_IN = 4.0;
 constexpr double LIDAR_1_Y_IN = 6.0;
 constexpr bool LIDAR_1_INVERTED = false; // true when mounted upside down
 constexpr double LIDAR_1_PSI_RAD = 0.0; // mount yaw plus the C1's 0 deg offset, check with a target on the left (should read bearing −90 deg)
-constexpr double LIDAR_1_HEIGHT_IN = 1.5; // scan plane height, below the field wall top
+constexpr double LIDAR_1_HEIGHT_IN = 5.55; // scan plane height from the tile top, below the field wall top, measured 5.5 to 5.6 in on the 15 in bot
 
 // both scans are merged and matched against one static map slice, so the mounts have to be at the same height
 static_assert(LIDAR_0_HEIGHT_IN == LIDAR_1_HEIGHT_IN, "both LiDARs must be at the same height");
