@@ -940,6 +940,7 @@ int cmdMask(const Options& opts) {
     const double marginDeg = opts.number("margin-deg", 2.0);
     const double binDeg = std::max(0.25, opts.number("bin-deg", 1.0));
     const double minShare = opts.number("min-share", 0.05);
+    const double rMin = opts.number("rmin", LIDAR_R_MIN_IN);
     const std::size_t bins = static_cast<std::size_t>(std::lround(360.0 / binDeg));
     const Footprint& foot = bench.footprint();
 
@@ -963,8 +964,8 @@ int cmdMask(const Options& opts) {
     const auto wrapDeg = [](double deg) { return toDeg(utils::wrapAngle(toRad(deg))); };
 
     std::printf("footprint front %.2f rear %.2f left %.2f right %.2f, margin %.2f in. returns closer than %.1f in count as "
-                "the robot\n",
-                foot.frontIn, foot.rearIn, foot.leftIn, foot.rightIn, foot.marginIn, nearIn);
+                "the robot, closer than --rmin %.2f in are left out like the robot does\n",
+                foot.frontIn, foot.rearIn, foot.leftIn, foot.rightIn, foot.marginIn, nearIn, rMin);
     if (opts.has("masks-deg") || opts.has("masks-deg-1")) {
         std::printf("masks from --masks-deg and --masks-deg-1 are applied first, the masks below are the ones still needed\n");
     }
@@ -996,6 +997,11 @@ int cmdMask(const Options& opts) {
                     }
                     const std::size_t b = binOf(p.bearingRad);
                     hasAny[b] = 1;
+
+                    // if the return is closer than --rmin skip it, the robot drops those before the masks
+                    if (p.rangeIn < rMin) {
+                        continue;
+                    }
                     const Eigen::Vector2d robot = robotPoint(mount, p);
                     const bool inFoot = insideFootprint(foot, robot);
                     bool masked = false;
@@ -1141,7 +1147,13 @@ int cmdMask(const Options& opts) {
         // distance from the sensor to the nearest footprint edge
         const double edge = std::min({foot.rightIn + foot.marginIn - mount.x, mount.x + foot.leftIn + foot.marginIn,
                                       foot.frontIn + foot.marginIn - mount.y, mount.y + foot.rearIn + foot.marginIn});
-        if (edge <= 0.0) {
+        const bool footprintOff = foot.frontIn + foot.rearIn + foot.marginIn <= 0.0 &&
+                                  foot.leftIn + foot.rightIn + foot.marginIn <= 0.0;
+        if (footprintOff) {
+            std::printf("footprint off, closest return past --rmin (%.2f in) and outside the masks %.2f in\n", rMin,
+                        closestReal);
+        }
+        else if (edge <= 0.0) {
             std::printf("WARNING: the sensor is outside the footprint, check the mount and LIDAR_FOOTPRINT_*\n");
         }
         else {
