@@ -270,12 +270,18 @@ constexpr int TUNING_LCD_LINE = 5; // brain screen line the menu is drawn on, th
 constexpr double TUNING_IMU_STILL_SEC = 600.0; // how long the IMU still test holds the robot still (s)
 constexpr int TUNING_DRIVE_MV = 6000; // drive voltage for the straight and spin routines (mV)
 constexpr double TUNING_DRIVE_SEC = 1.5; // how long each straight leg drives (s)
-constexpr int TUNING_REPEATS = 5; // legs or spins per routine
+constexpr int TUNING_REPEATS = 5; // legs per routine, the spin routine uses TUNING_SPIN_TURNS
 constexpr double TUNING_SETTLE_SEC = 1.0; // still time between legs, so each leg starts from rest (s)
 constexpr int TUNING_SLIP_MV[] = {3000, 6000, 9000, 12000}; // step voltages for the IME slip fit (mV)
 constexpr double TUNING_SLIP_STEP_SEC = 1.0; // how long each slip step drives (s)
 constexpr int TUNING_LATENCY_STEPS = 20; // voltage steps the latency probe sends
 constexpr int TUNING_LATENCY_MV = 4000; // latency probe step voltage (mV)
+constexpr int TUNING_SPIN_TURNS = 4; // full turns the spin routine makes each way
+constexpr double TUNING_SPIN_SLOW_DEG = 45.0; // the spin drops to TUNING_SPIN_SLOW_MV this far before its target (deg)
+constexpr int TUNING_SPIN_SLOW_MV = 2500; // spin voltage close to the target, so it stops near it (mV)
+constexpr double TUNING_SPIN_HOLD_SEC = 15.0; // still time after each spin, long enough to check the robot against the tile seam (s)
+constexpr double TUNING_SPIN_TIMEOUT_SEC = 30.0; // the spin stops early if one way takes longer than this (s)
+constexpr double TUNING_SPIN_IMU_GAP_SEC = 0.5; // the spin stops early if the IMU has no heading for this long (s)
 
 
 /* - - - - - - - - - - - - - - [LIDAR] - - - - - - - - - - - - - - */

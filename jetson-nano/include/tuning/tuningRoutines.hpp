@@ -4,6 +4,7 @@
 #include <functional>
 
 #include "localization/ekf/ekfLoop.hpp"
+#include "localization/imu/headingSource.hpp"
 #include "protocol/serial.hpp"
 #include "tuning/tuningIds.hpp"
 
@@ -13,6 +14,7 @@
 struct TuningContext {
     SerialLink& link; ///< drive commands and the brain's samples
     EkfLoop& ekf; ///< both EKFs, logged to the run folder while the brain is enabled
+    const HeadingSource& imu; ///< the BNO085's heading increments, for routines that turn to a heading
     std::function<bool()> over; ///< true once the autonomous period is over or shutdown was requested
 };
 
@@ -50,7 +52,10 @@ bool tuneImuStill(TuningContext& ctx);
 bool tuneTrackingRepeat(TuningContext& ctx);
 
 /**
- * @brief Spins in place TUNING_REPEATS times each way for the track width and the IMU against the wheels.
+ * @brief Spins TUNING_SPIN_TURNS turns clockwise and back by the IMU heading, holding still after each way.
+ *
+ * Prints the IMU heading at each hold. The robot should be back on its start mark both times, how far off it
+ * is shows the IMU's heading scale error. The log is also fit for the track width and the IMU against the wheels.
  *
  * @param ctx What the routine drives and watches.
  * @return bool false if it stopped early.

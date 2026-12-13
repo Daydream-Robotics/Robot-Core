@@ -1,6 +1,12 @@
 #include "tuning/tuningRoutines.hpp"
 
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <iomanip>
+#include <iostream>
 #include <iterator>
+#include <optional>
 
 #include "config/constants.h"
 #include "utils/helpers.hpp"
@@ -53,6 +59,154 @@ bool driveFor(TuningContext& ctx, int leftMv, int rightMv, double seconds) {
     return true;
 }
 
+/**
+ * @brief Current Nano steady_clock time, the same clock as the IMU history.
+ *
+ * @return int64_t Time (us).
+ */
+int64_t nowUs() {
+    return std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+/**
+ * @class ImuTurn
+ * @brief Adds up the IMU heading increments since it was made, without wrapping at 360 deg.
+ */
+class ImuTurn {
+public:
+    /**
+     * @param imu Heading increments to add up.
+     */
+    explicit ImuTurn(const HeadingSource& imu) : m_imu(imu), m_lastUs(nowUs()) {}
+
+    /**
+     * @brief Adds the increment from the last update to now.
+     *
+     * @return bool false if the IMU has had no heading for TUNING_SPIN_IMU_GAP_SEC.
+     */
+    bool update() {
+        const int64_t now = nowUs();
+        const std::optional<double> step = m_imu.headingIncrement(m_lastUs, now);
+
+        // if there's no increment keep the last time so the next update covers the gap
+        if (!step) {
+            return static_cast<double>(now - m_lastUs) * 1e-6 < TUNING_SPIN_IMU_GAP_SEC;
+        }
+
+        m_turnedRad += *step;
+        m_lastUs = now;
+        return true;
+    }
+
+    /**
+     * @brief Heading turned since this was made, CW+.
+     *
+     * @return double Turned (deg).
+     */
+    double deg() const {
+        return m_turnedRad * 180.0 / M_PI;
+    }
+
+private:
+    const HeadingSource& m_imu; ///< heading increments
+    int64_t m_lastUs; ///< end of the last increment added (us)
+    double m_turnedRad = 0.0; ///< heading turned so far, CW+ (rad)
+};
+
+/**
+ * @brief Holds the drive still for a time while turn keeps adding up the IMU heading.
+ *
+ * @param ctx What the routine drives and watches.
+ * @param turn Heading turned so far.
+ * @param seconds How long to hold (s).
+ * @return bool false if ctx.over() turned true or the IMU stopped giving a heading.
+ */
+bool holdStill(TuningContext& ctx, ImuTurn& turn, double seconds) {
+    Ticker ticker(MPC_SAMPLE_PERIOD);
+    const int ticks = static_cast<int>(seconds / MPC_SAMPLE_PERIOD);
+
+    for (int i = 0; i < ticks; ++i) {
+        if (ctx.over()) {
+            stopDrive(ctx);
+            return false;
+        }
+        if (!turn.update()) {
+            stopDrive(ctx);
+            std::cout << "Spin: the IMU stopped giving a heading" << std::endl;
+            return false;
+        }
+        driveTank(ctx, 0, 0);
+        ticker.wait();
+    }
+
+    return true;
+}
+
+/**
+ * @brief Spins in place until turn reaches a heading, slowing to TUNING_SPIN_SLOW_MV for the last TUNING_SPIN_SLOW_DEG.
+ *
+ * @param ctx What the routine drives and watches.
+ * @param turn Heading turned so far.
+ * @param targetDeg Heading to stop at, in turn's frame, CW+ (deg).
+ * @return bool false if ctx.over() turned true, the IMU stopped giving a heading or it took longer than TUNING_SPIN_TIMEOUT_SEC.
+ */
+bool spinTo(TuningContext& ctx, ImuTurn& turn, double targetDeg) {
+    Ticker ticker(MPC_SAMPLE_PERIOD);
+    const int maxTicks = static_cast<int>(TUNING_SPIN_TIMEOUT_SEC / MPC_SAMPLE_PERIOD);
+
+    // if the target is clockwise of the heading turn clockwise, otherwise counterclockwise
+    int dir;
+    if (targetDeg > turn.deg()) {
+        dir = 1;
+    }
+    else {
+        dir = -1;
+    }
+    const double startDeg = turn.deg();
+
+    for (int i = 0; i < maxTicks; ++i) {
+        if (ctx.over()) {
+            stopDrive(ctx);
+            return false;
+        }
+        if (!turn.update()) {
+            stopDrive(ctx);
+            std::cout << "Spin: the IMU stopped giving a heading" << std::endl;
+            return false;
+        }
+
+        // if the IMU turns the other way by more than TUNING_SPIN_SLOW_DEG stop
+        if ((turn.deg() - startDeg) * dir < -TUNING_SPIN_SLOW_DEG) {
+            stopDrive(ctx);
+            std::cout << "Spin: the IMU turned the wrong way, check NANO_IMU_YAW_SIGN and the drive directions" << std::endl;
+            return false;
+        }
+
+        // if the target is reached stop
+        const double remainingDeg = (targetDeg - turn.deg()) * dir;
+        if (remainingDeg <= 0.0) {
+            stopDrive(ctx);
+            return true;
+        }
+
+        // full voltage until TUNING_SPIN_SLOW_DEG before the target, then slow, left forward turns clockwise
+        int mv;
+        if (remainingDeg > TUNING_SPIN_SLOW_DEG) {
+            mv = TUNING_DRIVE_MV;
+        }
+        else {
+            mv = TUNING_SPIN_SLOW_MV;
+        }
+        driveTank(ctx, dir * mv, -dir * mv);
+        ticker.wait();
+    }
+
+    stopDrive(ctx);
+    std::cout << "Spin: didn't reach " << targetDeg << " deg in " << TUNING_SPIN_TIMEOUT_SEC << " s" << std::endl;
+    return false;
+}
+
 }
 
 bool tuneImuStill(TuningContext& ctx) {
@@ -71,10 +225,39 @@ bool tuneTrackingRepeat(TuningContext& ctx) {
 }
 
 bool tuneSpin(TuningContext& ctx) {
-    // TODO(#193): 1. spin TUNING_REPEATS times one way with driveTank(ctx, mv, -mv), settling between
-    // TODO(#193): 2. the same the other way
     // fit: wheel heading against IMU heading -> TRACK_WIDTH, PARALLEL_TRACKING_WHEEL_OFFSET, PERPENDICULAR_TRACKING_WHEEL_OFFSET
-    (void)ctx;
+    // check: the robot back on its start mark after each way -> the IMU heading scale
+    const double turnsDeg = 360.0 * TUNING_SPIN_TURNS;
+    ImuTurn turn(ctx.imu);
+    std::cout << std::fixed << std::setprecision(2);
+
+    // start from rest
+    if (!holdStill(ctx, turn, TUNING_SETTLE_SEC)) {
+        return false;
+    }
+
+    // clockwise to TUNING_SPIN_TURNS turns, then hold so the start mark can be checked
+    if (!spinTo(ctx, turn, turn.deg() + turnsDeg)) {
+        return false;
+    }
+    std::cout << "Spin: clockwise done, the IMU turned " << turn.deg() << " deg of " << turnsDeg
+              << ", check the robot against its start mark now" << std::endl;
+    if (!holdStill(ctx, turn, TUNING_SPIN_HOLD_SEC)) {
+        return false;
+    }
+    std::cout << "Spin: still after " << TUNING_SPIN_HOLD_SEC << " s, the IMU says " << turn.deg() << " deg" << std::endl;
+
+    // counterclockwise back to 0, then hold again
+    if (!spinTo(ctx, turn, 0.0)) {
+        return false;
+    }
+    std::cout << "Spin: counterclockwise done, the IMU is at " << turn.deg()
+              << " deg from the start, check the robot against its start mark now" << std::endl;
+    if (!holdStill(ctx, turn, TUNING_SPIN_HOLD_SEC)) {
+        return false;
+    }
+    std::cout << "Spin: still after " << TUNING_SPIN_HOLD_SEC << " s, the IMU says " << turn.deg() << " deg" << std::endl;
+    std::cout << std::defaultfloat;
     return true;
 }
 

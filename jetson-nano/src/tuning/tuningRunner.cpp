@@ -5,8 +5,8 @@
 
 #include "tuning/tuningRoutines.hpp"
 
-TuningRunner::TuningRunner(SerialLink& link, EkfLoop& ekf)
-    : m_link(link), m_ekf(ekf) {}
+TuningRunner::TuningRunner(SerialLink& link, EkfLoop& ekf, const HeadingSource& imu)
+    : m_link(link), m_ekf(ekf), m_imu(imu) {}
 
 std::optional<TuningId> TuningRunner::armed() const {
     // if no state has arrived from the brain nothing is armed
@@ -50,7 +50,7 @@ bool TuningRunner::run(TuningId id, std::function<bool()> over) {
     std::cout << "Tuning: " << name << " started, tunes " << entry->tunes << std::endl;
 
     // run it, then stop the drive in case it stopped early with a voltage set
-    TuningContext ctx{m_link, m_ekf, std::move(over)};
+    TuningContext ctx{m_link, m_ekf, m_imu, std::move(over)};
     const bool finished = entry->run(ctx);
     stopDrive(ctx);
 

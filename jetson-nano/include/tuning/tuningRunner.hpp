@@ -4,6 +4,7 @@
 #include <optional>
 
 #include "localization/ekf/ekfLoop.hpp"
+#include "localization/imu/headingSource.hpp"
 #include "protocol/serial.hpp"
 #include "tuning/tuningIds.hpp"
 
@@ -19,8 +20,9 @@ public:
     /**
      * @param link Brain link, read for the armed id and used for the drive.
      * @param ekf Both EKFs, handed to the routines.
+     * @param imu BNO085 heading increments, handed to the routines.
      */
-    TuningRunner(SerialLink& link, EkfLoop& ekf);
+    TuningRunner(SerialLink& link, EkfLoop& ekf, const HeadingSource& imu);
 
     /**
      * @brief The routine armed on the brain, from the newest sample.
@@ -41,4 +43,5 @@ public:
 private:
     SerialLink& m_link; ///< armed id and drive
     EkfLoop& m_ekf; ///< handed to the routines
+    const HeadingSource& m_imu; ///< handed to the routines
 };

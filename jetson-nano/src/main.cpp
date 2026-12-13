@@ -48,7 +48,7 @@ int main() {
     PathFollower pathFollower(mpc, link, ekfLoop.poseSource());
 
     // runs the tuning routine armed on the brain's screen
-    TuningRunner tuning(link, ekfLoop);
+    TuningRunner tuning(link, ekfLoop, imu);
 
     // reseeds main_ekf_ at the start pose when each auton starts, runs an armed tuning routine instead of the paths
     Autonomous autonomous(pathFollower, link, paths, pathFlags, ekfLoop.resetCallback(), &tuning);
