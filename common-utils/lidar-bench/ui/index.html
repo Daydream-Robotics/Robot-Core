@@ -756,7 +756,7 @@ const CONSTS = [
 $("#constList").innerHTML = CONSTS.map(([group, rows]) =>
   `<h3>${esc(group)}</h3><table class="ctab"><tbody>` + rows.map(([name, value, kind, how]) =>
     `<tr data-const="${name}"><td><input type="checkbox"></td><td><code>${name}</code></td><td class="num">${esc(value)}</td>` +
-    `<td><span class="tag${kind === "keep" ? "" : " ctag-" + kind}">${kind}</span></td><td>${/^\d/.test(how) ? "test " : ""}${esc(how)}</td></tr>`
+    `<td><span class="tag${kind === "keep" ? "" : " ctag-" + kind}">${kind}</span></td><td>${kind !== "keep" && /^\d/.test(how) ? "test " : ""}${esc(how)}</td></tr>`
   ).join("") + "</tbody></table>").join("");
 function constProgress() {
   const all = $$("#constList tr");
