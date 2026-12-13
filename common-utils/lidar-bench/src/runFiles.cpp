@@ -205,9 +205,51 @@ std::optional<Run> readRun(const std::string& dir, bool withSweeps) {
 }
 
 bool writeMeta(const std::string& dir, const RunMeta& meta) {
-    std::ofstream file(dir + "/meta.txt");
-    for (const auto& [key, value] : meta.values) {
+    return writeKeyValues(dir + "/meta.txt", meta.values);
+}
+
+std::string defaultRunsDir() {
+    const char* home = std::getenv("HOME");
+    return home ? std::string(home) + "/runs" : "runs";
+}
+
+std::map<std::string, std::string> readKeyValues(const std::string& path) {
+    std::map<std::string, std::string> values;
+    std::ifstream file(path);
+    for (std::string line; std::getline(file, line);) {
+        // if the line is blank, a comment or has no = skip it
+        const std::size_t eq = line.find('=');
+        if (line.empty() || line[0] == '#' || eq == std::string::npos) {
+            continue;
+        }
+        values[line.substr(0, eq)] = line.substr(eq + 1);
+    }
+    return values;
+}
+
+bool writeKeyValues(const std::string& path, const std::map<std::string, std::string>& values) {
+    std::ofstream file(path);
+    for (const auto& [key, value] : values) {
         file << key << '=' << value << '\n';
+    }
+    return static_cast<bool>(file);
+}
+
+std::vector<std::string> readLastRuns(const std::string& runsDir) {
+    std::vector<std::string> dirs;
+    std::ifstream file(runsDir + "/" + LAST_RUNS_FILE);
+    for (std::string line; std::getline(file, line);) {
+        if (!line.empty()) {
+            dirs.push_back(line);
+        }
+    }
+    return dirs;
+}
+
+bool writeLastRuns(const std::string& runsDir, const std::vector<std::string>& dirs) {
+    std::ofstream file(runsDir + "/" + LAST_RUNS_FILE);
+    for (const std::string& dir : dirs) {
+        file << dir << '\n';
     }
     return static_cast<bool>(file);
 }

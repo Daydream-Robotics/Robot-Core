@@ -105,7 +105,13 @@ The page runs the same `lidar_bench` subcommands and a `lidar_bench view <run>` 
 
 Copy the run folders to the desktop afterwards, e.g. `rsync -a nano:~/runs/ ~/runs/`.
 
-`--out` is optional. Without it the recorder makes `~/runs/<label>_<A|B>_<date>_<time>` (`run` if there's no `label`, `--runs` changes `~/runs`). If a folder already exists, `_2`, `_3` and so on is added and the recorder prints the folder it used.
+**Less typing:**
+- `--out` is optional. Without it the recorder makes `~/runs/<label>_<A|B>_<date>_<time>` (`run` if there's no `label`, `--runs` changes `~/runs`). If a folder already exists, `_2`, `_3` and so on is added and the recorder prints the folder it used.
+- `--dev` is optional on the robot. Without it the recorder records the ports in `~/runs/sensors.txt`, which `which` saves, or every C1 plugged in before that.
+- `lidar_bench` with no run folders uses the last recording, from `~/runs/last.txt`.
+- `--label <name>` is `--set label=<name>` and `--on-robot` is `--set on_robot=1`.
+
+So on the robot a test is two short commands, e.g. `lidar_record --label self --on-robot` then `lidar_bench mask`.
 
 ### 1. Health (5–10 min)
 
@@ -206,14 +212,16 @@ lidar_record --info
 
 For every port in `/dev/serial/by-id/` (or each `--dev` given) it prints the port it points to, the C1's serial, model, firmware, hardware and health, and stops the C1. A port that fails says why. "the port didn't open" is the USB serial chip refusing the port (`cp210x_open - Unable to enable UART` in `dmesg`): unplug that C1's USB cable for 5 s and plug it back in.
 
-Then tell them apart. Hold a box or a book 10 to 20 in from one C1, level with its window, and record both at once (a second `--dev` records the second sensor, sensor B by default):
+Then tell them apart. Hold a box or a book 10 to 20 in from the C1 that should be sensor A, level with its window, and record both at once:
 
 ```
-lidar_record --dev /dev/serial/by-id/<port 1> --dev /dev/serial/by-id/<port 2> --seconds 10 --set on_robot=1 --set label=which
-lidar_bench which ~/runs/which_A_<date>_<time> ~/runs/which_B_<date>_<time>
+lidar_record --label which --on-robot --seconds 10
+lidar_bench which
 ```
 
-With two sensors a `label` gets `_A` or `_B` added. For each run, `which` finds the widest group of bearings with a return between `--min-in` (8 in) and `--near-in` (24 in) in at least `--min-share` (50%) of sweeps, in `--bin-deg` (5°) bins. The run with a group at least `--min-width-deg` (15°) wide is the one the object was held at. It prints that run's port and C1 serial, which go in that sensor's `--expected-serial`. If both runs see something, a robot part is in that range: run it again with nothing held to see which.
+With no `--dev` and no `sensors.txt` yet the recorder records every C1 plugged in. With them on other ports give both, `--dev <port 1> --dev <port 2>`.
+
+With two sensors a `label` gets `_A` or `_B` added. For each run, `which` finds the widest group of bearings with a return between `--min-in` (8 in) and `--near-in` (24 in) in at least `--min-share` (50%) of sweeps, in `--bin-deg` (5°) bins. The run with a group at least `--min-width-deg` (15°) wide is the one the object was held at. It prints that run's port and C1 serial, and with two runs on different ports saves `~/runs/sensors.txt`: the held one as sensor A (`--held B` for B), the other as the other letter, each with its C1 serial. From then on the recorder records those two with no `--dev`, and the driver refuses any other C1 on either port. If both runs see something, a robot part is in that range: run it again with nothing held to see which.
 
 ### 8. Mount, with the sensor on the robot (about 8 poses, 10 s each)
 
@@ -295,9 +303,8 @@ Do test 11 first so the robot's own returns don't reach ICP.
 2. Start `MPCController` with an auton routine that stops at 8 or more headings over a full turn: turn 45°, wait 2 s, and so on. Record both sensors while it runs, from before it moves (robot pose preset):
 
 ```
-lidar_record --dev <port A> --dev <port B> --seconds 40 \
-    --set robot_pose=1 --set x_in=-36 --set y_in=12 --set theta_deg=90 --set label=spin
-lidar_bench spin --ekf-log ~/logs/ekf/ekf_20261212_101500 ~/runs/spin_A_<date>_<time> ~/runs/spin_B_<date>_<time>
+lidar_record --label spin --seconds 40 --set robot_pose=1 --set x_in=-36 --set y_in=12 --set theta_deg=90
+lidar_bench spin --ekf-log ~/logs/ekf/ekf_20261212_101500
 ```
 
 Each sweep where odometry shows the robot still (moved under `--still-in` 0.1 in and turned under `--still-deg` 0.2°, from `--still-margin-ms` 50 ms before the sweep to 50 ms after) is fitted against the map. Each fit says sensor = odometry's place in the field ∘ odometry ∘ mount. With the heading fixed by the start heading, that's linear in the mount's x and y and odometry's x and y in the field, so a least squares fit over every still sweep gives the mount without measuring anything. psi is the mean of the sensor's heading minus the robot's. It's the whole `LIDAR_n_PSI_RAD`, like `mount`.

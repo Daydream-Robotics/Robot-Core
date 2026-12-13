@@ -1,8 +1,10 @@
-// which: tells the sensors apart from runs recorded with an object held close to one of them
+// which: tells the sensors apart from runs recorded with an object held close to one of them, and saves which port
+// is sensor A and which is B to sensors.txt in the runs folder
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -158,6 +160,36 @@ int cmdWhich(const Options& opts) {
         const Run& r = *saw.front();
         std::printf("the object was in front of %s: %s, C1 serial %s\n", r.name().c_str(), r.meta.text("device", "?").c_str(),
                     r.meta.text("c1_serial", "(not recorded)").c_str());
+
+        // if there were two runs on different ports save the held one as --held (default A) and the other as the
+        // other letter, for lidar_record to use when no --dev is given
+        const Run* other = nullptr;
+        for (const Run& run : *runs) {
+            if (&run != &r && !run.sweeps.empty()) {
+                other = &run;
+            }
+        }
+        const std::optional<int> held = parseSensor(opts.text("held", "A"));
+        if (runs->size() == 2 && other && held && r.meta.values.count("device") && other->meta.values.count("device") &&
+            r.meta.text("device") != other->meta.text("device")) {
+            const std::string heldLetter = sensorLetter(*held);
+            const std::string otherLetter = sensorLetter(1 - *held);
+            const std::map<std::string, std::string> ports{
+                {heldLetter, r.meta.text("device")},
+                {heldLetter + "_serial", r.meta.text("c1_serial")},
+                {otherLetter, other->meta.text("device")},
+                {otherLetter + "_serial", other->meta.text("c1_serial")},
+            };
+            const std::string path = opts.text("runs", defaultRunsDir()) + "/" + SENSORS_FILE;
+            if (writeKeyValues(path, ports)) {
+                std::printf("saved %s: sensor %s is %s, sensor %s is %s. lidar_record uses them when no --dev is given\n",
+                            path.c_str(), heldLetter.c_str(), r.meta.text("device").c_str(), otherLetter.c_str(),
+                            other->meta.text("device").c_str());
+            }
+            else {
+                std::printf("couldn't write %s\n", path.c_str());
+            }
+        }
         return 0;
     }
     if (saw.empty()) {

@@ -1,12 +1,14 @@
 // lidar_record: records one or two Slamtec sensors to run folders for lidar_bench. Runs on the Nano.
 //
 //   lidar_record --dev /dev/serial/by-path/<port> --sensor A --out runs/wall_24 --seconds 30 --set wall_in=24 --set label=wall_24
-//   lidar_record --dev <port A> --dev <port B> --seconds 30 --set on_robot=1 --set label=self
+//   lidar_record --label self --on-robot
 //   lidar_record --info
 //
 // Writes meta.txt (the setup, from --set), sweeps.csv (every return) and health.csv (the driver's
-// counters after every sweep) for each sensor. Ctrl-C stops early and still writes everything. --info
-// prints what every C1 plugged in reports about itself and records nothing. See README.md.
+// counters after every sweep) for each sensor. Ctrl-C stops early and still writes everything. Without
+// --dev it records the sensors saved in ~/runs/sensors.txt. The folders are saved to ~/runs/last.txt
+// for lidar_bench. --info prints what every C1 plugged in reports about itself and records nothing.
+// See README.md.
 
 #include <algorithm>
 #include <atomic>
@@ -18,6 +20,7 @@
 #include <ctime>
 #include <deque>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -63,10 +66,14 @@ std::string timeStamp() {
  */
 void usage(const char* program) {
     std::fprintf(stderr,
-                 "usage: %s --dev <port> [--out <dir>] [--dev <port> [--out <dir>]] [options]\n"
+                 "usage: %s [--dev <port> [--out <dir>]]... [options]\n"
                  "       %s --info [--dev <port>]...\n"
                  "  --dev <port>         a sensor's port. A second --dev records both sensors at once, the --out,\n"
-                 "                       --sensor and --expected-serial after each --dev are for that sensor\n"
+                 "                       --sensor and --expected-serial after each --dev are for that sensor.\n"
+                 "                       Without --dev it records the sensors in <runs>/sensors.txt (saved by\n"
+                 "                       lidar_bench which), or every C1 plugged in if there's no file\n"
+                 "  --label <name>       same as --set label=<name>, names the folders\n"
+                 "  --on-robot           same as --set on_robot=1\n"
                  "  --out <dir>          run folder for the --dev before it. Without it the folder is\n"
                  "                       <runs>/<label>_<A|B>_<date>_<time>. If it exists _2, _3... is added\n"
                  "  --runs <dir>         where folders without --out go (default ~/runs)\n"
@@ -282,8 +289,7 @@ int main(int argc, char** argv) {
     bool healthOnly = false;
     bool info = false;
     RunMeta shared;
-    const char* home = std::getenv("HOME");
-    std::string runsDir = home ? std::string(home) + "/runs" : "runs";
+    std::string runsDir = defaultRunsDir();
 
     // the sensor the next --out, --sensor or --expected-serial is for, a new one if there's none yet
     auto current = [&]() -> Recording& {
@@ -337,6 +343,12 @@ int main(int argc, char** argv) {
         else if (arg == "--info") {
             info = true;
         }
+        else if (arg == "--label" && hasValue) {
+            shared.values["label"] = argv[++i];
+        }
+        else if (arg == "--on-robot") {
+            shared.values["on_robot"] = "1";
+        }
         else if (arg == "--set" && hasValue) {
             const std::string kv = argv[++i];
             const std::size_t eq = kv.find('=');
@@ -363,8 +375,52 @@ int main(int argc, char** argv) {
         return printInfo(devices, baud);
     }
 
-    // if there's no sensor, more than two, or the time isn't positive print the usage
-    if (recordings.empty() || recordings.size() > 2 || !(seconds > 0.0)) {
+    // if no --dev was given record the ports in sensors.txt (written by lidar_bench which), or every C1 plugged in if
+    // there's no file
+    if (recordings.empty()) {
+        const std::string sensorsPath = runsDir + "/" + SENSORS_FILE;
+        const std::map<std::string, std::string> ports = readKeyValues(sensorsPath);
+        if (ports.count("A") || ports.count("B")) {
+            for (const std::string letter : {"A", "B"}) {
+                if (!ports.count(letter)) {
+                    continue;
+                }
+                Recording r;
+                r.cfg.device = ports.at(letter);
+                r.cfg.sensorId = letter == "A" ? LidarSensor::A : LidarSensor::B;
+                r.sensorGiven = true;
+
+                // the saved C1 serial makes the driver refuse any other C1 on that port
+                if (ports.count(letter + "_serial")) {
+                    r.cfg.expectedSerial = ports.at(letter + "_serial");
+                }
+                recordings.push_back(std::move(r));
+            }
+            std::fprintf(stderr, "sensors from %s\n", sensorsPath.c_str());
+        }
+        else {
+            std::error_code ec;
+            std::vector<std::string> found;
+            for (const auto& entry : std::filesystem::directory_iterator("/dev/serial/by-id", ec)) {
+                found.push_back(entry.path().string());
+            }
+            std::sort(found.begin(), found.end());
+            if (found.empty() || found.size() > 2) {
+                std::fprintf(stderr, "%zu USB serial ports in /dev/serial/by-id/, give the sensors with --dev\n", found.size());
+                return 2;
+            }
+            for (const std::string& device : found) {
+                Recording r;
+                r.cfg.device = device;
+                recordings.push_back(std::move(r));
+            }
+            std::fprintf(stderr, "no %s, recording every C1 plugged in. lidar_bench which saves which one is A and B\n",
+                         sensorsPath.c_str());
+        }
+    }
+
+    // if there are more than two sensors or the time isn't positive print the usage
+    if (recordings.size() > 2 || !(seconds > 0.0)) {
         usage(argv[0]);
         return 2;
     }
@@ -606,11 +662,18 @@ int main(int argc, char** argv) {
         allWrote = allWrote && r.sweep > 0;
     }
 
-    // every folder on one line, to paste after a lidar_bench subcommand
+    // every folder on one line, and saved as the last recording for lidar_bench with no run folders
+    std::vector<std::string> dirs;
     std::printf("runs:");
     for (const Recording& r : recordings) {
         std::printf(" %s", r.outDir.c_str());
+        dirs.push_back(std::filesystem::absolute(r.outDir).string());
     }
     std::printf("\n");
+    std::error_code ec;
+    std::filesystem::create_directories(runsDir, ec);
+    if (!writeLastRuns(runsDir, dirs)) {
+        std::fprintf(stderr, "couldn't save the last recording to %s/%s\n", runsDir.c_str(), LAST_RUNS_FILE);
+    }
     return allWrote ? 0 : 1;
 }

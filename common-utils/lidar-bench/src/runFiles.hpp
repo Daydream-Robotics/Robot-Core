@@ -141,6 +141,53 @@ constexpr const char* HEALTH_HEADER_NO_STANDARD =
  */
 std::optional<Run> readRun(const std::string& dir, bool withSweeps = true);
 
+/// @brief file in the runs folder that says which port is sensor A and which is B, written by lidar_bench which
+constexpr const char* SENSORS_FILE = "sensors.txt";
+
+/// @brief file in the runs folder with the last recording's run folders, one per line, written by lidar_record
+constexpr const char* LAST_RUNS_FILE = "last.txt";
+
+/**
+ * @brief The runs folder when none is given.
+ *
+ * @return std::string ~/runs, or runs in the current folder if HOME isn't set.
+ */
+std::string defaultRunsDir();
+
+/**
+ * @brief Reads a file of key=value lines, blank lines and # comments skipped.
+ *
+ * @param path File path.
+ * @return std::map<std::string, std::string> Every key and its value, empty if the file is missing.
+ */
+std::map<std::string, std::string> readKeyValues(const std::string& path);
+
+/**
+ * @brief Writes a file of key=value lines.
+ *
+ * @param path File path.
+ * @param values Keys and values.
+ * @return bool false if the file couldn't be written.
+ */
+bool writeKeyValues(const std::string& path, const std::map<std::string, std::string>& values);
+
+/**
+ * @brief Reads the last recording's run folders from LAST_RUNS_FILE.
+ *
+ * @param runsDir Runs folder.
+ * @return std::vector<std::string> The folders, empty if the file is missing.
+ */
+std::vector<std::string> readLastRuns(const std::string& runsDir);
+
+/**
+ * @brief Writes the run folders of a recording to LAST_RUNS_FILE.
+ *
+ * @param runsDir Runs folder.
+ * @param dirs The run folders.
+ * @return bool false if the file couldn't be written.
+ */
+bool writeLastRuns(const std::string& runsDir, const std::vector<std::string>& dirs);
+
 /**
  * @brief Writes meta.txt.
  *
