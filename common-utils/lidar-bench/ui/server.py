@@ -24,13 +24,15 @@ from urllib.parse import parse_qs, urlparse
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 # subcommands the UI can run, and every flag the page sends. A subcommand ignores the flags it doesn't use
-BENCH_COMMANDS = ["health", "range", "bearing", "icp", "converge", "timing", "voxel", "mount", "cross", "height", "mask",
-                  "latency", "replay"]
+BENCH_COMMANDS = ["which", "health", "range", "bearing", "icp", "converge", "timing", "voxel", "mount", "spin", "cross",
+                  "height", "mask", "latency", "replay"]
 BENCH_FLAGS = {
     "window-deg", "gate-in", "rmin", "rmax", "psi-deg", "map", "venue", "height", "tau", "every", "sweeps-per-run",
     "max-in", "max-deg", "tol-in", "tol-deg", "offset-in", "offset-deg", "passes", "from", "to", "step", "near-in",
     "margin-deg", "bin-deg", "min-share", "mount-x", "mount-y", "mount-psi-deg", "masks-deg", "masks-deg-1",
     "footprint", "footprint-margin", "ekf-log", "range-ms", "step-ms", "latency-us", "gain", "frame-delay-us", "start", "end",
+    "min-in", "min-width-deg", "mount-a", "mount-b", "still-margin-ms", "still-in", "still-deg", "search-in",
+    "search-step-in", "search-step-deg", "max-jump-in", "max-jump-deg",
 }
 
 # flags that name a file or folder lidar_bench reads. They must be inside the runs folder, the Robot-Core checkout or

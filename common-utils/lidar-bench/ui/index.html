@@ -195,6 +195,7 @@ canvas.dragging { cursor: grabbing; }
     <div class="row">
       <label>Subcommand
         <select id="cmd">
+          <option value="which">which</option>
           <option value="health">health</option>
           <option value="range">range</option>
           <option value="bearing">bearing</option>
@@ -203,6 +204,7 @@ canvas.dragging { cursor: grabbing; }
           <option value="timing">timing</option>
           <option value="voxel">voxel</option>
           <option value="mount">mount</option>
+          <option value="spin">spin</option>
           <option value="cross">cross</option>
           <option value="height">height</option>
           <option value="mask">mask</option>
@@ -706,11 +708,24 @@ const FLAGS = {
   "frame-delay-us": ["Frame delay after sweep (us)", "0"],
   "start": ["Start pose (x,y,deg)", "last reset"],
   "end": ["Taped end pose (x,y,deg)", "none"],
+  "mount-a": ["Sensor A mount (x,y,deg)", "LIDAR_0_*"],
+  "mount-b": ["Sensor B mount (x,y,deg)", "LIDAR_1_*"],
+  "min-in": ["Object farther than (in)", "8"],
+  "min-width-deg": ["Object at least (deg wide)", "15"],
+  "still-margin-ms": ["Still before and after (ms)", "50"],
+  "still-in": ["Still: moved under (in)", "0.1"],
+  "still-deg": ["Still: turned under (deg)", "0.2"],
+  "search-in": ["Mount search ± (in)", "6"],
+  "search-step-in": ["Mount search step (in)", "3"],
+  "search-step-deg": ["Psi search step (deg)", "15"],
+  "max-jump-in": ["Max fit jump (in)", "6"],
+  "max-jump-deg": ["Max fit jump (deg)", "10"],
 };
-const TEXT_FLAGS = new Set(["map", "venue", "masks-deg", "masks-deg-1", "footprint", "ekf-log", "start", "end"]);
+const TEXT_FLAGS = new Set(["map", "venue", "masks-deg", "masks-deg-1", "footprint", "ekf-log", "start", "end", "mount-a", "mount-b"]);
 // the mount and self-filter flags every on-robot subcommand takes
-const ROBOT = ["mount-x", "mount-y", "mount-psi-deg", "masks-deg", "masks-deg-1", "footprint", "footprint-margin"];
+const ROBOT = ["mount-a", "mount-b", "mount-x", "mount-y", "mount-psi-deg", "masks-deg", "masks-deg-1", "footprint", "footprint-margin"];
 const COMMANDS = {
+  which: {flags: ["min-in", "near-in", "bin-deg", "min-share", "min-width-deg"], kind: "self", hint: "Which C1 is which. Record both at once with an object held 10 to 20 in from one of them, tick both runs. The run that saw the object gives that C1's port and serial.", defaults: {"near-in": "24", "bin-deg": "5", "min-share": "0.5"}},
   health: {flags: [], kind: "", hint: "Sweep rate, jitter, returns per sweep and link errors. Any run works, a long health run is best."},
   range: {flags: ["window-deg", "gate-in", "rmin", "rmax"], kind: "wall", hint: "Range bias and noise from wall runs with wall_in. Only returns near the taped wall are fitted. near = hit something in front of the wall, past = went through or over it."},
   bearing: {flags: ["window-deg"], kind: "bearing", hint: "The C1's bearing zero from the bearing run(s) only. Range runs measure how square the sensor was placed, not the C1."},
@@ -719,6 +734,7 @@ const COMMANDS = {
   timing: {flags: ["psi-deg", ...ROBOT, "sweeps-per-run", "height", "map"], kind: "pose", hint: "Time per frame for each step and peak memory. Run the UI on the Nano for the real numbers."},
   voxel: {flags: ["psi-deg", ...ROBOT, "sweeps-per-run", "offset-in", "offset-deg", "height", "map"], kind: "pose", hint: "Ranks voxel settings by failures, error and time. Static scans only, a starting point."},
   mount: {flags: [...ROBOT, "sweeps-per-run", "passes", "tau", "height", "venue", "map"], kind: "robot", hint: "The sensor's mount x, y and psi from robot pose runs, one answer per sensor, A and B. Starts from the mount flags or LIDAR_n_*, a few inches and degrees off is fine. Needs 3+ runs at 2+ headings."},
+  spin: {flags: ["ekf-log", "start", ...ROBOT, "still-margin-ms", "still-in", "still-deg", "search-in", "search-step-in", "search-step-deg", "max-jump-in", "max-jump-deg", "tau", "height", "venue", "map"], kind: "robot", hint: "Mount x, y and psi without tape, from robot pose runs of a step-turn spin (8+ stops over a full turn) recorded while MPCController logged to the EKF log folder. The start heading must be squared, x and y only within a few inches. Tick both sensors' runs to check they agree."},
   cross: {flags: [...ROBOT, "sweeps-per-run", "tau", "height", "venue", "map"], kind: "robot", hint: "Both sensors at the same taped robot pose should put the robot in the same place. Pick robot pose runs from both sensors, one per sensor at each pose. A steady gap means a mount is off. The mount flags apply to both sensors."},
   height: {flags: ["psi-deg", ...ROBOT, "from", "to", "step", "sweeps-per-run", "tau", "venue", "map"], kind: "pose", hint: "Fits pose or robot pose runs against every map slice. The slice the runs are set to should land closest to the tape. If another does, the height is wrong or the C1 is tilted."},
   mask: {flags: [...ROBOT, "near-in", "margin-deg", "bin-deg", "min-share"], kind: "self", hint: "Bearing masks for returns within reach of the robot that the footprint doesn't drop, wedges with no returns, and the min range. Uses self-filter runs. Pass masks you already have to see what's still needed."},

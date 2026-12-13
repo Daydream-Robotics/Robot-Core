@@ -1,10 +1,14 @@
-// lidar_record: records one Slamtec sensor to a run folder for lidar_bench. Runs on the Nano.
+// lidar_record: records one or two Slamtec sensors to run folders for lidar_bench. Runs on the Nano.
 //
 //   lidar_record --dev /dev/serial/by-path/<port> --sensor A --out runs/wall_24 --seconds 30 --set wall_in=24 --set label=wall_24
+//   lidar_record --dev <port A> --out runs/self_A --dev <port B> --out runs/self_B --seconds 30 --set on_robot=1
+//   lidar_record --info
 //
 // Writes meta.txt (the setup, from --set), sweeps.csv (every return) and health.csv (the driver's
-// counters after every sweep). Ctrl-C stops early and still writes everything. See README.md.
+// counters after every sweep) for each sensor. Ctrl-C stops early and still writes everything. --info
+// prints what every C1 plugged in reports about itself and records nothing. See README.md.
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -13,9 +17,11 @@
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "perception/lidar/lidarDriver.hpp"
 #include "runFiles.hpp"
@@ -42,16 +48,164 @@ uint64_t monotonicUs() {
  */
 void usage(const char* program) {
     std::fprintf(stderr,
-                 "usage: %s --dev <port> --out <newDir> [options]\n"
-                 "  --seconds <s>        how long to record (default 30)\n"
-                 "  --baud <n>           UART baud (default 460800)\n"
-                 "  --sensor <A|B>       which sensor, picks LIDAR_0_* (A) or LIDAR_1_* (B), 0 or 1 also work (default A)\n"
+                 "usage: %s --dev <port> --out <newDir> [--dev <port> --out <newDir>] [options]\n"
+                 "       %s --info [--dev <port>]...\n"
+                 "  --dev <port>         a sensor's port. A second --dev records both sensors at once, the --out,\n"
+                 "                       --sensor and --expected-serial after each --dev are for that sensor\n"
+                 "  --out <newDir>       run folder for the --dev before it\n"
+                 "  --sensor <A|B>       which sensor, picks LIDAR_0_* (A) or LIDAR_1_* (B), 0 or 1 also work\n"
+                 "                       (default A for the first --dev, B for the second)\n"
                  "  --expected-serial <hex>  the C1's 32-digit serial, the driver refuses any other sensor. Needed for a\n"
                  "                       /dev/ttyUSB* or /dev/ttyACM* port, those can swap on a reboot\n"
+                 "  --seconds <s>        how long to record (default 30)\n"
+                 "  --baud <n>           UART baud (default 460800)\n"
                  "  --min-points <n>     driver's minPoints, smaller sweeps are dropped (default 50)\n"
                  "  --health-only        don't write sweeps.csv, for long health runs\n"
-                 "  --set key=value      setup for meta.txt, repeat it (see README.md for the keys)\n",
-                 program);
+                 "  --set key=value      setup for meta.txt, repeat it (see README.md for the keys). With two\n"
+                 "                       sensors it goes in both, and a label gets _A or _B added\n"
+                 "  --info               print each C1's serial, model, firmware and health and record nothing.\n"
+                 "                       Without --dev it checks every port in /dev/serial/by-id/\n",
+                 program, program);
+}
+
+/**
+ * @brief What a C1 reports about itself.
+ */
+struct C1Info {
+    bool ok = false; ///< false if the port didn't open or the C1 didn't answer
+    std::string error; ///< what failed, empty if ok
+    std::string serial; ///< the C1's serial, 32 hex digits, what --expected-serial takes
+    unsigned model = 0; ///< model byte, 0x41 for a C1
+    unsigned firmwareMajor = 0; ///< firmware version before the dot
+    unsigned firmwareMinor = 0; ///< firmware version after the dot
+    unsigned hardware = 0; ///< hardware version
+    int healthStatus = -1; ///< 0 good, 1 warning, 2 error, -1 if it didn't answer
+    unsigned healthCode = 0; ///< the C1's error code, 0 if none
+};
+
+/**
+ * @brief Opens a port, asks the C1 for its info and health, stops it and closes the port.
+ *
+ * @param device Serial port.
+ * @param baud UART baud.
+ * @return C1Info What it reported, ok false with the reason if it didn't.
+ */
+C1Info queryC1(const std::string& device, int baud) {
+    C1Info out;
+    auto channelResult = sl::createSerialPortChannel(device, baud);
+    if (!channelResult || !*channelResult) {
+        out.error = "couldn't create the serial channel";
+        return out;
+    }
+    sl::IChannel* channel = *channelResult;
+    auto driverResult = sl::createLidarDriver();
+    if (!driverResult || !*driverResult) {
+        delete channel;
+        out.error = "couldn't create the SDK driver";
+        return out;
+    }
+    sl::ILidarDriver* drv = *driverResult;
+
+    if (SL_IS_FAIL(drv->connect(channel))) {
+        out.error = "the port didn't open. Unplug the USB cable for 5 s and plug it back in, dmesg shows the cause";
+    }
+    else {
+        sl_lidar_response_device_info_t info{};
+        if (SL_IS_FAIL(drv->getDeviceInfo(info, 500))) {
+            out.error = "the port opened but the C1 didn't answer, check its power and the TX and RX wires";
+        }
+        else {
+            char serial[33]{};
+            for (std::size_t i = 0; i < sizeof(info.serialnum); ++i) {
+                std::snprintf(serial + 2 * i, 3, "%02X", unsigned(info.serialnum[i]));
+            }
+            out.ok = true;
+            out.serial = serial;
+            out.model = info.model;
+            out.firmwareMajor = info.firmware_version >> 8;
+            out.firmwareMinor = info.firmware_version & 0xFF;
+            out.hardware = info.hardware_version;
+
+            sl_lidar_response_device_health_t health{};
+            if (SL_IS_OK(drv->getHealth(health, 500))) {
+                out.healthStatus = health.status;
+                out.healthCode = health.error_code;
+            }
+        }
+        drv->stop(300);
+        drv->disconnect();
+    }
+    delete drv;
+    delete channel;
+    return out;
+}
+
+/**
+ * @brief A health status as a string.
+ *
+ * @param status SDK health status, -1 if it didn't answer.
+ * @return const char* "good", "warning", "error" or "no answer".
+ */
+const char* healthName(int status) {
+    switch (status) {
+        case SL_LIDAR_STATUS_OK:
+            return "good";
+        case SL_LIDAR_STATUS_WARNING:
+            return "warning";
+        case SL_LIDAR_STATUS_ERROR:
+            return "error";
+        default:
+            return "no answer";
+    }
+}
+
+/**
+ * @brief Prints what every port's C1 reports: the ports given, or every port in /dev/serial/by-id/.
+ *
+ * @param devices Ports from --dev, empty for every by-id port.
+ * @param baud UART baud.
+ * @return int 0 if every C1 answered, 1 otherwise.
+ */
+int printInfo(std::vector<std::string> devices, int baud) {
+    // if no port was given check every USB serial port
+    if (devices.empty()) {
+        std::error_code ec;
+        for (const auto& entry : std::filesystem::directory_iterator("/dev/serial/by-id", ec)) {
+            devices.push_back(entry.path().string());
+        }
+        std::sort(devices.begin(), devices.end());
+        if (devices.empty()) {
+            std::fprintf(stderr, "no USB serial ports in /dev/serial/by-id/, check the cables and lsusb\n");
+            return 1;
+        }
+    }
+
+    int failed = 0;
+    for (const std::string& device : devices) {
+        std::error_code ec;
+        const std::filesystem::path resolved = std::filesystem::canonical(device, ec);
+        std::printf("%s\n  port %s\n", device.c_str(), ec ? "doesn't exist" : resolved.c_str());
+        if (ec) {
+            ++failed;
+            continue;
+        }
+        const C1Info info = queryC1(device, baud);
+        if (!info.ok) {
+            std::printf("  FAILED: %s\n", info.error.c_str());
+            ++failed;
+            continue;
+        }
+        std::printf("  C1 serial %s (--expected-serial)\n  model 0x%02X%s, firmware %u.%02u, hardware %u\n"
+                    "  health %s",
+                    info.serial.c_str(), info.model, info.model == 0x41 ? " (C1)" : "", info.firmwareMajor,
+                    info.firmwareMinor, info.hardware, healthName(info.healthStatus));
+        if (info.healthCode != 0) {
+            std::printf(", error code 0x%04X", info.healthCode);
+        }
+        std::printf("\n");
+    }
+    std::printf("%zu of %zu C1s answered\n", devices.size() - failed, devices.size());
+    return failed == 0 ? 0 : 1;
 }
 
 /**
@@ -71,30 +225,60 @@ void writeHealth(std::FILE* file, const LidarHealth& h, uint64_t sweep, std::siz
                  U(h.lastSweepPeriodUs), U(h.lastSweepJitterUs), U(h.standardErrors));
 }
 
+/**
+ * @brief One sensor being recorded: its options, files and the scans waiting to be written.
+ */
+struct Recording {
+    LidarConfig cfg; ///< driver options, baud and minPoints filled in after parsing
+    std::string outDir; ///< run folder
+    bool sensorGiven = false; ///< true if --sensor was given for it
+    RunMeta meta; ///< meta.txt
+    std::FILE* sweepsFile = nullptr; ///< sweeps.csv, null for --health-only
+    std::FILE* healthFile = nullptr; ///< health.csv
+    std::deque<Scan> queue; ///< scans from the driver thread, guarded by the shared mutex
+    std::unique_ptr<LidarDriver> driver; ///< the running driver
+    uint64_t sweep = 0; ///< sweeps written
+    uint64_t firstSweepUs = 0; ///< when the first sweep was written (us)
+};
+
 }
 
 int main(int argc, char** argv) {
-    LidarConfig cfg;
-    std::string outDir;
+    std::vector<Recording> recordings;
     double seconds = 30.0;
+    int baud = LidarConfig{}.baud;
+    std::size_t minPoints = LidarConfig{}.minPoints;
     bool healthOnly = false;
-    RunMeta meta;
+    bool info = false;
+    RunMeta shared;
+
+    // the sensor the next --out, --sensor or --expected-serial is for, a new one if there's none yet
+    auto current = [&]() -> Recording& {
+        if (recordings.empty()) {
+            recordings.emplace_back();
+        }
+        return recordings.back();
+    };
 
     // read the options
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         const bool hasValue = i + 1 < argc;
         if (arg == "--dev" && hasValue) {
-            cfg.device = argv[++i];
+            // if the last sensor already has a port start a new one
+            if (recordings.empty() || !recordings.back().cfg.device.empty()) {
+                recordings.emplace_back();
+            }
+            recordings.back().cfg.device = argv[++i];
         }
         else if (arg == "--out" && hasValue) {
-            outDir = argv[++i];
+            current().outDir = argv[++i];
         }
         else if (arg == "--seconds" && hasValue) {
             seconds = std::atof(argv[++i]);
         }
         else if (arg == "--baud" && hasValue) {
-            cfg.baud = std::atoi(argv[++i]);
+            baud = std::atoi(argv[++i]);
         }
         else if (arg == "--sensor" && hasValue) {
             const std::optional<int> sensor = parseSensor(argv[++i]);
@@ -102,16 +286,20 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "--sensor is A or B, got %s\n", argv[i]);
                 return 2;
             }
-            cfg.sensorId = *sensor == 1 ? LidarSensor::B : LidarSensor::A;
+            current().cfg.sensorId = *sensor == 1 ? LidarSensor::B : LidarSensor::A;
+            current().sensorGiven = true;
         }
         else if (arg == "--expected-serial" && hasValue) {
-            cfg.expectedSerial = argv[++i];
+            current().cfg.expectedSerial = argv[++i];
         }
         else if (arg == "--min-points" && hasValue) {
-            cfg.minPoints = static_cast<std::size_t>(std::atoi(argv[++i]));
+            minPoints = static_cast<std::size_t>(std::atoi(argv[++i]));
         }
         else if (arg == "--health-only") {
             healthOnly = true;
+        }
+        else if (arg == "--info") {
+            info = true;
         }
         else if (arg == "--set" && hasValue) {
             const std::string kv = argv[++i];
@@ -120,7 +308,7 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "--set needs key=value, got %s\n", kv.c_str());
                 return 2;
             }
-            meta.values[kv.substr(0, eq)] = kv.substr(eq + 1);
+            shared.values[kv.substr(0, eq)] = kv.substr(eq + 1);
         }
         else {
             usage(argv[0]);
@@ -128,148 +316,229 @@ int main(int argc, char** argv) {
         }
     }
 
-    // if the port or folder is missing or the time isn't positive print the usage
-    if (cfg.device.empty() || outDir.empty() || !(seconds > 0.0)) {
+    if (info) {
+        std::vector<std::string> devices;
+        for (const Recording& r : recordings) {
+            if (!r.cfg.device.empty()) {
+                devices.push_back(r.cfg.device);
+            }
+        }
+        return printInfo(devices, baud);
+    }
+
+    // if a port or folder is missing or the time isn't positive print the usage
+    if (recordings.empty() || recordings.size() > 2 || !(seconds > 0.0)) {
         usage(argv[0]);
         return 2;
     }
-
-    // if the port doesn't exist stop here, the driver crashes when a port doesn't answer
-    if (!std::filesystem::exists(cfg.device)) {
-        std::fprintf(stderr, "%s doesn't exist, check the port with: ls -l /dev/serial/by-path/\n", cfg.device.c_str());
-        return 1;
+    for (std::size_t i = 0; i < recordings.size(); ++i) {
+        Recording& r = recordings[i];
+        if (r.cfg.device.empty() || r.outDir.empty()) {
+            usage(argv[0]);
+            return 2;
+        }
+        r.cfg.baud = baud;
+        r.cfg.minPoints = minPoints;
+        if (!r.sensorGiven) {
+            r.cfg.sensorId = i == 0 ? LidarSensor::A : LidarSensor::B;
+        }
+    }
+    if (recordings.size() == 2) {
+        if (recordings[0].cfg.sensorId == recordings[1].cfg.sensorId) {
+            std::fprintf(stderr, "both ports are sensor %s, give one --sensor A and one --sensor B\n",
+                         lidarSensorName(recordings[0].cfg.sensorId));
+            return 2;
+        }
+        if (recordings[0].outDir == recordings[1].outDir || recordings[0].cfg.device == recordings[1].cfg.device) {
+            std::fprintf(stderr, "the two sensors need different ports and folders\n");
+            return 2;
+        }
     }
 
-    // the driver refuses a tty name without --expected-serial, say why before making the folder
+    for (Recording& r : recordings) {
+        // if the port doesn't exist stop here, the driver crashes when a port doesn't answer
+        if (!std::filesystem::exists(r.cfg.device)) {
+            std::fprintf(stderr, "%s doesn't exist, check the port with: ls -l /dev/serial/by-id/\n", r.cfg.device.c_str());
+            return 1;
+        }
+
+        // the driver refuses a tty name without --expected-serial, say why before making the folder
 #ifdef __linux__
-    if (cfg.expectedSerial.empty() && (cfg.device.rfind("/dev/ttyUSB", 0) == 0 || cfg.device.rfind("/dev/ttyACM", 0) == 0)) {
-        std::fprintf(stderr, "%s can swap with the other sensor on a reboot: use its /dev/serial/by-path/ name, or pass "
-                             "--expected-serial\n",
-                     cfg.device.c_str());
-        return 2;
-    }
+        if (r.cfg.expectedSerial.empty() &&
+            (r.cfg.device.rfind("/dev/ttyUSB", 0) == 0 || r.cfg.device.rfind("/dev/ttyACM", 0) == 0)) {
+            std::fprintf(stderr, "%s can swap with the other sensor on a reboot: use its /dev/serial/by-id/ name, or pass "
+                                 "--expected-serial\n",
+                         r.cfg.device.c_str());
+            return 2;
+        }
 #endif
 
-    // if the folder exists don't overwrite it
-    std::error_code ec;
-    if (std::filesystem::exists(outDir)) {
-        std::fprintf(stderr, "%s already exists, pick a new folder\n", outDir.c_str());
-        return 1;
-    }
-    if (!std::filesystem::create_directories(outDir, ec)) {
-        std::fprintf(stderr, "couldn't create %s: %s\n", outDir.c_str(), ec.message().c_str());
-        return 1;
+        // if the folder exists don't overwrite it
+        if (std::filesystem::exists(r.outDir)) {
+            std::fprintf(stderr, "%s already exists, pick a new folder\n", r.outDir.c_str());
+            return 1;
+        }
     }
 
-    std::FILE* sweepsFile = healthOnly ? nullptr : std::fopen((outDir + "/sweeps.csv").c_str(), "w");
-    std::FILE* healthFile = std::fopen((outDir + "/health.csv").c_str(), "w");
-    if ((!healthOnly && !sweepsFile) || !healthFile) {
-        std::fprintf(stderr, "couldn't create the files in %s\n", outDir.c_str());
-        return 1;
+    // the C1's own serial for meta.txt, and a clear message if a port doesn't open
+    for (Recording& r : recordings) {
+        const C1Info c1 = queryC1(r.cfg.device, r.cfg.baud);
+        if (!c1.ok) {
+            std::fprintf(stderr, "%s: %s\n", r.cfg.device.c_str(), c1.error.c_str());
+            return 1;
+        }
+        r.meta.values["c1_serial"] = c1.serial;
+        std::fprintf(stderr, "sensor %s: %s, C1 serial %s, health %s\n", lidarSensorName(r.cfg.sensorId),
+                     r.cfg.device.c_str(), c1.serial.c_str(), healthName(c1.healthStatus));
     }
-    if (sweepsFile) {
-        std::fprintf(sweepsFile, "%s\n", SWEEPS_HEADER);
-    }
-    std::fprintf(healthFile, "%s\n", HEALTH_HEADER);
 
-    // the setup, written now so a crash still leaves it, and again at the end with the counts
     const uint64_t startUs = monotonicUs();
-    meta.values["device"] = cfg.device;
-    meta.values["baud"] = std::to_string(cfg.baud);
-    meta.values["latency_us"] = std::to_string(cfg.latencyUs);
-    meta.values["sensor"] = lidarSensorName(cfg.sensorId);
-    if (!cfg.expectedSerial.empty()) {
-        meta.values["expected_serial"] = cfg.expectedSerial;
-    }
-    meta.values["min_points"] = std::to_string(cfg.minPoints);
-    meta.values["seconds"] = std::to_string(seconds);
-    meta.values["start_us"] = std::to_string(startUs);
-    meta.values["health_only"] = healthOnly ? "1" : "0";
-    writeMeta(outDir, meta);
+    for (Recording& r : recordings) {
+        std::error_code ec;
+        if (!std::filesystem::create_directories(r.outDir, ec)) {
+            std::fprintf(stderr, "couldn't create %s: %s\n", r.outDir.c_str(), ec.message().c_str());
+            return 1;
+        }
+        r.sweepsFile = healthOnly ? nullptr : std::fopen((r.outDir + "/sweeps.csv").c_str(), "w");
+        r.healthFile = std::fopen((r.outDir + "/health.csv").c_str(), "w");
+        if ((!healthOnly && !r.sweepsFile) || !r.healthFile) {
+            std::fprintf(stderr, "couldn't create the files in %s\n", r.outDir.c_str());
+            return 1;
+        }
+        if (r.sweepsFile) {
+            std::fprintf(r.sweepsFile, "%s\n", SWEEPS_HEADER);
+        }
+        std::fprintf(r.healthFile, "%s\n", HEALTH_HEADER);
 
-    // scans from the driver thread wait here for the main thread to write them
+        // the setup, written now so a crash still leaves it, and again at the end with the counts
+        for (const auto& [key, value] : shared.values) {
+            r.meta.values[key] = value;
+        }
+        if (recordings.size() == 2 && shared.values.count("label")) {
+            r.meta.values["label"] = shared.values.at("label") + "_" + lidarSensorName(r.cfg.sensorId);
+        }
+        r.meta.values["device"] = r.cfg.device;
+        r.meta.values["baud"] = std::to_string(r.cfg.baud);
+        r.meta.values["latency_us"] = std::to_string(r.cfg.latencyUs);
+        r.meta.values["sensor"] = lidarSensorName(r.cfg.sensorId);
+        if (!r.cfg.expectedSerial.empty()) {
+            r.meta.values["expected_serial"] = r.cfg.expectedSerial;
+        }
+        r.meta.values["min_points"] = std::to_string(r.cfg.minPoints);
+        r.meta.values["seconds"] = std::to_string(seconds);
+        r.meta.values["start_us"] = std::to_string(startUs);
+        r.meta.values["health_only"] = healthOnly ? "1" : "0";
+        writeMeta(r.outDir, r.meta);
+    }
+
+    // scans from the driver threads wait here for the main thread to write them
     std::mutex queueMutex;
     std::condition_variable queueReady;
-    std::deque<Scan> queue;
 
     // Ctrl-C asks the main loop to stop
     std::signal(SIGINT, [](int) { g_stop = true; });
     std::signal(SIGTERM, [](int) { g_stop = true; });
 
-    LidarDriver driver(cfg);
-    const bool started = driver.start([&](const Scan& scan) {
-        {
-            std::lock_guard<std::mutex> lock(queueMutex);
-            queue.push_back(scan);
+    for (Recording& r : recordings) {
+        r.driver = std::make_unique<LidarDriver>(r.cfg);
+        Recording* target = &r;
+        const bool started = r.driver->start([&queueMutex, &queueReady, target](const Scan& scan) {
+            {
+                std::lock_guard<std::mutex> lock(queueMutex);
+                target->queue.push_back(scan);
+            }
+            queueReady.notify_one();
+        });
+        if (!started) {
+            std::fprintf(stderr, "the driver didn't start for %s, check the options. A wrong --expected-serial stops it "
+                                 "too, the driver prints the C1's serial above\n",
+                         r.cfg.device.c_str());
+            for (Recording& other : recordings) {
+                if (other.driver) {
+                    other.driver->stop();
+                }
+            }
+            return 1;
         }
-        queueReady.notify_one();
-    });
-    if (!started) {
-        std::fprintf(stderr, "the driver didn't start, check the options. A wrong --expected-serial stops it too, the driver prints the C1's serial above\n");
-        return 1;
+        std::fprintf(stderr, "recording sensor %s on %s for %.0f s, Ctrl-C stops early\n", lidarSensorName(r.cfg.sensorId),
+                     r.cfg.device.c_str(), seconds);
     }
-    std::fprintf(stderr, "recording %s for %.0f s, Ctrl-C stops early\n", cfg.device.c_str(), seconds);
 
     const uint64_t endUs = startUs + static_cast<uint64_t>(seconds * 1e6);
-    uint64_t sweep = 0;
-    uint64_t firstSweepUs = 0;
     uint64_t lastPrintUs = startUs;
 
     // write each sweep as it arrives until the time is up or Ctrl-C
     while (!g_stop && monotonicUs() < endUs) {
-        Scan scan;
+        std::vector<std::pair<Recording*, Scan>> ready;
         {
             std::unique_lock<std::mutex> lock(queueMutex);
-            queueReady.wait_for(lock, std::chrono::milliseconds(200), [&] { return !queue.empty(); });
-            if (queue.empty()) {
-                continue;
-            }
-            scan = std::move(queue.front());
-            queue.pop_front();
-        }
-
-        if (sweep == 0) {
-            firstSweepUs = monotonicUs();
-        }
-
-        // one sweeps.csv row per return
-        if (sweepsFile) {
-            for (const LidarPoint& p : scan.points) {
-                std::fprintf(sweepsFile, "%llu,%llu,%llu,%llu,%.4f,%.6f,%u\n", static_cast<unsigned long long>(sweep),
-                             static_cast<unsigned long long>(scan.tStartUs),
-                             static_cast<unsigned long long>(scan.tEndUs), static_cast<unsigned long long>(p.stampUs),
-                             p.rangeIn, p.bearingRad, unsigned(p.quality));
+            auto anyQueued = [&] {
+                for (const Recording& r : recordings) {
+                    if (!r.queue.empty()) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            queueReady.wait_for(lock, std::chrono::milliseconds(200), anyQueued);
+            for (Recording& r : recordings) {
+                while (!r.queue.empty()) {
+                    ready.emplace_back(&r, std::move(r.queue.front()));
+                    r.queue.pop_front();
+                }
             }
         }
 
-        // the driver's counters after this sweep
-        writeHealth(healthFile, driver.health(), sweep, scan.points.size());
-        ++sweep;
+        for (auto& [r, scan] : ready) {
+            if (r->sweep == 0) {
+                r->firstSweepUs = monotonicUs();
+            }
+
+            // one sweeps.csv row per return
+            if (r->sweepsFile) {
+                for (const LidarPoint& p : scan.points) {
+                    std::fprintf(r->sweepsFile, "%llu,%llu,%llu,%llu,%.4f,%.6f,%u\n",
+                                 static_cast<unsigned long long>(r->sweep), static_cast<unsigned long long>(scan.tStartUs),
+                                 static_cast<unsigned long long>(scan.tEndUs), static_cast<unsigned long long>(p.stampUs),
+                                 p.rangeIn, p.bearingRad, unsigned(p.quality));
+                }
+            }
+
+            // the driver's counters after this sweep
+            writeHealth(r->healthFile, r->driver->health(), r->sweep, scan.points.size());
+            ++r->sweep;
+        }
 
         // if a second has passed print progress
         const uint64_t now = monotonicUs();
         if (now - lastPrintUs >= 1000000) {
-            const LidarHealth h = driver.health();
-            std::fprintf(stderr, "  %4.0f s  sweeps %llu  %.1f Hz  points %zu  dropped %llu  errors %llu\n",
-                         (now - startUs) / 1e6, static_cast<unsigned long long>(sweep), h.lastSweepHz,
-                         scan.points.size(), static_cast<unsigned long long>(h.droppedSweeps),
-                         static_cast<unsigned long long>(h.readErrors));
+            for (const Recording& r : recordings) {
+                const LidarHealth h = r.driver->health();
+                std::fprintf(stderr, "  %4.0f s  %s  sweeps %llu  %.1f Hz  dropped %llu  errors %llu\n",
+                             (now - startUs) / 1e6, lidarSensorName(r.cfg.sensorId),
+                             static_cast<unsigned long long>(r.sweep), h.lastSweepHz,
+                             static_cast<unsigned long long>(h.droppedSweeps), static_cast<unsigned long long>(h.readErrors));
+            }
             lastPrintUs = now;
         }
     }
 
-    driver.stop();
-    if (sweepsFile) {
-        std::fclose(sweepsFile);
+    bool allWrote = true;
+    for (Recording& r : recordings) {
+        r.driver->stop();
+        if (r.sweepsFile) {
+            std::fclose(r.sweepsFile);
+        }
+        std::fclose(r.healthFile);
+
+        // the setup again with how the run went
+        r.meta.values["end_us"] = std::to_string(monotonicUs());
+        r.meta.values["sweeps_written"] = std::to_string(r.sweep);
+        r.meta.values["first_sweep_us"] = std::to_string(r.firstSweepUs);
+        writeMeta(r.outDir, r.meta);
+
+        std::fprintf(stderr, "wrote %llu sweeps to %s\n", static_cast<unsigned long long>(r.sweep), r.outDir.c_str());
+        allWrote = allWrote && r.sweep > 0;
     }
-    std::fclose(healthFile);
-
-    // the setup again with how the run went
-    meta.values["end_us"] = std::to_string(monotonicUs());
-    meta.values["sweeps_written"] = std::to_string(sweep);
-    meta.values["first_sweep_us"] = std::to_string(firstSweepUs);
-    writeMeta(outDir, meta);
-
-    std::fprintf(stderr, "wrote %llu sweeps to %s\n", static_cast<unsigned long long>(sweep), outDir.c_str());
-    return sweep > 0 ? 0 : 1;
+    return allWrote ? 0 : 1;
 }

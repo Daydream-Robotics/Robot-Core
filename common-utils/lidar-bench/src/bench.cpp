@@ -21,6 +21,7 @@ struct Command {
 };
 
 const Command COMMANDS[] = {
+    {"which", cmdWhich, "which run's sensor had an object held close to it, to tell the sensors apart"},
     {"health", cmdHealth, "sweep rate, jitter, returns per sweep, link errors"},
     {"range", cmdRange, "range bias and noise against a wall at a taped distance"},
     {"bearing", cmdBearing, "the sensor's bearing zero against a wall at a known bearing"},
@@ -29,6 +30,7 @@ const Command COMMANDS[] = {
     {"timing", cmdTiming, "time per frame for voxel, ICP, heading check, wide retry, seed search"},
     {"voxel", cmdVoxel, "ICP error and time over a grid of voxel settings"},
     {"mount", cmdMount, "a sensor's mount x, y and psi from runs taped at robot poses"},
+    {"spin", cmdSpin, "a sensor's mount x, y and psi from a step-turn spin with an EKF log, no tape"},
     {"cross", cmdCross, "whether both sensors put the robot in the same place at the same taped pose"},
     {"height", cmdHeight, "which map slice the scans fit best, for the scan height and tilt"},
     {"mask", cmdMask, "bearing masks, footprint and min range from runs with the robot in open space"},

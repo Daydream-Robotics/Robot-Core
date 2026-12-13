@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -504,5 +505,397 @@ int cmdReplay(const Options& opts) {
     }
     std::printf("\nmain_ekf_ here is odometry pulled toward each measurement by --gain, not FullEkf. pipeline constants "
                 "are compiled in: change constants.h, rebuild and replay again\n");
+    return 0;
+}
+
+namespace {
+
+/**
+ * @brief One still sweep of a spin: odometry's pose and the sensor's field pose from ICP.
+ */
+struct SpinFit {
+    Pose odom; ///< odom_ekf_ pose at the sweep's end, odometry frame
+    Pose sensor; ///< sensor field pose from ICP
+    int segment = 0; ///< which still stop of the spin it's in, from 0
+};
+
+/**
+ * @brief The mount and odometry's place in the field that fit a spin's sweeps best.
+ */
+struct SpinSolution {
+    Pose fieldFromOdom; ///< odometry frame in the field frame, heading fixed by the start heading
+    Pose mount; ///< sensor pose in the robot frame: x right, y forward (in), yaw CW+ (rad)
+    double seXIn = 0.0; ///< standard error of mount x (in)
+    double seYIn = 0.0; ///< standard error of mount y (in)
+    double sePsiRad = 0.0; ///< standard error of mount psi (rad)
+    double rmsXyIn = 0.0; ///< rms distance of the sweeps from the fit (in)
+    double rmsPsiRad = 0.0; ///< rms heading of the sweeps from the fit (rad)
+    double coverageRad = 0.0; ///< how much of a full turn the sweeps' headings cover (rad)
+    std::vector<double> residualIn; ///< each fit's distance from the solution (in), in fits order
+};
+
+/**
+ * @brief Robot headings spanned by fits, a full turn less the widest gap between them.
+ *
+ * @param fits Still sweeps.
+ * @return double Coverage (rad), 0 for fewer than 2 fits.
+ */
+double headingCoverage(const std::vector<SpinFit>& fits) {
+    if (fits.size() < 2) {
+        return 0.0;
+    }
+    std::vector<double> headings;
+    for (const SpinFit& f : fits) {
+        headings.push_back(std::remainder(f.odom.theta, 2.0 * utils::PI) + utils::PI);
+    }
+    std::sort(headings.begin(), headings.end());
+    double gap = headings.front() + 2.0 * utils::PI - headings.back();
+    for (std::size_t i = 1; i < headings.size(); ++i) {
+        gap = std::max(gap, headings[i] - headings[i - 1]);
+    }
+    return 2.0 * utils::PI - gap;
+}
+
+/**
+ * @brief Least squares mount and odometry position from still sweeps. Each sweep says sensor = fieldFromOdom ∘ odom
+ * ∘ mount. With fieldFromOdom's heading fixed that's linear in fieldFromOdom's x and y and the mount's x and y. The
+ * mount's psi is the mean of sensor heading minus robot heading.
+ *
+ * @param fits Still sweeps.
+ * @param odomToFieldRad fieldFromOdom's heading, from the start heading (rad).
+ * @return std::optional<SpinSolution> Nothing for fewer than 4 fits or if the headings don't separate the unknowns.
+ */
+std::optional<SpinSolution> solveSpin(const std::vector<SpinFit>& fits, double odomToFieldRad) {
+    if (fits.size() < 4) {
+        return std::nullopt;
+    }
+
+    // a vector turned by a heading the way se2::compose turns b by a's heading
+    auto turn = [](double heading, const Eigen::Vector2d& v) {
+        return Eigen::Vector2d(v.x() * std::cos(heading) + v.y() * std::sin(heading),
+                               -v.x() * std::sin(heading) + v.y() * std::cos(heading));
+    };
+    auto rows = [](double heading) {
+        Eigen::Matrix<double, 2, 4> a;
+        a << 1.0, 0.0, std::cos(heading), std::sin(heading), 0.0, 1.0, -std::sin(heading), std::cos(heading);
+        return a;
+    };
+
+    // normal equations for (fieldFromOdom x, y, mount x, y)
+    Eigen::Matrix4d ata = Eigen::Matrix4d::Zero();
+    Eigen::Vector4d atb = Eigen::Vector4d::Zero();
+    double sumS = 0.0;
+    double sumC = 0.0;
+    for (const SpinFit& f : fits) {
+        const double heading = odomToFieldRad + f.odom.theta;
+        const Eigen::Matrix<double, 2, 4> a = rows(heading);
+        const Eigen::Vector2d b = Eigen::Vector2d(f.sensor.x, f.sensor.y) - turn(odomToFieldRad, {f.odom.x, f.odom.y});
+        ata += a.transpose() * a;
+        atb += a.transpose() * b;
+        const double psi = utils::wrapAngle(f.sensor.theta - heading);
+        sumS += std::sin(psi);
+        sumC += std::cos(psi);
+    }
+    const Eigen::SelfAdjointEigenSolver<Eigen::Matrix4d> eig(ata);
+    if (eig.eigenvalues().minCoeff() < 1e-3 * eig.eigenvalues().maxCoeff()) {
+        return std::nullopt;
+    }
+    const Eigen::Vector4d x = ata.ldlt().solve(atb);
+
+    SpinSolution s;
+    s.fieldFromOdom = Pose{x(0), x(1), odomToFieldRad};
+    s.mount = Pose{x(2), x(3), std::atan2(sumS, sumC)};
+    s.coverageRad = headingCoverage(fits);
+
+    // residuals, and the still stops each sweep came from
+    double sumSq = 0.0;
+    double sumPsiSq = 0.0;
+    std::vector<int> segments;
+    for (const SpinFit& f : fits) {
+        const double heading = odomToFieldRad + f.odom.theta;
+        const Eigen::Vector2d b = Eigen::Vector2d(f.sensor.x, f.sensor.y) - turn(odomToFieldRad, {f.odom.x, f.odom.y});
+        const double r = (b - rows(heading) * x).norm();
+        s.residualIn.push_back(r);
+        sumSq += r * r;
+        sumPsiSq += std::pow(utils::wrapAngle(f.sensor.theta - heading - s.mount.theta), 2);
+        segments.push_back(f.segment);
+    }
+    const double n = static_cast<double>(fits.size());
+    s.rmsXyIn = std::sqrt(sumSq / n);
+    s.rmsPsiRad = std::sqrt(sumPsiSq / n);
+
+    // sweeps in one stop aren't independent, so the standard errors count stops, not sweeps
+    std::sort(segments.begin(), segments.end());
+    const double stops = static_cast<double>(std::unique(segments.begin(), segments.end()) - segments.begin());
+    const double inflate = n / std::max(1.0, stops);
+    const double sigma2 = sumSq / std::max(1.0, 2.0 * n - 4.0);
+    const Eigen::Matrix4d cov = sigma2 * inflate * ata.inverse();
+    s.seXIn = std::sqrt(cov(2, 2));
+    s.seYIn = std::sqrt(cov(3, 3));
+    s.sePsiRad = s.rmsPsiRad / std::sqrt(std::max(1.0, stops));
+    return s;
+}
+
+/**
+ * @brief Whether odometry shows the robot still from before a sweep to after it.
+ *
+ * @param log EKF log.
+ * @param sweep Recorded sweep.
+ * @param marginUs Checked this far before the start and after the end (us).
+ * @param maxIn Most the robot may move (in).
+ * @param maxRad Most the robot may turn (rad).
+ * @return bool true if still, false if it moved or the log doesn't cover the sweep.
+ */
+bool stillOver(const OdomLog& log, const SweepRecord& sweep, int64_t marginUs, double maxIn, double maxRad) {
+    const int64_t from = static_cast<int64_t>(sweep.tStartUs) - marginUs;
+    const int64_t to = static_cast<int64_t>(sweep.tEndUs) + marginUs;
+    const std::optional<Pose> a = odomAt(log, from);
+    const std::optional<Pose> b = odomAt(log, (from + to) / 2);
+    const std::optional<Pose> c = odomAt(log, to);
+    if (!a || !b || !c) {
+        return false;
+    }
+    for (const Pose* p : {&*b, &*c}) {
+        if (std::hypot(p->x - a->x, p->y - a->y) > maxIn || std::abs(utils::wrapAngle(p->theta - a->theta)) > maxRad) {
+            return false;
+        }
+    }
+    return std::hypot(c->x - b->x, c->y - b->y) <= maxIn && std::abs(utils::wrapAngle(c->theta - b->theta)) <= maxRad;
+}
+
+/**
+ * @brief Whether a fit is usable: converged, enough static matches, and close to the guess.
+ *
+ * @param r ICP result.
+ * @param guess Where it started.
+ * @param maxJumpIn Farthest it may move from the guess (in).
+ * @param maxJumpRad Most it may turn from the guess (rad).
+ * @return bool true if it's kept.
+ */
+bool goodFit(const IcpResult& r, const Pose& guess, double maxJumpIn, double maxJumpRad) {
+    return r.converged && r.staticCorrespondences >= LIDAR_GATE_MIN_STATIC &&
+           std::hypot(r.pose.x - guess.x, r.pose.y - guess.y) <= maxJumpIn &&
+           std::abs(utils::wrapAngle(r.pose.theta - guess.theta)) <= maxJumpRad;
+}
+
+/**
+ * @brief Everything one spin run gave.
+ */
+struct SpinRun {
+    const Run* run = nullptr; ///< the run
+    Pose start; ///< the start pose it was given
+    Pose odomStart; ///< odometry at the run's first sweep
+    std::size_t stillSweeps = 0; ///< sweeps odometry showed still
+    std::vector<SpinFit> fits; ///< still sweeps that fit
+    std::optional<SpinSolution> solution; ///< the answer, nothing if it couldn't be solved
+};
+
+}
+
+int cmdSpin(const Options& opts) {
+    const std::optional<std::vector<Run>> runs = readRuns(opts, true);
+    const std::optional<OdomLog> log = runs ? ekfLog(opts) : std::nullopt;
+    if (!log) {
+        return 1;
+    }
+    IcpBench bench(opts);
+    const double tau = opts.number("tau", LIDAR_TAU_MIN);
+    const int64_t marginUs = static_cast<int64_t>(opts.number("still-margin-ms", 50.0) * 1000.0);
+    const double stillIn = opts.number("still-in", 0.1);
+    const double stillRad = toRad(opts.number("still-deg", 0.2));
+    const double searchIn = opts.number("search-in", 6.0);
+    const double searchStepIn = std::max(0.5, opts.number("search-step-in", 3.0));
+    const double searchStepRad = toRad(std::max(1.0, opts.number("search-step-deg", 15.0)));
+    const double maxJumpIn = opts.number("max-jump-in", 6.0);
+    const double maxJumpRad = toRad(opts.number("max-jump-deg", 10.0));
+    const std::optional<Pose> startFlag = opts.has("start") ? parsePose(opts.text("start", "")) : std::nullopt;
+    if (opts.has("start") && !startFlag) {
+        std::fprintf(stderr, "--start is x,y,deg\n");
+        return 2;
+    }
+
+    std::vector<SpinRun> results;
+    for (const Run& run : *runs) {
+        SpinRun out;
+        out.run = &run;
+        const std::optional<Pose> start = startFlag ? startFlag : truthPose(run);
+        if (!start || !isOnRobot(run) || run.sweeps.empty()) {
+            std::printf("%s: needs on_robot=1 or robot_pose=1, and the start pose (x_in, y_in, theta_deg or --start), "
+                        "skipped\n",
+                        run.name().c_str());
+            continue;
+        }
+        const std::optional<Pose> odom0 = odomAt(*log, static_cast<int64_t>(run.sweeps.front().tEndUs));
+        if (!odom0) {
+            std::printf("%s: starts outside the EKF log, record it while MPCController runs, skipped\n", run.name().c_str());
+            continue;
+        }
+        const Icp* icp = bench.icpFor(run);
+        if (!icp) {
+            return 1;
+        }
+        out.start = *start;
+        out.odomStart = *odom0;
+
+        // odometry's frame in the field, from the start pose. The heading is what fixes which way the mount points
+        const Pose fieldFromOdom0 = se2::compose(*start, se2::inverse(*odom0));
+        const double odomToField = fieldFromOdom0.theta;
+
+        // the still sweeps, numbered by the stop they're in
+        std::vector<std::pair<const SweepRecord*, int>> still;
+        int segment = -1;
+        bool wasStill = false;
+        for (const SweepRecord& sweep : run.sweeps) {
+            const bool isStill = stillOver(*log, sweep, marginUs, stillIn, stillRad);
+            if (isStill && !wasStill) {
+                ++segment;
+            }
+            wasStill = isStill;
+            if (isStill) {
+                still.emplace_back(&sweep, segment);
+            }
+        }
+        out.stillSweeps = still.size();
+
+        // first pass: search the first still sweep for the mount, then fit each still sweep from the best guess so far
+        Pose mountGuess = bench.mountFor(run);
+        int searches = 0;
+        for (const auto& [sweep, seg] : still) {
+            const Pose odom = *odomAt(*log, static_cast<int64_t>(sweep->tEndUs));
+            const std::vector<Eigen::Vector2d> cloud = bench.frame(run, *sweep);
+            if (out.fits.empty()) {
+                // if nothing fit yet search the mount around the guess, the best scoring fit wins
+                if (++searches > 5) {
+                    break;
+                }
+                const Pose robot = se2::compose(fieldFromOdom0, odom);
+                std::optional<IcpResult> best;
+                for (double dx = -searchIn; dx <= searchIn + 1e-9; dx += searchStepIn) {
+                    for (double dy = -searchIn; dy <= searchIn + 1e-9; dy += searchStepIn) {
+                        for (double dpsi = -utils::PI; dpsi < utils::PI - 1e-9; dpsi += searchStepRad) {
+                            const Pose m{mountGuess.x + dx, mountGuess.y + dy, mountGuess.theta + dpsi};
+                            const IcpResult r = settledFit(*icp, cloud, se2::compose(robot, m), tau);
+                            if (r.converged && r.staticCorrespondences >= LIDAR_GATE_MIN_STATIC &&
+                                (!best || fitScore(r) > fitScore(*best))) {
+                                best = r;
+                            }
+                        }
+                    }
+                }
+                if (best) {
+                    out.fits.push_back({odom, best->pose, seg});
+                    mountGuess = se2::between(robot, best->pose);
+                }
+                continue;
+            }
+
+            // the solution once the headings pin it down, else the last fit moved by odometry
+            Pose guess;
+            if (out.solution) {
+                guess = se2::compose(se2::compose(out.solution->fieldFromOdom, odom), out.solution->mount);
+            }
+            else {
+                const SpinFit& last = out.fits.back();
+                guess = se2::compose(last.sensor, se2::between(se2::compose(last.odom, mountGuess), se2::compose(odom, mountGuess)));
+            }
+            const IcpResult r = settledFit(*icp, cloud, guess, tau);
+            if (goodFit(r, guess, maxJumpIn, maxJumpRad)) {
+                out.fits.push_back({odom, r.pose, seg});
+                if (headingCoverage(out.fits) > toRad(30.0)) {
+                    if (const std::optional<SpinSolution> s = solveSpin(out.fits, odomToField)) {
+                        out.solution = s;
+                    }
+                }
+            }
+        }
+
+        // second pass: every still sweep again from the first pass's answer, then drop fits past 3 rms and solve again
+        if (out.solution) {
+            std::vector<SpinFit> refit;
+            for (const auto& [sweep, seg] : still) {
+                const Pose odom = *odomAt(*log, static_cast<int64_t>(sweep->tEndUs));
+                const Pose guess = se2::compose(se2::compose(out.solution->fieldFromOdom, odom), out.solution->mount);
+                const IcpResult r = settledFit(*icp, bench.frame(run, *sweep), guess, tau);
+                if (goodFit(r, guess, maxJumpIn, maxJumpRad)) {
+                    refit.push_back({odom, r.pose, seg});
+                }
+            }
+            if (const std::optional<SpinSolution> s = solveSpin(refit, odomToField)) {
+                std::vector<SpinFit> kept;
+                for (std::size_t i = 0; i < refit.size(); ++i) {
+                    if (s->residualIn[i] <= 3.0 * s->rmsXyIn) {
+                        kept.push_back(refit[i]);
+                    }
+                }
+                const std::optional<SpinSolution> trimmed = solveSpin(kept, odomToField);
+                out.fits = trimmed ? kept : refit;
+                out.solution = trimmed ? trimmed : s;
+            }
+        }
+        results.push_back(std::move(out));
+    }
+    if (results.empty()) {
+        std::fprintf(stderr, "no run to fit\n");
+        return 1;
+    }
+
+    // each run's mount
+    for (const SpinRun& r : results) {
+        std::set<int> stops;
+        for (const SpinFit& f : r.fits) {
+            stops.insert(f.segment);
+        }
+        std::printf("\n%s, sensor %s: %zu still sweeps, %zu fit, in %zu stops\n", r.run->name().c_str(),
+                    sensorLetter(r.run->sensor()), r.stillSweeps, r.fits.size(), stops.size());
+        if (!r.solution) {
+            std::printf("  couldn't solve: %s\n",
+                        r.fits.empty() ? "no sweep fit the map, check the start pose and pass a rough --mount-a or --mount-b"
+                                       : "the still sweeps' headings are too close together, stop at more headings");
+            continue;
+        }
+        const SpinSolution& s = *r.solution;
+        std::printf("  mount: x %+.3f in, y %+.3f in, psi %+.3f deg (%.5f rad)\n", s.mount.x, s.mount.y,
+                    toDeg(s.mount.theta), s.mount.theta);
+        std::printf("  standard error: x %.3f in, y %.3f in, psi %.3f deg. rms of the sweeps from the fit: %.3f in, %.3f deg\n",
+                    s.seXIn, s.seYIn, toDeg(s.sePsiRad), s.rmsXyIn, toDeg(s.rmsPsiRad));
+        const Pose fitStart = se2::compose(s.fieldFromOdom, r.odomStart);
+        std::printf("  headings cover %.0f deg. the robot started at x %+.2f in, y %+.2f in (given %+.2f, %+.2f)\n",
+                    toDeg(s.coverageRad), fitStart.x, fitStart.y, r.start.x, r.start.y);
+        if (s.coverageRad < toRad(270.0)) {
+            std::printf("  WARNING: the headings cover less than 270 deg, spin a full turn\n");
+        }
+        if (stops.size() < 6) {
+            std::printf("  WARNING: fewer than 6 stops, stop at more headings\n");
+        }
+        if (s.rmsXyIn > 0.5 || s.rmsPsiRad > toRad(0.5)) {
+            std::printf("  WARNING: the sweeps are more than 0.5 in or 0.5 deg from the fit. check the self-filter "
+                        "masks and that odometry's heading follows the spin\n");
+        }
+
+        std::printf("  constants:\n");
+        const bool second = r.run->sensor() == 1;
+        suggest(second ? "LIDAR_1_X_IN" : "LIDAR_0_X_IN", second ? LIDAR_1_X_IN : LIDAR_0_X_IN, s.mount.x, "from the spin");
+        suggest(second ? "LIDAR_1_Y_IN" : "LIDAR_0_Y_IN", second ? LIDAR_1_Y_IN : LIDAR_0_Y_IN, s.mount.y, "from the spin");
+        suggest(second ? "LIDAR_1_PSI_RAD" : "LIDAR_0_PSI_RAD", second ? LIDAR_1_PSI_RAD : LIDAR_0_PSI_RAD, s.mount.theta,
+                "mount yaw plus the C1 zero offset, as good as the start heading");
+    }
+
+    // both sensors fit odometry's place in the field on their own, so they should agree on where the robot started
+    for (std::size_t i = 0; i < results.size(); ++i) {
+        for (std::size_t j = i + 1; j < results.size(); ++j) {
+            const SpinRun& a = results[i];
+            const SpinRun& b = results[j];
+            if (!a.solution || !b.solution || a.run->sensor() == b.run->sensor()) {
+                continue;
+            }
+            const Pose sa = se2::compose(a.solution->fieldFromOdom, a.odomStart);
+            const Pose sb = se2::compose(b.solution->fieldFromOdom, a.odomStart);
+            const double gap = std::hypot(sa.x - sb.x, sa.y - sb.y);
+            std::printf("\n%s and %s put the robot's start %.3f in apart\n", a.run->name().c_str(), b.run->name().c_str(), gap);
+            if (gap > 0.5) {
+                std::printf("WARNING: more than 0.5 in, one sensor's fit is off. the one with the larger rms is the likely one\n");
+            }
+        }
+    }
     return 0;
 }

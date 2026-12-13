@@ -305,5 +305,7 @@ int cmdCross(const Options& opts);
 int cmdHeight(const Options& opts);
 int cmdMask(const Options& opts);
 int cmdLatency(const Options& opts);
+int cmdSpin(const Options& opts);
+int cmdWhich(const Options& opts);
 int cmdReplay(const Options& opts);
 int cmdView(const Options& opts);
