@@ -53,15 +53,27 @@ inline double clampCascadeDeg(double deg) {
 }
 
 /**
+ * @brief The cascade's speed for a move, CASCADE_DOWN_SCALE of CASCADE_RPM if it goes down.
+ *
+ * @param distanceDeg Signed distance to move (motor deg), positive raises.
+ * @return int Speed (rpm).
+ */
+inline int cascadeMoveRpm(double distanceDeg) {
+    return distanceDeg < 0.0 ? static_cast<int>(std::lround(CASCADE_RPM * CASCADE_DOWN_SCALE)) : CASCADE_RPM;
+}
+
+/**
  * @brief Whether the cascade is at a limit and the command would drive it further past it.
  *
  * @param heightDeg Current height (motor deg).
  * @param command Speed or voltage, positive raises.
- * @return bool true if CASCADE_LIMITS_ENABLED is true and the cascade should stop instead.
+ * @return bool true if CASCADE_LIMITS_ENABLED is true and the cascade should stop instead. The max only counts if
+ * CASCADE_MAX_LIMIT_ENABLED is true.
  */
 inline bool cascadeAtLimit(double heightDeg, int command) {
     return CASCADE_LIMITS_ENABLED &&
-           ((command > 0 && heightDeg >= CASCADE_MAX_DEG) || (command < 0 && heightDeg <= CASCADE_MIN_DEG));
+           ((CASCADE_MAX_LIMIT_ENABLED && command > 0 && heightDeg >= CASCADE_MAX_DEG) ||
+            (command < 0 && heightDeg <= CASCADE_MIN_DEG));
 }
 
 /**

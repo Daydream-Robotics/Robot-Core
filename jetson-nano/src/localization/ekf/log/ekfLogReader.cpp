@@ -189,9 +189,13 @@ struct ColumnDefault {
  * @brief Older headers readRows() accepts. Each column one of them doesn't have needs a ColumnDefault.
  */
 const OlderHeader kOlderHeaders[] = {
-    // sample.csv before tuningId, 18 columns
+    // sample.csv before positionDeg and tuningId, 18 columns
     {EkfLogStream::SAMPLE,
      "tNanoUs,stateSeq,imeRad,wheelRad,imeStepRad,wheelStepRad,positionsKnown,positionEpoch,omegaRadS,"
+     "groupFlags,wheelFlags,status,lastRequestId,lastError,batteryMv,ctrlAxes,ctrlButtons,rxErrors"},
+    // sample.csv with positionDeg, before tuningId, 19 columns
+    {EkfLogStream::SAMPLE,
+     "tNanoUs,stateSeq,imeRad,wheelRad,imeStepRad,wheelStepRad,positionDeg,positionsKnown,positionEpoch,omegaRadS,"
      "groupFlags,wheelFlags,status,lastRequestId,lastError,batteryMv,ctrlAxes,ctrlButtons,rxErrors"},
 };
 
@@ -199,6 +203,7 @@ const OlderHeader kOlderHeaders[] = {
  * @brief Values for columns an older header doesn't have.
  */
 const ColumnDefault kColumnDefaults[] = {
+    {EkfLogStream::SAMPLE, "positionDeg", ""},
     {EkfLogStream::SAMPLE, "tuningId", "0"},
 };
 
@@ -357,22 +362,23 @@ std::optional<SerialLink::Sample> sampleRecord(const std::vector<std::string>& r
     const std::optional<std::vector<double>> wheelRad = listValue<double>(row[3]);
     const std::optional<std::vector<double>> imeStepRad = listValue<double>(row[4]);
     const std::optional<std::vector<double>> wheelStepRad = listValue<double>(row[5]);
-    const std::optional<bool> positionsKnown = boolValue(row[6]);
-    const std::optional<int64_t> positionEpoch = intValue(row[7]);
-    const std::optional<std::vector<float>> omegaRadS = listValue<float>(row[8]);
-    const std::optional<std::vector<uint8_t>> groupFlags = listValue<uint8_t>(row[9]);
-    const std::optional<std::vector<uint8_t>> wheelFlags = listValue<uint8_t>(row[10]);
-    const std::optional<int64_t> status = intValue(row[11]);
-    const std::optional<int64_t> lastRequestId = intValue(row[12]);
-    const std::optional<int64_t> lastError = intValue(row[13]);
-    const std::optional<int64_t> batteryMv = intValue(row[14]);
-    const std::optional<std::vector<int8_t>> ctrlAxes = listValue<int8_t>(row[15]);
-    const std::optional<int64_t> ctrlButtons = intValue(row[16]);
-    const std::optional<int64_t> rxErrors = intValue(row[17]);
-    const std::optional<int64_t> tuningId = intValue(row[18]);
+    const std::optional<std::vector<double>> positionDeg = listValue<double>(row[6]);
+    const std::optional<bool> positionsKnown = boolValue(row[7]);
+    const std::optional<int64_t> positionEpoch = intValue(row[8]);
+    const std::optional<std::vector<float>> omegaRadS = listValue<float>(row[9]);
+    const std::optional<std::vector<uint8_t>> groupFlags = listValue<uint8_t>(row[10]);
+    const std::optional<std::vector<uint8_t>> wheelFlags = listValue<uint8_t>(row[11]);
+    const std::optional<int64_t> status = intValue(row[12]);
+    const std::optional<int64_t> lastRequestId = intValue(row[13]);
+    const std::optional<int64_t> lastError = intValue(row[14]);
+    const std::optional<int64_t> batteryMv = intValue(row[15]);
+    const std::optional<std::vector<int8_t>> ctrlAxes = listValue<int8_t>(row[16]);
+    const std::optional<int64_t> ctrlButtons = intValue(row[17]);
+    const std::optional<int64_t> rxErrors = intValue(row[18]);
+    const std::optional<int64_t> tuningId = intValue(row[19]);
 
     // if a column doesn't parse return nothing
-    if (!tNanoUs || !stateSeq || !imeRad || !wheelRad || !imeStepRad || !wheelStepRad ||
+    if (!tNanoUs || !stateSeq || !imeRad || !wheelRad || !imeStepRad || !wheelStepRad || !positionDeg ||
         !positionsKnown || !positionEpoch || !omegaRadS || !groupFlags || !wheelFlags || !status ||
         !lastRequestId || !lastError || !batteryMv || !ctrlAxes || !ctrlButtons || !rxErrors || !tuningId) {
         return std::nullopt;
@@ -391,6 +397,7 @@ std::optional<SerialLink::Sample> sampleRecord(const std::vector<std::string>& r
     sample.wheelRad = *wheelRad;
     sample.imeStepRad = *imeStepRad;
     sample.wheelStepRad = *wheelStepRad;
+    sample.positionDeg = *positionDeg;
     sample.positionsKnown = *positionsKnown;
     sample.positionEpoch = static_cast<uint32_t>(*positionEpoch);
     sample.omegaRadS = *omegaRadS;

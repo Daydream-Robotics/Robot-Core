@@ -18,6 +18,7 @@ constexpr int PERPENDICULAR_TRACKING_WHEEL_PORT = 6;
 #define HDRIVE_RIGHT_PORTS RIGHT_DRIVE_WHEEL_PORTS
 #define HDRIVE_STRAFE_PORTS {11}
 
-#define CASCADE_PORTS {-11, -12, 13, 14} // cascade motors, negative reverses one
-constexpr int TOGGLE_PORT = 21; // toggle spinner motor, negative reverses it
-constexpr int CLAW_PORT = 15; // claw motor, negative reverses it
+#define CASCADE_RED_PORTS {-11, 13} // cascade motors that are red if CASCADE_MIXED_CARTRIDGES is true, negative reverses one
+#define CASCADE_GREEN_PORTS {-12, 14} // cascade motors with green cartridges, negative reverses one
+constexpr int TOGGLE_PORT = 15; // toggle spinner motor, negative reverses it
+constexpr int CLAW_PORT = 19; // claw motor, negative reverses it
