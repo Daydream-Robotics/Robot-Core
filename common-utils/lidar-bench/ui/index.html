@@ -741,6 +741,7 @@ const CONSTS = [
     ["FULL_EKF_RECOVERY_XY_SIGMA", "12.0", "keep", "recovery reopen"],
     ["FULL_EKF_RECOVERY_THETA_SIGMA", "0.26", "keep", "recovery reopen"],
     ["FULL_EKF_HISTORY_SIZE", "100", "logs", "13, must cover the LiDAR delay at 100 Hz"],
+    ["FULL_EKF_PENDING_MAX", "50", "keep", "queue cap, about 5 s of ICP at 10 Hz"],
     ["FULL_EKF_INIT_XY_SIGMA", "1.0", "keep", "how well the robot is placed at the start"],
     ["FULL_EKF_INIT_THETA_SIGMA", "0.035", "keep", "how well the robot is placed at the start"],
     ["EKF_LOOP_RATE_HZ", "100", "keep", "EKF cycle rate"],

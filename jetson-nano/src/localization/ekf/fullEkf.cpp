@@ -15,26 +15,32 @@ void FullEkf::setPose(const StampedPose& p) {
         return;
     }
 
-    // Skip invalid covariance matrices (not positive definite)
-    if (p.cov.llt().info() != Eigen::Success) {
-        return;
-    }
+    // rounding asymmetry removed first, so the check below is on the matrix that gets stored (llt() reads only the
+    // lower triangle)
+    const Eigen::Matrix3d cov = ((p.cov + p.cov.transpose()) / 2.0).eval();
 
-    // drop measurements queued before the reset
-    {
-        std::lock_guard<std::mutex> lock(m_pendingMutex);
-        m_pending.clear();
+    // skip a covariance that isn't positive definite
+    if (cov.llt().info() != Eigen::Success) {
+        return;
     }
 
     // the stored state, handed to subscribers after the state lock is released
     StampedPose reset;
 
     {
+        // state lock first, then the queue lock, the same order as drainQueue(), so a drain can't take measurements
+        // from before the reset and apply them after it
         std::lock_guard<std::mutex> lock(m_stateMutex);
+
+        // drop measurements queued before the reset
+        {
+            std::lock_guard<std::mutex> pendingLock(m_pendingMutex);
+            m_pending.clear();
+        }
+
         // new state, heading wrapped
         m_x = Pose{p.pose.x, p.pose.y, utils::wrapAngle(p.pose.theta)};
-        // new covariance, rounding asymmetry removed
-        m_P = ((p.cov + p.cov.transpose()) / 2.0).eval();
+        m_P = cov;
         // rejections from before the reset don't count, for any source
         for (SourceStats& s : m_sourceStats) {
             s.rejectStreak = 0;
@@ -84,31 +90,37 @@ void FullEkf::onUpdate(UpdateCallback cb) {
 }
 
 void FullEkf::predict(const PoseIncrement& inc) {
-    // apply queued measurements first, tagged with this cycle for the log
+    // skip an increment with a NaN or infinity, the queue is still drained below
+    if (std::isfinite(inc.delta.x) && std::isfinite(inc.delta.y) && std::isfinite(inc.delta.theta) && inc.cov.allFinite()) {
+        std::lock_guard<std::mutex> lock(m_stateMutex);
+
+        // if the increment started before the last reset, drop it
+        if (inc.t0Us >= m_resetUs) {
+            // move the state forward one cycle
+            propagate(inc);
+            // save this cycle for late measurements
+            pushHistory(inc);
+        }
+    }
+
+    // then the queued measurements, tagged with this cycle for the log. after the increment, so one stamped inside
+    // this cycle is applied at its own time within it, not to the state from before the motion
     drainQueue(inc.t1Us);
-
-    // skip an increment with a NaN or infinity
-    if (!(std::isfinite(inc.delta.x) && std::isfinite(inc.delta.y) && std::isfinite(inc.delta.theta) && inc.cov.allFinite())) {
-        return;
-    }
-
-    std::lock_guard<std::mutex> lock(m_stateMutex);
-
-    // if the increment started before the last reset, drop it
-    if (inc.t0Us < m_resetUs) {
-        return;
-    }
-
-    // move the state forward one cycle
-    propagate(inc);
-    // save this cycle for late measurements
-    pushHistory(inc);
 }
 
 void FullEkf::submit(const PoseMeasurement& m) {
-    // queue it, the EKF thread applies it on the next predict()
+    // queue it, the EKF thread applies it on a later predict()
     std::lock_guard<std::mutex> lock(m_pendingMutex);
     m_pending.push_back(m);
+    trimPending();
+}
+
+void FullEkf::trimPending() {
+    // drop the longest waiting ones, counted for their source
+    while (m_pending.size() > static_cast<std::size_t>(FULL_EKF_PENDING_MAX)) {
+        ++m_queueDropped[sourceIndex(m_pending.front().source)];
+        m_pending.erase(m_pending.begin());
+    }
 }
 
 StampedPose FullEkf::latest() const {
@@ -130,9 +142,9 @@ Eigen::Vector3d FullEkf::innovation(const PoseMeasurement& m) const {
 }
 
 Eigen::Matrix3d FullEkf::flooredCov(const PoseMeasurement& m) const {
-    // floor the measurement covariance, diagonal only
+    // rounding asymmetry removed, then the diagonal floored
     const SourceConfig& cfg = m_sourceConfig[sourceIndex(m.source)];
-    Eigen::Matrix3d R = m.cov;
+    Eigen::Matrix3d R = ((m.cov + m.cov.transpose()) / 2.0).eval();
     for (int i = 0; i < 3; ++i) {
         R(i, i) = std::max(R(i, i), cfg.minCov(i, i));
     }
@@ -165,9 +177,9 @@ UpdateResult FullEkf::update(const PoseMeasurement& m, bool& raisedP) {
     const SourceConfig& cfg = m_sourceConfig[sourceIndex(m.source)];
     SourceStats& stats = m_sourceStats[sourceIndex(m.source)];
 
-    // skip a disabled source, a NaN or infinity, or a variance that isn't positive
+    // skip a disabled source, a NaN or infinity, or a negative variance. a variance of 0 is floored below
     if (!cfg.enabled || !(std::isfinite(m.pose.x) && std::isfinite(m.pose.y)
-        && std::isfinite(m.pose.theta) && m.cov.allFinite()) || !(m.cov.diagonal().array() > 0.0).all()) {
+        && std::isfinite(m.pose.theta) && m.cov.allFinite()) || (m.cov.diagonal().array() < 0.0).any()) {
         ++stats.rejected;
         return result;
     }
@@ -176,9 +188,16 @@ UpdateResult FullEkf::update(const PoseMeasurement& m, bool& raisedP) {
     const Eigen::Vector3d nu = innovation(m);
     const Eigen::Matrix3d R = flooredCov(m);
 
-    // after too many rejections in a row, raise P so the gate reopens
-    if (stats.rejectStreak >= m_noise.recoveryRejects) {
-        m_P = m_P.cwiseMax(m_noise.recoveryP);
+    // skip a covariance that isn't positive definite after the floor (off-diagonals too big for the variances), it
+    // could make P indefinite
+    if (R.llt().info() != Eigen::Success) {
+        ++stats.rejected;
+        return result;
+    }
+
+    // after too many rejections in a row, or if P is no longer positive definite, raise P so the gate reopens
+    if (stats.rejectStreak >= m_noise.recoveryRejects || m_P.llt().info() != Eigen::Success) {
+        raiseP();
         stats.rejectStreak = 0;
         raisedP = true;
     }
@@ -224,39 +243,58 @@ UpdateResult FullEkf::update(const PoseMeasurement& m, bool& raisedP) {
 }
 
 void FullEkf::drainQueue(int64_t cycleUs) {
-    // take every queued measurement, m_pending is left empty
-    std::vector<PoseMeasurement> batch;
-    {
-        std::lock_guard<std::mutex> lock(m_pendingMutex);
-        batch.swap(m_pending);
-    }
-
-    // nothing queued this cycle
-    if (batch.empty()) {
-        return;
-    }
-
-    // oldest first
-    std::sort(batch.begin(), batch.end(), [](const PoseMeasurement& a, const PoseMeasurement& b) {
-        return a.tUs < b.tUs;
-    });
-
     // what the filter did with each measurement, handed to subscribers after the state lock is released
     std::vector<UpdateRecord> records;
 
     {
-        // apply each one and keep the latest result
+        // state lock first, then the queue lock, the same order as setPose(), so a reset can't land between taking
+        // the queue and applying it
         std::lock_guard<std::mutex> lock(m_stateMutex);
+
+        // take every queued measurement, m_pending is left empty
+        std::vector<PoseMeasurement> batch;
+        {
+            std::lock_guard<std::mutex> pendingLock(m_pendingMutex);
+            batch.swap(m_pending);
+        }
+
+        // nothing queued this cycle
+        if (batch.empty()) {
+            return;
+        }
+
+        // oldest first
+        std::sort(batch.begin(), batch.end(), [](const PoseMeasurement& a, const PoseMeasurement& b) {
+            return a.tUs < b.tUs;
+        });
+
+        // newer than the state, waiting for the increment that reaches their time
+        std::vector<PoseMeasurement> notYet;
+
+        // apply each one and keep the latest result
         for (const PoseMeasurement& m : batch) {
+            // no increment covers its time yet, applying it now would add this gap's motion on top of it
+            if (m.tUs > m_tUs) {
+                notYet.push_back(m);
+                continue;
+            }
+
             // this source's too-old count before applying it
             const uint32_t tooOldBefore = m_sourceStats[sourceIndex(m.source)].tooOld;
 
-            // a measurement from the past is applied at its own time, a newer one to the live state
-            m_lastUpdate = (m.tUs <= m_tUs) ? applyLate(m) : applyLive(m);
+            // applied at its own time, with the cycles since replayed
+            m_lastUpdate = applyLate(m);
 
             // record what the filter did with it, tooOld if applyLate() raised the count
             const bool tooOld = m_sourceStats[sourceIndex(m.source)].tooOld != tooOldBefore;
             records.push_back(UpdateRecord{cycleUs, m, m_lastUpdate, tooOld});
+        }
+
+        // back on the queue, ahead of anything submitted since, still under the state lock so a setPose() clears them
+        if (!notYet.empty()) {
+            std::lock_guard<std::mutex> pendingLock(m_pendingMutex);
+            m_pending.insert(m_pending.begin(), notYet.begin(), notYet.end());
+            trimPending();
         }
     }
 
@@ -275,28 +313,25 @@ void FullEkf::drainQueue(int64_t cycleUs) {
     }
 }
 
-UpdateResult FullEkf::applyLive(const PoseMeasurement& m) {
-    // correct the live state
-    bool raisedP = false;
-    const UpdateResult result = update(m, raisedP);
-
-    // save the correction into the newest entry, so poseAt() and a later replay see it
-    if (m_histCount > 0) {
-        HistoryEntry& newest = m_history[(m_histHead - 1 + FULL_EKF_HISTORY_SIZE) % FULL_EKF_HISTORY_SIZE];
-        newest.x = m_x;
-        newest.P = m_P;
-        // if it was accepted, keep it with the entry so a replay applies it again
-        if (result.accepted) {
-            insertApplied(newest, AppliedMeasurement{m, raisedP});
-        }
+void FullEkf::raiseP() {
+    // if P is no longer positive definite, start again from the recovery covariance, otherwise raise it to at least that
+    if (m_P.llt().info() != Eigen::Success) {
+        m_P = m_noise.recoveryP;
     }
-    return result;
+    else {
+        m_P = m_P.cwiseMax(m_noise.recoveryP);
+    }
 }
 
 void FullEkf::reapply(const AppliedMeasurement& applied) {
     // raise P the same way the first time did
     if (applied.raisedP) {
-        m_P = m_P.cwiseMax(m_noise.recoveryP);
+        raiseP();
+    }
+
+    // a rejected one only raised P
+    if (!applied.accepted) {
+        return;
     }
 
     // innovation against the replayed state, floored covariance
@@ -369,7 +404,11 @@ void FullEkf::setSourceEnabled(MeasurementSource source, bool enabled) {
 SourceStats FullEkf::sourceStats(MeasurementSource source) const {
     std::lock_guard<std::mutex> lock(m_stateMutex);
     // copy this source's counters
-    return m_sourceStats[sourceIndex(source)];
+    SourceStats stats = m_sourceStats[sourceIndex(source)];
+    // and the queue's drops, state lock then queue lock like everywhere else
+    std::lock_guard<std::mutex> pendingLock(m_pendingMutex);
+    stats.queueDropped = m_queueDropped[sourceIndex(source)];
+    return stats;
 }
 
 std::size_t FullEkf::sourceIndex(MeasurementSource source) {
@@ -450,8 +489,9 @@ UpdateResult FullEkf::applyLate(const PoseMeasurement& m) {
         result = update(m, raisedP);
         e.x = m_x;
         e.P = m_P;
-        if (result.accepted) {
-            insertApplied(e, AppliedMeasurement{m, raisedP});
+        // kept if accepted, or if it raised P, so a replay does the same
+        if (result.accepted || raisedP) {
+            insertApplied(e, AppliedMeasurement{m, raisedP, result.accepted});
         }
     }
     else {
@@ -527,16 +567,17 @@ void FullEkf::replayEntry(HistoryEntry& f, const PoseMeasurement* fresh, UpdateR
         }
 
         if (takeFresh) {
-            // a new measurement goes through the gate, and is kept if accepted
+            // a new measurement goes through the gate, and is kept if accepted or if it raised P, so a later replay
+            // does the same
             bool raisedP = false;
             *freshResult = update(*fresh, raisedP);
-            if (freshResult->accepted) {
-                kept.push_back(AppliedMeasurement{*fresh, raisedP});
+            if (freshResult->accepted || raisedP) {
+                kept.push_back(AppliedMeasurement{*fresh, raisedP, freshResult->accepted});
             }
             freshPending = false;
         }
         else {
-            // a stored one was accepted before, so it's applied again without the gate
+            // a stored one is applied again without the gate (or only raises P again, if it was rejected)
             reapply(f.applied[k]);
             kept.push_back(f.applied[k]);
             ++k;

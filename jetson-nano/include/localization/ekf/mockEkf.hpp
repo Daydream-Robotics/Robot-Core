@@ -44,8 +44,8 @@ public:
     /**
      * @brief Feeds the next ground-truth pose, from the simulator (#152) or a log.
      *
-     * Moves odom_ekf_ by the drifted motion and predicts main_ekf_ by the same increment, which also applies
-     * the measurements submitted since the last step(). The first call seeds main_ekf_ at truth with the
+     * Moves odom_ekf_ by the drifted motion and predicts main_ekf_ by the same increment, which then applies
+     * the queued measurements stamped at or before truth.tUs (newer ones wait for a later step()). The first call seeds main_ekf_ at truth with the
      * robot's start covariance (FULL_EKF_INIT_*), which fires the reset callbacks like EkfLoop::start().
      *
      * @param truth Ground-truth field pose and its time. Times must increase.
@@ -58,7 +58,7 @@ public:
     StampedPose mainPoseLatest() const override;
 
     /**
-     * @brief Records the measurement and queues it on main_ekf_ (FullEkf::submit()), applied on the next step().
+     * @brief Records the measurement and queues it on main_ekf_ (FullEkf::submit()), applied by the first step() that reaches its stamp.
      *
      * @param m LiDAR pose at its sweep-end time.
      */
