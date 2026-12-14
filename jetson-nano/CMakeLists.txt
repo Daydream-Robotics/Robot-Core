@@ -23,6 +23,17 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES AND NOT MSVC)
     add_compile_options(-O2)
 endif()
 
+# use ccache when available to speed up incremental Nano builds
+find_program(ROBOTCORE_CCACHE_PROGRAM ccache)
+if(ROBOTCORE_CCACHE_PROGRAM)
+    set(CMAKE_C_COMPILER_LAUNCHER "${ROBOTCORE_CCACHE_PROGRAM}")
+    set(CMAKE_CXX_COMPILER_LAUNCHER "${ROBOTCORE_CCACHE_PROGRAM}")
+endif()
+
+# match the MPC's Eigen stack limit across every TU so Eigen inline thresholds agree (#301)
+add_compile_definitions(EIGEN_STACK_ALLOCATION_LIMIT=1048576)
+option(ROBOTCORE_USE_PCH "Precompile Eigen/Dense on EKF and MPC targets to speed up builds" ON)
+
 # - - - - - - - - - - - - - - [OSQP] - - - - - - - - - - - - - -
 # both pinned as git submodules; run `git submodule update --init` after cloning
 set(EXTERNAL ${CMAKE_CURRENT_SOURCE_DIR}/external)
@@ -77,6 +88,10 @@ target_include_directories(robotcore_mpc PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/external/eigen/include
 )
 target_link_libraries(robotcore_mpc PUBLIC osqpstatic)
+target_compile_definitions(robotcore_mpc PUBLIC EIGEN_STACK_ALLOCATION_LIMIT=1048576)
+if(ROBOTCORE_USE_PCH)
+    target_precompile_headers(robotcore_mpc PRIVATE <Eigen/Dense>)
+endif()
 if(MSVC)
     target_compile_options(robotcore_mpc PRIVATE /bigobj)
     # MSVC only defines M_PI with _USE_MATH_DEFINES (public: the MPC headers use it too)
@@ -128,8 +143,7 @@ if(ROBOTCORE_BUILD_FIELD_MAP_TOOL)
 endif()
 
 # - - - - - - - - - - - - - - [EKF CORE] - - - - - - - - - - - - - -
-# portable: Eigen + std only, so the simulator and tests can link it too
-# the Phase E logger writes from its own thread
+# Eigen + std + Threads; __jetson_nano__ is needed only for SerialLink::Sample in odomInputs and logging
 find_package(Threads REQUIRED)
 add_library(robotcore_ekf STATIC
     src/localization/ekf/se2.cpp
@@ -142,8 +156,12 @@ add_library(robotcore_ekf STATIC
     src/localization/ekf/log/ekfReplay.cpp
     src/localization/ekf/log/ekfConsistency.cpp
 )
-# the EKF only runs on the Nano, and OdomInputs pulls in SerialLink::Sample
+# OdomInputs and the EKF log use SerialLink::Sample (the Nano side of the link)
 target_compile_definitions(robotcore_ekf PRIVATE __jetson_nano__)
+target_compile_definitions(robotcore_ekf PUBLIC EIGEN_STACK_ALLOCATION_LIMIT=1048576)
+if(ROBOTCORE_USE_PCH)
+    target_precompile_headers(robotcore_ekf PRIVATE <Eigen/Dense>)
+endif()
 target_include_directories(robotcore_ekf PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/../shared/include
@@ -211,7 +229,7 @@ if(ROBOTCORE_BUILD_NANO_EXE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         ../shared/src/protocol/serialProtocol.cpp
     )
     target_compile_definitions(MPCController PRIVATE __jetson_nano__)
-    target_link_libraries(MPCController PRIVATE robotcore_mpc robotcore_lidar robotcore_ekf Threads::Threads m)
+    target_link_libraries(MPCController PRIVATE robotcore_mpc robotcore_ekf Threads::Threads m)
 
     # IMU heading scale check by hand (#193), reads the BNO085 without the brain
     add_executable(imu_turns

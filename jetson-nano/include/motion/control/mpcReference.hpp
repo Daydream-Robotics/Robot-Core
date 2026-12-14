@@ -7,7 +7,9 @@
 #include "localization/odometry.hpp"
 #include "mpc/drivetrain.hpp"
 
+#ifndef EIGEN_STACK_ALLOCATION_LIMIT
 #define EIGEN_STACK_ALLOCATION_LIMIT 1048576
+#endif
 
 #include <Eigen/Dense>
 #include <array>

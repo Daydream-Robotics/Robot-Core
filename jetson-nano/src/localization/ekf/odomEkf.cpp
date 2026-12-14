@@ -6,7 +6,7 @@
 #include <mutex>
 
 #include "config/constants.h"
-#include "localization/ekf/odomInputs.hpp"
+#include "localization/ekf/odomInputsData.hpp"
 #include "utils/mathHelpers.hpp"
 
 void OdomEkf::step(const OdomInputs& in) {
