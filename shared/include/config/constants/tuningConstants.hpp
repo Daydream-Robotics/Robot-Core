@@ -1,8 +1,5 @@
 #pragma once
 
-// Split EKF tuning routine constants (#301).
-// Placeholder zeroed values until constants.h is retired and values/includes are migrated here.
-
 /* - - - - - - - - - - - - - - [TUNING] - - - - - - - - - - - - - - */
 
 constexpr bool TUNING_MENU_ENABLED = false;
