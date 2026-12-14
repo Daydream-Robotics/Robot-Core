@@ -20,7 +20,7 @@ StampedPose DualEkf::mainPoseLatest() const {
 }
 
 void DualEkf::submitLidarMeasurement(const LidarMeasurement& m) {
-    // queue it as an ICP measurement, main_ekf_ applies it at its stamp on the next predict()
+    // queue it as an ICP measurement, main_ekf_ applies it at its stamp on the first predict() that reaches it
     m_full.submit(toPoseMeasurement(m));
 }
 
