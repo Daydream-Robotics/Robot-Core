@@ -37,7 +37,7 @@ cmake --build build -j4
 The link (USB or RS-485, device, baud, DE GPIO) and the JerryIO path file are set in the [NANO] section of
 shared/include/config/constants.h (the path file is relative to where the program runs).
 The program runs the file's paths in order during each enabled autonomous period.
-It needs a pose source: latestPose() in src/main.cpp has to return the EKF pose (until then the drive holds 0 V).
+The MPC drives from main_ekf_'s pose (EkfLoop). While the EKF is unhealthy (link down, no samples) the drive holds 0 V.
 
 Only rebuild after code changes; the program stays in build/.
 For a clean rebuild: rm -rf build

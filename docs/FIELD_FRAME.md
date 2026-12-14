@@ -18,7 +18,9 @@ Same as jerryio. Units are inches.
 
 One frame for both alliances. The frame is tied to the red driver station, so it does not change with the alliance, and the static field map (#144) is drawn once.
 
-Autons are written once, for red, and transformed for blue before they run: every path point, path heading, and the start pose.
+Autons are written once, for red, and are to be transformed for blue before they run: every path point, path heading, and the start pose.
+
+⬜ **Not implemented yet.** The Nano has no alliance input (`packets::status` has no alliance bit) and `Path::buildAllPathsFromJerryIO()` loads the points as written, so a red path runs unchanged on blue. Odometry-only autons are unaffected, since they only need to be consistent with their own start pose. Before LiDAR ICP is enabled this has to exist: an alliance input on the Nano, and the transform below applied to path points, path headings and `startPose`. Without it, `main_ekf_` is 180° off from the field map on blue and every ICP fix is rejected by the gate.
 
 This season (Override) the field is rotationally symmetric: rotating 180° about the field center takes the red driver station to the blue one, with every field element in the same place (red elements become blue). The blue transform is:
 
@@ -31,7 +33,7 @@ Do not mirror or rotate the frame itself. It stays tied to the red driver statio
 
 ## Start poses
 
-Each auton's start pose is the first point of its jerryio path, with that point's heading. Blue autons use the same pose rotated 180° (above), then `setPose()` with the start covariance below.
+Each auton's start pose is the first point of its jerryio path, with that point's heading. Blue autons are to use the same pose rotated 180° (above, not implemented yet), then `setPose()` with the start covariance below.
 
 Start covariance is `FULL_EKF_INIT_XY_SIGMA` (1 in) and `FULL_EKF_INIT_THETA_SIGMA` (about 2°) in `constants.h`.
 
