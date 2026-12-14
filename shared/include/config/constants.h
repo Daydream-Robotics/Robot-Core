@@ -428,7 +428,7 @@ constexpr int64_t LIDAR_STATIC_MAX_GRID_CELLS = 1000000; // most cells the stati
 constexpr double LIDAR_STATIC_SPACING_IN = 0.5; // largest gap between static map samples (in)
 constexpr double LIDAR_STATIC_EDGE_WARN_IN = 1.0; // load and field_map_tool slice warn if the scan height is this close to its slice's edge (in), mount height error may see the next slice
 constexpr double LIDAR_STATIC_TILT_WARN_DEG = 0.5; // load warns if a scan plane tilted this much leaves its slice within LIDAR_R_MAX (deg), TODO: measure the mount tilt
-constexpr const char* LIDAR_STATIC_MAP_FILE = "config/field_3d_2026_2027.yaml"; // 3D static field map, loaded as the slice at the LiDAR height, relative to where the program runs
+constexpr const char* LIDAR_STATIC_MAP_FILE = "config/field_3d_2026_2027.yaml"; // 3D static field map, loaded as the slice at the LiDAR height, relative to where the program runs or to the program's folder or a folder above it
 constexpr const char* LIDAR_STATIC_VENUE_FILE = ""; // venue wall offsets (config/field_overrides/<venue>.yaml), "" for none
 
 /* - - - - - - - - - - - - - - [MOCK EKF] - - - - - - - - - - - - - - */

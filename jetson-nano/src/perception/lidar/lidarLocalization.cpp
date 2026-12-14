@@ -99,7 +99,7 @@ LidarLocalization::LidarLocalization() : m_drivers(std::make_unique<Drivers>()) 
     // static field map, the slice at the LiDARs' scan height (settings in config/constants.h [LIDAR])
     if (!m_staticMap.load(LIDAR_0_HEIGHT_IN)) {
         turnOff(std::string("the static field map didn't load from ") + LIDAR_STATIC_MAP_FILE
-                + " (reason above, the path is from where the program runs)");
+                + " (reason above, looked for from where the program runs and from the program's folder up)");
         return;
     }
 

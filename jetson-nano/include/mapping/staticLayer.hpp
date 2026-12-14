@@ -39,6 +39,8 @@ public:
     /**
      * @brief Loads the robot's map at one scan height, using the LIDAR_STATIC_ file, venue, voxel and spacing settings.
      *
+     * A relative file is looked for from where the program runs, then in the program's folder and each folder above it.
+     *
      * @param scanHeightIn Scan plane height above the tiles (in), e.g. LIDAR_0_HEIGHT_IN.
      * @return bool true if the map loaded.
      */

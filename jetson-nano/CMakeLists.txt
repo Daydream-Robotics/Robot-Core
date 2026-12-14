@@ -136,7 +136,6 @@ add_library(robotcore_ekf STATIC
     src/localization/ekf/odomEkf.cpp
     src/localization/ekf/fullEkf.cpp
     src/localization/ekf/dualEkf.cpp
-    src/localization/ekf/mockEkf.cpp
     src/localization/ekf/odomInputs.cpp
     src/localization/ekf/log/ekfLog.cpp
     src/localization/ekf/log/ekfLogReader.cpp
@@ -155,6 +154,14 @@ target_link_libraries(robotcore_ekf PUBLIC Threads::Threads)
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 9)
     target_link_libraries(robotcore_ekf PUBLIC stdc++fs)
 endif()
+
+# - - - - - - - - - - - - - - [MOCK EKF] - - - - - - - - - - - - - -
+# MockEkf for the LiDAR tests and the simulator, kept out of robotcore_ekf so the robot's programs don't link it
+add_library(robotcore_ekf_mock STATIC
+    src/localization/ekf/mockEkf.cpp
+)
+target_compile_definitions(robotcore_ekf_mock PRIVATE __jetson_nano__)
+target_link_libraries(robotcore_ekf_mock PUBLIC robotcore_ekf)
 
 # - - - - - - - - - - - - - - [EKF REPLAY TOOL] - - - - - - - - - - - - - -
 # laptop tool for Phase E (#192): replays an EKF log and reports NIS and NEES, no serial port or IMU needed

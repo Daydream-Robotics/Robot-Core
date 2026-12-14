@@ -3,8 +3,10 @@
 #include <stdexcept>
 #include <cmath>
 #include <algorithm>
+#include <filesystem>
 #include <iostream>
 #include <limits>
+#include <system_error>
 #include <unordered_map>
 #include <yaml-cpp/yaml.h>
 #include <utility>
@@ -14,6 +16,41 @@
 namespace {
 
 constexpr double TWO_PI = 2.0 * M_PI;
+
+/**
+ * @brief Finds a relative data file from where the program runs, then from the program's folder and each folder above it.
+ *
+ * @param path File path from constants.h, "" for none.
+ * @return std::string The first path that exists, or path unchanged if it's empty, absolute, found from where the
+ * program runs or not found anywhere.
+ */
+std::string resolveDataPath(const std::string& path) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+
+    // if there's no path, it's absolute or it's there from where the program runs use it as is
+    if (path.empty() || fs::path(path).is_absolute() || fs::exists(path, ec)) {
+        return path;
+    }
+
+    // the running program's own file, on Linux only, elsewhere the path stays as is
+    const fs::path exe = fs::read_symlink("/proc/self/exe", ec);
+    if (ec) {
+        return path;
+    }
+
+    // look in the program's folder, then each folder above it, build/MPCController finds jetson-nano/config/
+    for (fs::path dir = exe.parent_path(); !dir.empty(); dir = dir.parent_path()) {
+        const fs::path candidate = dir / path;
+        if (fs::exists(candidate, ec)) {
+            return candidate.string();
+        }
+        if (dir == dir.root_path()) {
+            break;
+        }
+    }
+    return path;
+}
 
 /**
  * @brief Reads a [x, y] pair from the YAML.
@@ -240,7 +277,9 @@ bool StaticLayer::load(const std::string& fieldFile, const std::string& override
  * @brief Loads the robot's map at one scan height from the LIDAR_STATIC_ settings.
  */
 bool StaticLayer::load(double scanHeightIn) {
-    return load(LIDAR_STATIC_MAP_FILE, LIDAR_STATIC_VENUE_FILE, scanHeightIn, LIDAR_STATIC_VOXEL_IN, LIDAR_STATIC_SPACING_IN);
+    // relative files are found from where the program runs or from the program's folder up
+    return load(resolveDataPath(LIDAR_STATIC_MAP_FILE), resolveDataPath(LIDAR_STATIC_VENUE_FILE), scanHeightIn,
+                LIDAR_STATIC_VOXEL_IN, LIDAR_STATIC_SPACING_IN);
 }
 
 /**
