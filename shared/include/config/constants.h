@@ -286,6 +286,10 @@ constexpr double FULL_EKF_RECOVERY_THETA_SIGMA = 0.26; // recovery heading std d
 // history for late measurements, about 1 s at 10 ms cycles
 constexpr int FULL_EKF_HISTORY_SIZE = 100;
 
+// most measurements waiting for a predict() that reaches their stamp, the longest waiting is dropped past this.
+// normally 0 or 1 wait, this only fills if predict() stops (link down) while measurements keep arriving
+constexpr int FULL_EKF_PENDING_MAX = 50; // about 5 s of ICP at 10 Hz
+
 // start pose covariance for setPose() at a known start position
 constexpr double FULL_EKF_INIT_XY_SIGMA = 1.0; // start position std dev (in)
 constexpr double FULL_EKF_INIT_THETA_SIGMA = 0.035; // start heading std dev (rad), about 2 deg

@@ -55,7 +55,7 @@ void MockEkf::step(const StampedPose& truth) {
             m_resetUs.reset();
         }
 
-        // also applies the measurements submitted since the last step
+        // then applies the queued measurements stamped up to truth.tUs
         m_full.predict(inc);
     }
 
@@ -91,7 +91,7 @@ void MockEkf::submitLidarMeasurement(const LidarMeasurement& m) {
     // record it for test checks
     m_submitted.push_back(m);
 
-    // queued on main_ekf_ the same way DualEkf does it, gated and applied on the next step()
+    // queued on main_ekf_ the same way DualEkf does it, gated and applied by the first step() that reaches its stamp
     m_full.submit(DualEkf::toPoseMeasurement(m));
 }
 
