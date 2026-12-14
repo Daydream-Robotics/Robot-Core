@@ -39,16 +39,23 @@ constexpr double TRACK_WIDTH = 10.5; // drive wheel track width (in), also used 
 /* - - - - - - - - - - - - - - [DRIVE] - - - - - - - - - - - - - - */
 
 constexpr int DEADZONE = 2;
+// current limit on every drive motor (mA), 2500 is the motor's max
+// with more than 8 motors VEXos lowers every motor's cap, lower limits here give the unlimited motors like the claw more
+constexpr int DRIVE_CURRENT_LIMIT_MA = 1500;
 
 /* - - - - - - - - - - - - - - [CASCADE] - - - - - - - - - - - - - - */
 
 constexpr double CASCADE_MIN_DEG = 0.0; // lowest height, motor degrees from where it sat at startup
-constexpr double CASCADE_MAX_DEG = 2150.0; // highest height (motor deg)
-constexpr int CASCADE_MANUAL_MV = 12000; // voltage while an up or down button is held (mV)
-constexpr int CASCADE_AUTO_RPM = 200; // speed of a tap to max or min (rpm), the gearset's max: green 200, red 100, blue 600
+constexpr double CASCADE_MAX_DEG = 950.0; // highest height (motor deg)
+// constexpr double CASCADE_MAX_DEG = 1490.0; // highest height on the 24" bot (motor deg)
+constexpr bool CASCADE_MIXED_CARTRIDGES = false; // if true the CASCADE_RED_PORTS motors are red cartridges, if false every cascade motor is green
+constexpr int CASCADE_RPM = CASCADE_MIXED_CARTRIDGES ? 100 : 200; // speed of every cascade motor going up, held or moving to a height (rpm), the red max if mixed so the greens don't outrun the reds
+constexpr double CASCADE_DOWN_SCALE = 0.75; // speed going down as a share of going up, for holds, double taps and auton moves
 constexpr bool CASCADE_LIMITS_ENABLED = true; // if true holding a button stops at CASCADE_MIN_DEG and CASCADE_MAX_DEG
-constexpr bool CASCADE_TAP_ENABLED = true; // if true a tap goes to max or min, if false a tap just moves while held
-constexpr int CASCADE_TAP_MS = 180; // a press released before this is a tap to max or min (ms)
+constexpr bool CASCADE_MAX_LIMIT_ENABLED = true; // if false holding up doesn't stop at CASCADE_MAX_DEG, a double tap still goes to it
+constexpr bool CASCADE_TAP_ENABLED = true; // if true a double tap goes to max or min, if false it just moves while held
+constexpr int CASCADE_TAP_MS = 180; // a press released before this is a tap (ms)
+constexpr int CASCADE_DOUBLE_TAP_MS = 300; // a tap that starts this soon after the last tap ended is a double tap (ms)
 constexpr int CASCADE_LCD_LINE = 4; // brain screen line the cascade height is shown on
 constexpr uint32_t CASCADE_LCD_MS = 100; // minimum period between cascade LCD prints (ms)
 constexpr int CASCADE_LOOP_MS = 10; // control loop period (ms)
@@ -65,10 +72,12 @@ constexpr int TOGGLE_TAP_MS = 250; // a press released before this is a tap turn
 constexpr int TOGGLE_LCD_LINE = 5; // brain screen line for toggle fault messages
 constexpr uint32_t TOGGLE_LCD_MS = 100; // minimum period between toggle LCD prints (ms)
 constexpr int TOGGLE_LOOP_MS = 10; // control loop period (ms)
+constexpr int TOGGLE_CURRENT_LIMIT_MA = 1200; // current limit on the toggle motor (mA), 2500 is the motor's max, lower gives the claw more
 
 /* - - - - - - - - - - - - - - [CLAW] - - - - - - - - - - - - - - */
 
 constexpr int CLAW_MV = 12000; // voltage while in or out is held (mV)
+constexpr int CLAW_IDLE_MV = 3000; // voltage pulling in during driver control while neither button is held (mV)
 constexpr int CLAW_LOOP_MS = 10; // control loop period (ms)
 
 /* - - - - - - - - - - - - - - [GENERAL] - - - - - - - - - - - - - - */
@@ -106,6 +115,7 @@ constexpr double END_TOLERANCE = 0.5;
 
 constexpr int NANO_IMU_RATE_HZ = 100; // game rotation vector report rate requested from the chip (Hz)
 constexpr double NANO_IMU_HISTORY_SEC = 1.0; // how far back headingIncrement() can look (s)
+constexpr double NANO_IMU_HEADING_SCALE = 1.00396; // each heading change is multiplied by this, true turn / IMU turn from imu_turns (13 turns CW 1.00412, 12 turns CCW 1.00381, 15 in bot 2026-12-13)
 constexpr int NANO_IMU_MAX_READ_ERRORS = 10; // consecutive read errors before recover()
 constexpr int NANO_IMU_RESET_ATTEMPTS = 3; // chip resets tried in a row by recover() before giving up until the next error streak
 constexpr int NANO_IMU_POLL_HZ = 400; // how often the read thread checks for a packet, sample times are good to about half of 1 / this
@@ -115,7 +125,6 @@ constexpr std::size_t NANO_IMU_SYNC_MIN_SAMPLES = 10; // reports before the cloc
 constexpr int NANO_IMU_MAX_EXTRAPOLATE_US = 15000; // how far past the newest sample thetaAt() extrapolates (us). with clock-synced times the newest report can be a report period plus a poll period (12.5 ms) before the EKF's query, plus margin
 constexpr double NANO_IMU_MIN_EXTRAPOLATE_SPAN = 0.5; // shortest span thetaAt() takes the extrapolation rate over, in report periods. closer samples would multiply a tiny step many times
 constexpr unsigned NANO_IMU_ACCURACY_TRUSTED = 2; // report accuracy needed for valid data (0 unreliable, 1 low, 2 medium, 3 high)
-constexpr double NANO_IMU_YAW_SIGN = 1.0; // 1 with the chip's Z up, -1 if the board is mounted upside down
 constexpr bool NANO_IMU_SAVE_CALIBRATION = true; // save the chip's calibration to its own flash once it's trusted
 
 /* - - - - - - - - - - - - - - [PATH FOLLOWING] - - - - - - - - - - - - - - */
@@ -170,6 +179,21 @@ constexpr double MPC_DELTA_U_MIN = -8.0; // max voltage decrease per step (V)
 constexpr double MPC_X_FIELD_MAX = 200.0; // max |x| from field center (in), past the 72in field edge so the bound stays inactive
 constexpr double MPC_Y_FIELD_MAX = 200.0; // max |y| from field center (in), past the 72in field edge so the bound stays inactive
 constexpr double MPC_OMEGA_WHEEL_MAX = 100.0; // max wheel speed (rad/s)
+
+/* - - - - - - - - - - - - - - [AUTON] - - - - - - - - - - - - - - */
+// turns in place (PathFollower::setTurn) and straights (PathFollower::setStraight) on the Nano
+constexpr double AUTON_TURN_OMEGA_MAX = 8.0; // fastest turn rate of the turn profile (rad/s)
+constexpr double AUTON_TURN_ALPHA_MAX = 16.0; // turn accel and decel of the profile (rad/s^2), about MPC_A_MAX at the wheels
+constexpr double AUTON_TURN_TOLERANCE_RAD = 0.02; // heading within this of the target counts as there (rad, about 1.1 deg)
+constexpr double AUTON_TURN_SETTLE_RAD_S = 0.2; // turn rate under this counts as stopped (rad/s)
+constexpr double AUTON_TURN_TIMEOUT_S = 1.0; // a turn ends this long after its profile does even if it isn't there (s)
+constexpr double AUTON_STRAIGHT_SPACING_IN = 0.25; // sample spacing of the path a straight builds (in)
+constexpr int AUTON_TRACK_WIDTH_SETTLE_MS = 250; // step::measureTrackWidth() holds still this long before and after each turn (ms)
+
+// mechanism moves the Nano sends over the link
+constexpr double AUTON_CASCADE_TOLERANCE_DEG = 20.0; // cascade within this of its target counts as there (motor deg)
+constexpr int AUTON_CASCADE_TIMEOUT_MS = 2500; // longest a step waits for the cascade (ms)
+constexpr int AUTON_TOGGLE_TIMEOUT_MS = 1500; // longest a step waits for a toggle turn (ms)
 
 /* - - - - - - - - - - - - - - [MPC X DRIVE] - - - - - - - - - - - - - - */
 // used by the Nano's MPC when it runs kinematics::XDrive. group order FL, FR, BL, BR (see mpc/drivetrain.hpp)
@@ -283,6 +307,43 @@ constexpr uint64_t EKF_LOG_MAX_BYTES = 300ull * 1024 * 1024; // one run folder s
 constexpr int EKF_LOG_FLUSH_MS = 200; // writer thread flushes the files at least this often (ms)
 constexpr int EKF_POSE_DOF = 3; // degrees of freedom of a pose measurement and of main_ekf_'s state (x, y, theta)
 constexpr double EKF_CONSISTENCY_CONFIDENCE = 0.95; // two-sided confidence for the NIS and NEES mean bounds
+
+/* - - - - - - - - - - - - - - [TUNING] - - - - - - - - - - - - - - */
+// on-robot EKF tuning routines, armed on the brain's screen (v5-brain/src/tuning/) and run by the Nano in the
+// next auton (jetson-nano/src/tuning/, fits in common-utils/ekf/ekfCalib.cpp). starting values unless noted
+
+constexpr bool TUNING_MENU_ENABLED = true; // false hides the brain's tuning menu, auton then always runs the paths
+constexpr int TUNING_LCD_LINE = 6; // brain screen line the menu is drawn on, the button hints go on the next one, below CASCADE_LCD_LINE and TOGGLE_LCD_LINE
+constexpr double TUNING_IMU_STILL_SEC = 600.0; // how long the IMU still test holds the robot still (s)
+constexpr int TUNING_DRIVE_MV = 6000; // drive voltage for the straight and spin routines (mV)
+constexpr double TUNING_DRIVE_SEC = 1.5; // how long each straight leg drives (s)
+constexpr int TUNING_REPEATS = 5; // legs per routine, the spin routine uses TUNING_SPIN_TURNS
+constexpr double TUNING_SETTLE_SEC = 1.0; // still time between legs, so each leg starts from rest (s)
+constexpr int TUNING_SLIP_MV[] = {3000, 6000, 9000, 12000}; // step voltages for the IME slip fit (mV)
+constexpr double TUNING_SLIP_STEP_SEC = 1.0; // how long each slip step drives (s)
+constexpr int TUNING_LATENCY_STEPS = 20; // voltage steps the latency probe sends
+constexpr int TUNING_LATENCY_MV = 4000; // latency probe step voltage (mV)
+constexpr int TUNING_SPIN_TURNS = 4; // full turns the spin routine makes each way
+constexpr int TUNING_SPIN_MV = 4000; // spin voltage until TUNING_SPIN_SLOW_DEG before the target (mV)
+constexpr double TUNING_SPIN_HOLD_TOL_DEG = 1.0; // during a hold the robot brakes within this of the target and steers back past it (deg)
+constexpr double TUNING_SPIN_HOLD_KP = 100.0; // hold steering voltage per degree off the target (mV/deg)
+constexpr int TUNING_SPIN_HOLD_MIN_MV = 2000; // smallest hold steering voltage, enough to turn the robot (1000 stalled 4 to 5 deg off on the 15 in bot) (mV)
+constexpr int TUNING_SPIN_HOLD_MAX_MV = 3000; // largest hold steering voltage (mV)
+constexpr double TUNING_SPIN_SLOW_DEG = 45.0; // the spin drops to TUNING_SPIN_SLOW_MV this far before its target (deg)
+constexpr int TUNING_SPIN_SLOW_MV = 2500; // spin voltage close to the target, so it stops near it (mV)
+constexpr double TUNING_SPIN_HOLD_SEC = 15.0; // hold time after each spin at the target heading, long enough to check the robot against the tile seam (s)
+constexpr double TUNING_SPIN_TIMEOUT_SEC = 30.0; // the spin stops early if one way takes longer than this (s)
+constexpr double TUNING_SPIN_IMU_GAP_SEC = 0.5; // the spin stops early if the IMU has no heading for this long (s)
+constexpr double TUNING_TRACKING_SLOW_IN = 3.0; // tracking_repeat's back leg drops to TUNING_TRACKING_SLOW_MV this far before the start reading (in)
+constexpr int TUNING_TRACKING_SLOW_MV = 2500; // tracking_repeat's back leg voltage close to the start reading (mV)
+constexpr double TUNING_TRACKING_TIMEOUT_SEC = 10.0; // tracking_repeat stops early if a back leg takes longer than this (s)
+constexpr double TUNING_TRACKING_MIN_OUT_IN = 1.0; // tracking_repeat stops if a forward leg moves the parallel wheel forward by this or less (in)
+constexpr double TUNING_LATENCY_TIMEOUT_SEC = 0.5; // a latency step that hasn't moved the wheels by then is skipped (s)
+constexpr double TUNING_LATENCY_MOVE_RAD = 0.002; // drive IME change on either side that counts as moving (rad of output shaft)
+constexpr double TUNING_LATENCY_DRIVE_SEC = 0.2; // how long a latency step keeps driving once it moved (s)
+constexpr double TUNING_LATENCY_BRAKE_SEC = 0.3; // how long a latency step brakes before driving back to its start reading (s)
+constexpr double TUNING_LATENCY_MIN_OUT_IN = 0.25; // latency stops if a step moves the parallel wheel forward by this or less (in)
+constexpr double TUNING_STOP_GO_SEC = 0.4; // fwd_rev_stop_go's short drives and stops each last this long (s)
 
 
 /* - - - - - - - - - - - - - - [LIDAR] - - - - - - - - - - - - - - */

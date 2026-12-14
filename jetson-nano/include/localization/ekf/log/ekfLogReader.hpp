@@ -69,7 +69,8 @@ struct EkfLog {
  * @brief Reads every stream of a run folder.
  *
  * truth.csv may be missing (robot runs). Every other file must be there with the header from
- * ekfLogHeader(), or the read fails.
+ * ekfLogHeader() or an older header the reader accepts, or the read fails. Columns an older header
+ * doesn't have read as their default (tuningId 0 for sample.csv from before tuningId).
  *
  * @param dir Run folder written by EkfLogger.
  * @return std::optional<EkfLog> Nothing if a required file is missing, or a header or row doesn't parse.

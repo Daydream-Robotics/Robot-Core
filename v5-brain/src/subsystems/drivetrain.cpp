@@ -17,6 +17,8 @@ Drivetrain::Drivetrain(
 void Drivetrain::initialize() {
     m_leftMotors.set_brake_mode_all(pros::E_MOTOR_BRAKE_COAST);
     m_rightMotors.set_brake_mode_all(pros::E_MOTOR_BRAKE_COAST);
+    m_leftMotors.set_current_limit_all(DRIVE_CURRENT_LIMIT_MA);
+    m_rightMotors.set_current_limit_all(DRIVE_CURRENT_LIMIT_MA);
 }
 
 void Drivetrain::control() {

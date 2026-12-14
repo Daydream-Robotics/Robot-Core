@@ -324,7 +324,7 @@ void SerialLink::writerLoop() {
 }
 
 void SerialLink::handleState(const SerialProtocol::Frame& frame, Clock::time_point end) {
-    // read the 30-byte fixed part
+    // read the 31-byte fixed part
     packets::PayloadReader reader{frame.payload, frame.size};
     packets::StateFixed fixed;
     reader.get(fixed);
@@ -377,6 +377,7 @@ void SerialLink::handleState(const SerialProtocol::Frame& frame, Clock::time_poi
     std::memcpy(sample.ctrlAxes, fixed.ctrlAxes, sizeof(sample.ctrlAxes));
     sample.ctrlButtons = fixed.ctrlButtons;
     sample.rxErrors = fixed.rxErrors;
+    sample.tuningId = fixed.tuningId;
 
     // one delta per channel, groups first, then rotations
     size_t channels = fixed.nGroups + fixed.nRotations;
@@ -386,6 +387,7 @@ void SerialLink::handleState(const SerialProtocol::Frame& frame, Clock::time_poi
         packets::GroupState state;
         reader.get(state);
         delta[i] = state.imeDeltaRad;
+        sample.positionDeg.push_back(state.positionDeg);
         sample.omegaRadS.push_back(state.omegaRadS);
         sample.groupFlags.push_back(state.flags);
     }

@@ -13,6 +13,7 @@
 #include "motion/pathing/paths.hpp"
 #include "perception/lidar/lidarLocalization.hpp"
 #include "protocol/serial.hpp"
+#include "tuning/tuningRunner.hpp"
 #include "utils/helpers.hpp"
 
 // The Nano runs everything: it reads the brain's STATE through SerialLink, runs the path
@@ -47,7 +48,17 @@ int main() {
     // main_ekf_'s pose drives the MPC, each auton start reseeds main_ekf_ at the start pose
     MPC mpc;
     PathFollower pathFollower(mpc, link, ekfLoop.poseSource());
-    Autonomous autonomous(pathFollower, link, paths, pathFlags, ekfLoop.resetCallback());
+
+    // the cascade, toggle and claw through their link groups
+    Mechanisms mechanisms(link);
+
+    // runs the tuning routine armed on the brain's screen
+    TuningRunner tuning(link, ekfLoop, imu);
+
+    // runs autonRoutine() (src/autonomous/routine.cpp), reseeds main_ekf_ at the start pose when each auton starts,
+    // or runs an armed tuning routine instead. the BNO085's heading change is only read by step::measureTrackWidth()
+    Autonomous autonomous(pathFollower, mechanisms, link, paths, pathFlags, autonRoutine(), ekfLoop.resetCallback(),
+                          [&imu](int64_t t0Us, int64_t t1Us) { return imu.headingIncrement(t0Us, t1Us); }, &tuning);
 
     installShutdownHandlers();
     if (!link.startWithRetry(shutdownRequested) || !imu.startWithRetry(shutdownRequested)) {

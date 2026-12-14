@@ -1,12 +1,27 @@
 #include "autonomous/autonomous.hpp"
 
 #include "config/constants.h"
+#include "config/robotDrive.hpp"
 
+#include <chrono>
+#include <cmath>
+#include <cstdio>
 #include <iostream>
 #include <utility>
 
-Autonomous::Autonomous(PathFollower& pathFollower, const SerialLink& link, const std::vector<ALS_Path>& paths, const std::vector<PathFlag>& flags, StartCallback onStart)
-    : m_pathFollower(pathFollower), m_link(link), m_onStart(std::move(onStart)), m_paths(paths), m_flags(flags), m_ticker(MPC_SAMPLE_PERIOD) {}
+Autonomous::Autonomous(PathFollower& pathFollower, Mechanisms& mechanisms, const SerialLink& link, const std::vector<ALS_Path>& paths,
+                       const std::vector<PathFlag>& flags, std::vector<AutonStep> routine, StartCallback onStart,
+                       HeadingIncrement headingIncrement, TuningRunner* tuning)
+    : m_pathFollower(pathFollower), m_mechanisms(mechanisms), m_link(link), m_onStart(std::move(onStart)),
+      m_headingIncrement(std::move(headingIncrement)), m_tuning(tuning), m_paths(paths), m_flags(flags), m_routine(std::move(routine)),
+      m_ticker(MPC_SAMPLE_PERIOD) {
+    // if there's no routine run every path in order
+    if (m_routine.empty()) {
+        for (std::size_t i = 0; i < m_paths.size(); i++) {
+            m_routine.push_back(step::path(i));
+        }
+    }
+}
 
 bool Autonomous::enabled() const {
     const std::optional<SerialLink::Sample> sample = m_link.latestSample();
@@ -45,28 +60,319 @@ void Autonomous::waitForAuton() {
 void Autonomous::waitForAutonEnd() {
     while (!autonOver()) {
         m_pathFollower.stop();
-        m_ticker.wait();
+        tick();
     }
 }
 
-bool Autonomous::runPath(std::size_t index) {
-    const PathFlag flag = index < m_flags.size() ? m_flags[index] : PathFlag::FORWARDS;
-    std::cerr << "Path " << index << " started" << (flag == PathFlag::REVERSE ? " (reverse)" : "") << "\n";
-    m_pathFollower.setPath(m_paths[index], flag);
-    // while the link is down step() holds the drive stopped and keeps the path progress
-    while (!m_pathFollower.step()) {
-        m_ticker.wait();
+void Autonomous::tick() {
+    m_ticker.wait();
+    // step the running move. while the link is down step() holds the drive stopped and keeps the progress
+    if (m_moveActive && m_pathFollower.step()) {
+        m_moveActive = false;
+        std::cerr << m_moveName << " done\n";
+    }
+    // if a timed spin is over stop that mechanism
+    const auto now = std::chrono::steady_clock::now();
+    if (m_toggleStopAt && now >= *m_toggleStopAt) {
+        m_mechanisms.toggleStop();
+        m_toggleStopAt.reset();
+    }
+    if (m_clawStopAt && now >= *m_clawStopAt) {
+        m_mechanisms.claw(Mechanisms::ClawDirection::Stopped);
+        m_clawStopAt.reset();
+    }
+}
+
+void Autonomous::clearTimedStops() {
+    m_toggleStopAt.reset();
+    m_clawStopAt.reset();
+}
+
+bool Autonomous::startMove(const char* name, bool async) {
+    m_moveActive = true;
+    m_moveName = name;
+    if (async) {
+        return true;
+    }
+    return waitForMove();
+}
+
+bool Autonomous::waitForMove() {
+    while (m_moveActive) {
+        tick();
         if (autonOver()) {
-            std::cerr << "Path " << index << " aborted\n";
+            std::cerr << m_moveName << " aborted\n";
+            m_moveActive = false;
             return false;
         }
     }
-    std::cerr << "Path " << index << " done\n";
+    return true;
+}
+
+void Autonomous::holdDrive() {
+    if (!m_moveActive) {
+        m_pathFollower.stop();
+    }
+}
+
+bool Autonomous::holdUntil(const std::function<bool()>& done, int timeoutMs, const char* what) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    while (!done()) {
+        // out of time, say so if it was waiting for something, then go on with the routine
+        if (std::chrono::steady_clock::now() >= end) {
+            if (what != nullptr) {
+                std::cerr << what << " timed out after " << timeoutMs << " ms, going on\n";
+            }
+            return true;
+        }
+        holdDrive();
+        tick();
+        if (autonOver()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool Autonomous::runStep(const AutonStep& s) {
+    // a move waits for the move before it
+    const bool isMove = s.type == AutonStep::Type::PATH || s.type == AutonStep::Type::STRAIGHT_RELATIVE ||
+                        s.type == AutonStep::Type::STRAIGHT_ABSOLUTE || s.type == AutonStep::Type::TURN || s.type == AutonStep::Type::MEASURE_TRACK_WIDTH;
+    if (isMove && !waitForMove()) {
+        return false;
+    }
+
+    switch (s.type) {
+        case AutonStep::Type::PATH: {
+            const auto index = static_cast<std::size_t>(s.value);
+            // if the index isn't a path in the file skip it
+            if (index >= m_paths.size()) {
+                std::cerr << "Path " << index << " isn't in the path file (" << m_paths.size() << " paths), skipped\n";
+                return true;
+            }
+            const PathFlag flag = index < m_flags.size() ? m_flags[index] : PathFlag::FORWARDS;
+            std::cerr << "Path " << index << " started" << (flag == PathFlag::REVERSE ? " (reverse)" : "") << "\n";
+            m_pathFollower.setPath(m_paths[index], flag);
+            return startMove("Path", s.async);
+        }
+        case AutonStep::Type::STRAIGHT_RELATIVE:
+        case AutonStep::Type::STRAIGHT_ABSOLUTE: {
+            const bool absolute = s.type == AutonStep::Type::STRAIGHT_ABSOLUTE;
+            const auto load = [&] {
+                return absolute ? m_pathFollower.setStraightAbsolute(s.targetX, s.targetY, s.forward)
+                                : m_pathFollower.setStraightRelative(s.value);
+            };
+            // what it is, for the log
+            char what[96];
+            if (absolute) {
+                std::snprintf(what, sizeof(what), "Straight to (%g, %g)%s", s.targetX, s.targetY, s.forward ? "" : " backing");
+            }
+            else {
+                std::snprintf(what, sizeof(what), "Straight %g in", s.value);
+            }
+
+            // if there's no pose yet hold until there is one
+            PathFollower::StraightStart started = load();
+            while (started == PathFollower::StraightStart::NO_POSE) {
+                m_pathFollower.stop();
+                tick();
+                if (autonOver()) {
+                    return false;
+                }
+                started = load();
+            }
+            // a distance or point that can't make a path never will, so skip it instead of holding
+            if (started == PathFollower::StraightStart::BAD_DISTANCE) {
+                std::cerr << what << " is too short to drive (0, or already there), skipped\n";
+                return true;
+            }
+            if (started == PathFollower::StraightStart::BAD_TARGET) {
+                std::cerr << what << " isn't a number, skipped\n";
+                return true;
+            }
+            std::cerr << what << " started\n";
+            return startMove("Straight", s.async);
+        }
+        case AutonStep::Type::TURN:
+            // if there's no pose yet hold until there is one
+            while (!m_pathFollower.setTurn(s.value * M_PI / 180.0)) {
+                m_pathFollower.stop();
+                tick();
+                if (autonOver()) {
+                    return false;
+                }
+            }
+            std::cerr << "Turn to " << s.value << " deg started\n";
+            return startMove("Turn", s.async);
+        case AutonStep::Type::WAIT_UNTIL_DONE:
+            return waitForMove();
+        case AutonStep::Type::WAIT_UNTIL_FROM_END:
+        case AutonStep::Type::WAIT_UNTIL_TRAVELED: {
+            // turns are in degrees, paths and straights in inches. the wait also ends when the move does
+            const bool fromEnd = s.type == AutonStep::Type::WAIT_UNTIL_FROM_END;
+            while (m_moveActive) {
+                const double scale = m_pathFollower.isTurn() ? 180.0 / M_PI : 1.0;
+                const double reached = fromEnd ? m_pathFollower.remaining() * scale <= s.value
+                                               : m_pathFollower.progress() * scale >= s.value;
+                if (reached) {
+                    break;
+                }
+                tick();
+                if (autonOver()) {
+                    std::cerr << m_moveName << " aborted\n";
+                    m_moveActive = false;
+                    return false;
+                }
+            }
+            return true;
+        }
+        case AutonStep::Type::CASCADE:
+            m_mechanisms.cascadeTo(s.value);
+            std::cerr << "Cascade to " << s.value << " deg\n";
+            if (!s.waitForIt) {
+                return true;
+            }
+            return holdUntil([this] { return m_mechanisms.cascadeThere(); }, AUTON_CASCADE_TIMEOUT_MS, "Cascade move");
+        case AutonStep::Type::TOGGLE:
+            // a new toggle command replaces a timed spin
+            m_toggleStopAt.reset();
+            // if there's no state for the toggle skip the turn
+            if (!m_mechanisms.toggleTurn(s.forward)) {
+                std::cerr << "Toggle has no position from the brain, skipped\n";
+                return true;
+            }
+            std::cerr << "Toggle turn " << (s.forward ? "forward" : "backward") << "\n";
+            if (!s.waitForIt) {
+                return true;
+            }
+            return holdUntil([this] { return m_mechanisms.toggleThere(); }, AUTON_TOGGLE_TIMEOUT_MS, "Toggle turn");
+        case AutonStep::Type::CLAW:
+            // a new claw command replaces a timed spin
+            m_clawStopAt.reset();
+            m_mechanisms.claw(s.claw);
+            return true;
+        case AutonStep::Type::TOGGLE_FOR:
+            m_mechanisms.toggleSpin(s.forward);
+            m_toggleStopAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(static_cast<int>(s.value));
+            std::cerr << "Toggle spin " << (s.forward ? "forward" : "backward") << " for " << s.value << " ms\n";
+            // if it waits hold until tick() has stopped it
+            if (!s.waitForIt) {
+                return true;
+            }
+            return holdUntil([this] { return !m_toggleStopAt; }, static_cast<int>(s.value) + 1000, "Toggle spin");
+        case AutonStep::Type::CLAW_FOR:
+            m_mechanisms.claw(s.claw);
+            m_clawStopAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(static_cast<int>(s.value));
+            std::cerr << "Claw spin for " << s.value << " ms\n";
+            // if it waits hold until tick() has stopped it
+            if (!s.waitForIt) {
+                return true;
+            }
+            return holdUntil([this] { return !m_clawStopAt; }, static_cast<int>(s.value) + 1000, "Claw spin");
+        case AutonStep::Type::WAIT:
+            return holdUntil([] { return false; }, static_cast<int>(s.value));
+        case AutonStep::Type::MEASURE_TRACK_WIDTH:
+            return measureTrackWidth(static_cast<int>(s.value));
+    }
+    return true;
+}
+
+// ! TAi move to tuning folder
+bool Autonomous::measureTrackWidth(int turns) {
+    if (RobotDrive::MODE != kinematics::DriveMode::DIFF || !m_headingIncrement) {
+        std::cerr << "Track width test needs a diff drive and the IMU, skipped\n";
+        return true;
+    }
+    // drive IMEs are radians at the motor output, times the gearing and wheel radius gives inches
+    const double inPerRadLeft = driveGearRatio(0) * DRIVE_WHEEL_DIAMETER_INCHES / 2.0;
+    const double inPerRadRight = driveGearRatio(1) * DRIVE_WHEEL_DIAMETER_INCHES / 2.0;
+    const uint8_t left = packets::driveSlot(0);
+    const uint8_t right = packets::driveSlot(1);
+
+    // least-squares sums for (left - right travel) = width * heading change
+    double sumDiffTimesTheta = 0.0;
+    double sumThetaSquared = 0.0;
+
+    for (int i = 0; i < turns; i++) {
+        if (!holdUntil([] { return false; }, AUTON_TRACK_WIDTH_SETTLE_MS)) {
+            return false;
+        }
+        std::optional<SerialLink::Sample> start = m_link.latestSample();
+        if (!start || start->imeRad.size() <= right) {
+            std::cerr << "Track width test has no state from the brain, stopped\n";
+            return true;
+        }
+
+        // add up the IMU heading change between each new sample and the one before
+        SerialLink::Sample last = *start;
+        double dTheta = 0.0;
+        bool imuOk = true;
+        const auto accumulate = [&] {
+            const std::optional<SerialLink::Sample> sample = m_link.latestSample();
+            if (!sample || sample->tNanoUs <= last.tNanoUs || sample->imeRad.size() <= right) {
+                return;
+            }
+            const std::optional<double> increment = m_headingIncrement(last.tNanoUs, sample->tNanoUs);
+            if (increment) {
+                dTheta += *increment;
+            }
+            else {
+                imuOk = false;
+            }
+            last = *sample;
+        };
+        const auto keepGoing = [&] {
+            tick();
+            accumulate();
+            return !autonOver();
+        };
+
+        // turn +90 then -90 deg in turn, then settle while still counting
+        const double delta = (i % 2 == 0) ? M_PI / 2.0 : -M_PI / 2.0;
+        while (!m_pathFollower.setTurnBy(delta)) {
+            m_pathFollower.stop();
+            if (!keepGoing()) {
+                return false;
+            }
+        }
+        while (!m_pathFollower.step()) {
+            if (!keepGoing()) {
+                return false;
+            }
+        }
+        const auto settleEnd = std::chrono::steady_clock::now() + std::chrono::milliseconds(AUTON_TRACK_WIDTH_SETTLE_MS);
+        while (std::chrono::steady_clock::now() < settleEnd) {
+            m_pathFollower.stop();
+            if (!keepGoing()) {
+                return false;
+            }
+        }
+
+        // if the IMU missed part of the turn or it barely turned skip this one
+        if (!imuOk || std::abs(dTheta) < 0.1) {
+            std::cerr << "Track width turn " << i + 1 << " skipped, IMU " << (imuOk ? "saw too little turn" : "missed samples") << "\n";
+            continue;
+        }
+        const double dLeft = (last.imeRad[left] - start->imeRad[left]) * inPerRadLeft;
+        const double dRight = (last.imeRad[right] - start->imeRad[right]) * inPerRadRight;
+        sumDiffTimesTheta += (dLeft - dRight) * dTheta;
+        sumThetaSquared += dTheta * dTheta;
+        std::fprintf(stderr, "Track width turn %d/%d: left %.3f in, right %.3f in, heading %.4f rad -> %.3f in, all turns %.4f in\n",
+                     i + 1, turns, dLeft, dRight, dTheta, (dLeft - dRight) / dTheta, sumDiffTimesTheta / sumThetaSquared);
+    }
+
+    if (sumThetaSquared > 0.0) {
+        std::fprintf(stderr, "Track width: %.4f in (TRACK_WIDTH is %.4f)\n", sumDiffTimesTheta / sumThetaSquared, TRACK_WIDTH);
+    }
+    else {
+        std::cerr << "Track width test had no good turns\n";
+    }
     return true;
 }
 
 void Autonomous::run() {
     m_pathFollower.stop();
+    m_mechanisms.stop();
     while (!shutdownRequested()) {
         // outside an enabled autonomous the brain or the field owns the drive
         waitForAuton();
@@ -75,20 +381,38 @@ void Autonomous::run() {
         }
 
         std::cerr << "Autonomous started\n";
-        // reseed the pose before the first path
+        // reseed the pose before the first step
         if (m_onStart) {
             m_onStart();
         }
         m_linkLost = false;
-        for (std::size_t i = 0; i < m_paths.size(); i++) {
-            if (!runPath(i)) {
-                break;
+        bool finished = false;
+        // if the brain has a tuning routine armed run it instead of the routine steps
+        const std::optional<TuningId> tuningId = m_tuning ? m_tuning->armed() : std::nullopt;
+        if (tuningId) {
+            m_tuning->run(*tuningId, [this] { return autonOver(); });
+        }
+        else {
+            finished = true;
+            for (const AutonStep& s : m_routine) {
+                if (!runStep(s)) {
+                    finished = false;
+                    break;
+                }
             }
         }
+        // if the last move was async let it finish
+        if (finished) {
+            waitForMove();
+        }
+        m_moveActive = false;
 
-        // hold still until this autonomous period ends
+        // hold still until this autonomous period ends, then stop the mechanisms for the next one
         waitForAutonEnd();
+        clearTimedStops();
+        m_mechanisms.stop();
         std::cerr << "Autonomous ended\n";
     }
     m_pathFollower.stop();
+    m_mechanisms.stop();
 }

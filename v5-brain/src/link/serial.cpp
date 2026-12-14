@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <mutex>
 #include <cstdarg>
 #include <cstdio>
@@ -145,6 +146,10 @@ void SerialLink::setNanoControl(bool enabled) {
     m_nanoControl = enabled;
 }
 
+void SerialLink::setTuningId(uint8_t id) {
+    m_tuningId = id;
+}
+
 bool SerialLink::linkQuiet() const {
     // checks if state/commands are not being sent
     return !m_nanoControl && !pros::competition::is_disabled();
@@ -213,6 +218,8 @@ void SerialLink::writerLoop() {
                 // IME change since the delta base (last acked state)
                 state.imeDeltaRad = static_cast<float>(snap.ch[ch] - m_base.ch[ch]);
                 ch++;
+                // position on the motors' own zero, read by sampleChannels() this tick
+                state.positionDeg = static_cast<float>(group.positionDeg);
                 // average the speed of the motors
                 double sum = 0;
                 int count = 0;
@@ -266,6 +273,7 @@ void SerialLink::writerLoop() {
             fixed.batteryMv = battery == PROS_ERR ? 0 : static_cast<uint16_t>(battery);
             readController(fixed);
             fixed.rxErrors = m_serial.m_crcErrors + m_serial.m_badFrames;
+            fixed.tuningId = m_tuningId;
             fixed.nGroups = static_cast<uint8_t>(m_groups.size());
             fixed.nRotations = static_cast<uint8_t>(m_wheels.size());
 
@@ -622,9 +630,16 @@ void SerialLink::sampleChannels(double* channels) {
         // total change and number of motors that count this tick
         double sum = 0;
         int count = 0;
+        // total position and number of motors that read this tick, for GroupState::positionDeg
+        double posSum = 0;
+        int posCount = 0;
         for (size_t i = 0; i < group.lastPos.size() && i < pos.size(); i++) {
             // whether this motor read this tick
             bool valid = pos[i] != PROS_ERR_F;
+            if (valid) {
+                posSum += pos[i];
+                posCount++;
+            }
             // read both last time and now and add its change since last time, in radians
             if (valid && group.lastValid[i]) {
                 sum += (pos[i] - group.lastPos[i]) * DEG_TO_RAD;
@@ -641,6 +656,8 @@ void SerialLink::sampleChannels(double* channels) {
         if (count > 0) {
             group.accumRad += sum / count;
         }
+        // average position of the motors that read, NaN if none did
+        group.positionDeg = posCount > 0 ? posSum / posCount : std::numeric_limits<double>::quiet_NaN();
         // write the group's position and move to the next channel
         channels[c++] = group.accumRad;
     }

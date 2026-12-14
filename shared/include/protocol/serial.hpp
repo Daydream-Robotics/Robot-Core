@@ -60,6 +60,11 @@ namespace packets {
     /// diff L, R / X FL, FR, BL, BR / H L, R, strafe
     constexpr uint8_t driveSlot(std::size_t group) { return static_cast<uint8_t>(group); }
     constexpr uint8_t DRIVE_GROUPS = static_cast<uint8_t>(RobotDrive::N_GROUPS); ///< number of drive groups in the config
+    constexpr uint8_t CASCADE_RED_SLOT = DRIVE_GROUPS; ///< group packet slot of the cascade's red motors, after the drive groups
+    constexpr uint8_t CASCADE_GREEN_SLOT = DRIVE_GROUPS + 1; ///< group packet slot of the cascade's green motors
+    constexpr uint8_t TOGGLE_SLOT = DRIVE_GROUPS + 2; ///< group packet slot of the toggle motor
+    constexpr uint8_t CLAW_SLOT = DRIVE_GROUPS + 3; ///< group packet slot of the claw motor
+    constexpr uint8_t MECHANISM_GROUPS = 4; ///< number of mechanism groups in the config, after the drive groups
     constexpr uint8_t PARALLEL_WHEEL_SLOT = 0; ///< rotation packet slot of the parallel tracking wheel
     constexpr uint8_t PERPENDICULAR_WHEEL_SLOT = 1; ///< rotation packet slot of the perpendicular tracking wheel
 
@@ -74,16 +79,18 @@ namespace packets {
     }
 
     /**
-     * @brief one blue-cartridge, coasting drive group
+     * @brief one motor group
      *
      * @param ports smart ports, negative = reversed. 1–MAX_MOTORS of them
+     * @param gearset the motors' cartridge
+     * @param brakeMode how the group stops
      * @return GroupCfg the group, with nMotors set from the port count
      */
-    inline GroupCfg driveGroup(std::initializer_list<int8_t> ports) {
+    inline GroupCfg motorGroup(std::initializer_list<int8_t> ports, Gearset gearset, BrakeMode brakeMode) {
         GroupCfg group{};
         group.nMotors = static_cast<uint8_t>(ports.size());
-        group.gearset = static_cast<uint8_t>(Gearset::BLUE);
-        group.brakeMode = static_cast<uint8_t>(BrakeMode::COAST);
+        group.gearset = static_cast<uint8_t>(gearset);
+        group.brakeMode = static_cast<uint8_t>(brakeMode);
         std::size_t i = 0;
         for (int8_t port : ports) {
             if (i < MAX_MOTORS) {
@@ -91,6 +98,31 @@ namespace packets {
             }
         }
         return group;
+    }
+
+    /**
+     * @brief one blue-cartridge, coasting drive group
+     *
+     * @param ports smart ports, negative = reversed. 1–MAX_MOTORS of them
+     * @return GroupCfg the group, with nMotors set from the port count
+     */
+    inline GroupCfg driveGroup(std::initializer_list<int8_t> ports) {
+        return motorGroup(ports, Gearset::BLUE, BrakeMode::COAST);
+    }
+
+    /**
+     * @brief the mechanism groups, in slot order (CASCADE_RED_SLOT, CASCADE_GREEN_SLOT, TOGGLE_SLOT, CLAW_SLOT)
+     *
+     * motors that brake when stopped, red for the cascade's red motors if CASCADE_MIXED_CARTRIDGES is true and green for
+     * the rest, the same as the brain's own Cascade, Toggle and Claw set
+     *
+     * @return std::array<GroupCfg, MECHANISM_GROUPS> one group per slot
+     */
+    inline std::array<GroupCfg, MECHANISM_GROUPS> mechanismGroupConfigs() {
+        return {motorGroup(CASCADE_RED_PORTS, CASCADE_MIXED_CARTRIDGES ? Gearset::RED : Gearset::GREEN, BrakeMode::BRAKE),
+                motorGroup(CASCADE_GREEN_PORTS, Gearset::GREEN, BrakeMode::BRAKE),
+                motorGroup({static_cast<int8_t>(TOGGLE_PORT)}, Gearset::GREEN, BrakeMode::BRAKE),
+                motorGroup({static_cast<int8_t>(CLAW_PORT)}, Gearset::GREEN, BrakeMode::BRAKE)};
     }
 
     /**
@@ -121,7 +153,7 @@ namespace packets {
      * @return std::vector<uint8_t> config payload: fixed part, groups, then rotations
      */
     inline std::vector<uint8_t> buildLinkConfig() {
-        constexpr uint8_t GROUPS = DRIVE_GROUPS;
+        constexpr uint8_t GROUPS = DRIVE_GROUPS + MECHANISM_GROUPS;
         constexpr uint8_t ROTATIONS = 2;
         std::vector<uint8_t> config(configSize(GROUPS, ROTATIONS));
         PayloadWriter writer{config.data()};
@@ -139,6 +171,10 @@ namespace packets {
 
         // drive groups, in slot order
         for (const GroupCfg& group : driveGroupConfigs<RobotDrive>()) {
+            writer.put(group);
+        }
+        // mechanism groups, in slot order
+        for (const GroupCfg& group : mechanismGroupConfigs()) {
             writer.put(group);
         }
 
@@ -169,6 +205,7 @@ public:
         std::vector<double> wheelRad; ///< per tracking wheel: position since the config was applied, radians
         std::vector<double> imeStepRad; ///< per group: change since the previous Sample, radians
         std::vector<double> wheelStepRad; ///< per tracking wheel: change since the previous Sample, radians
+        std::vector<double> positionDeg; ///< per group: IME position on the motors' own zero (GroupState::positionDeg), degrees, NaN if no motor read. unlike imeRad it doesn't restart with the config, so it's the frame POSITION commands use
         bool positionsKnown = true; ///< false when the delta base wasn't found, the steps are then 0
         uint32_t positionEpoch = 0; ///< goes up each time the positions restart from 0 (brain reboot or config change), compare imeRad and wheelRad only within one epoch
         std::vector<float> omegaRadS; ///< per group: output shaft speed, rad/s
@@ -181,6 +218,7 @@ public:
         int8_t ctrlAxes[4] = {}; ///< master controller LX, LY, RX, RY
         uint16_t ctrlButtons = 0; ///< master controller buttons, see StateFixed::ctrlButtons
         uint16_t rxErrors = 0; ///< frames the brain dropped. wraps
+        uint8_t tuningId = 0; ///< StateFixed::tuningId, the TuningId armed on the brain's screen
     };
 
     std::atomic<uint32_t> skippedReplies{0}; ///< ticks where the reply couldn't start within REPLY_START_MAX_US
@@ -255,6 +293,15 @@ public:
      * @param enabled true = the Nano is in control
      */
     void setNanoControl(bool enabled);
+
+    /**
+     * @brief sets the tuning routine sent to the Nano in every state, run by the Nano in the next autonomous
+     *
+     * safe to call from any task
+     *
+     * @param id TuningId value. 0 = none, the Nano runs the paths
+     */
+    void setTuningId(uint8_t id);
     #endif
 
     #ifdef __jetson_nano__
@@ -339,6 +386,7 @@ private:
         std::vector<double> lastPos; ///< per motor: last good position, degrees
         std::vector<bool> lastValid; ///< per motor: whether the last read worked
         double accumRad = 0; ///< averaged IME position since config, radians
+        double positionDeg = 0; ///< averaged IME position on the motors' own zero this tick, degrees, NaN if none read
         bool missing = false; ///< a port has no motor. checked at config and every state
         pros::MotorGears gears = pros::MotorGears::green; ///< cartridge, resent when a motor comes back
         pros::MotorBrake brake = pros::MotorBrake::coast; ///< brake mode, resent when a motor comes back
@@ -483,6 +531,7 @@ private:
     uint32_t m_cmdRxMs = 0; ///< when the last valid command arrived, or the config was applied if none since, pros::millis()
 
     std::atomic<bool> m_nanoControl{true}; ///< the Nano drives the motors and pneumatics. see setNanoControl()
+    std::atomic<uint8_t> m_tuningId{0}; ///< StateFixed::tuningId. see setTuningId()
 
     pros::Mutex m_logMutex; ///< guards the log queue
     std::array<LogEntry, LOG_QUEUE_SIZE> m_logQueue; ///< ring buffer of queued lines

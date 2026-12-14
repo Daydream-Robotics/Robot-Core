@@ -41,8 +41,8 @@ const char* ekfLogHeader(EkfLogStream stream) {
     // sample.csv has every Sample field in declaration order, each vector or array is one column with its values joined with ';'
     switch (stream) {
         case EkfLogStream::SAMPLE:
-            return "tNanoUs,stateSeq,imeRad,wheelRad,imeStepRad,wheelStepRad,positionsKnown,positionEpoch,omegaRadS,"
-                   "groupFlags,wheelFlags,status,lastRequestId,lastError,batteryMv,ctrlAxes,ctrlButtons,rxErrors";
+            return "tNanoUs,stateSeq,imeRad,wheelRad,imeStepRad,wheelStepRad,positionDeg,positionsKnown,positionEpoch,omegaRadS,"
+                   "groupFlags,wheelFlags,status,lastRequestId,lastError,batteryMv,ctrlAxes,ctrlButtons,rxErrors,tuningId";
         case EkfLogStream::HEADING:
             return "t0Us,t1Us,valid,dTheta";
         case EkfLogStream::INPUTS:
@@ -307,8 +307,8 @@ std::string EkfLogger::runDir(const std::string& root) {
     }
 }
 
-// 18 fields, ctrlAxes[4] counts as 4
-static_assert(utils::fieldCount<SerialLink::Sample>() == 21,
+// 20 fields, ctrlAxes[4] counts as 4
+static_assert(utils::fieldCount<SerialLink::Sample>() == 23,
               "SerialLink::Sample changed: update logSample(), the sample.csv header in ekfLogHeader() and readEkfLog()");
 
 void EkfLogger::logSample(const SerialLink::Sample& sample) {
@@ -321,6 +321,8 @@ void EkfLogger::logSample(const SerialLink::Sample& sample) {
     row += "," + joinedString(sample.wheelRad);
     row += "," + joinedString(sample.imeStepRad);
     row += "," + joinedString(sample.wheelStepRad);
+    // per group position on the motors' own zero (NaN where no motor read)
+    row += "," + joinedString(sample.positionDeg);
     row += "," + boolString(sample.positionsKnown);
     row += "," + std::to_string(sample.positionEpoch);
 
@@ -335,10 +337,11 @@ void EkfLogger::logSample(const SerialLink::Sample& sample) {
     row += "," + std::to_string(sample.lastError);
     row += "," + std::to_string(sample.batteryMv);
 
-    // controller, then dropped frame count
+    // controller, dropped frame count, then the tuning routine armed on the brain
     row += "," + joinedString(sample.ctrlAxes);
     row += "," + std::to_string(sample.ctrlButtons);
     row += "," + std::to_string(sample.rxErrors);
+    row += "," + std::to_string(sample.tuningId);
 
     push(EkfLogStream::SAMPLE, std::move(row));
 }

@@ -22,7 +22,6 @@ static_assert(NANO_IMU_ACCURACY_TRUSTED <= 3, "report accuracy is 0-3");
 static_assert(NANO_IMU_MAX_READ_ERRORS >= 1, "NANO_IMU_MAX_READ_ERRORS must be at least 1");
 static_assert(NANO_IMU_REPORT_TIMEOUT_MS > 1000 / NANO_IMU_RATE_HZ, "report timeout must be longer than one report period");
 static_assert(NANO_IMU_RESET_ATTEMPTS >= 1, "recover() needs at least one reset attempt");
-static_assert(NANO_IMU_YAW_SIGN == 1.0 || NANO_IMU_YAW_SIGN == -1.0, "NANO_IMU_YAW_SIGN must be 1 or -1");
 
 // TODO: Add SPI support for faster imu data
 /**
@@ -47,7 +46,6 @@ public:
         double historySec = NANO_IMU_HISTORY_SEC; // how far back headingIncrement() can look
         int maxReadErrors = NANO_IMU_MAX_READ_ERRORS; // consecutive read errors before recover()
         int reportTimeoutMs = NANO_IMU_REPORT_TIMEOUT_MS; // time without a heading report before recover()
-        double yawSign = NANO_IMU_YAW_SIGN; // 1 with the chip's Z up, -1 upside down
         bool saveCalibration = NANO_IMU_SAVE_CALIBRATION; // save calibration to the chip's flash once trusted
 
     };

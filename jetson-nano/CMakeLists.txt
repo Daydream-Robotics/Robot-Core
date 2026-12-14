@@ -151,6 +151,10 @@ target_include_directories(robotcore_ekf PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/external/eigen/include
 )
 target_link_libraries(robotcore_ekf PUBLIC Threads::Threads)
+# g++ older than 9 keeps std::filesystem in its own library, the Nano needs g++ 8 (g++ 7 has no <filesystem>)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 9)
+    target_link_libraries(robotcore_ekf PUBLIC stdc++fs)
+endif()
 
 # - - - - - - - - - - - - - - [EKF REPLAY TOOL] - - - - - - - - - - - - - -
 # laptop tool for Phase E (#192): replays an EKF log and reports NIS and NEES, no serial port or IMU needed
@@ -160,6 +164,15 @@ if(ROBOTCORE_BUILD_EKF_REPLAY)
     # the log format uses SerialLink::Sample, the Nano side of the link
     target_compile_definitions(ekf_replay PRIVATE __jetson_nano__)
     target_link_libraries(ekf_replay PRIVATE robotcore_ekf)
+
+    # laptop tools for Phase E tuning (#193): fits for the tuning routines and the main_ekf_ noise sweep
+    add_executable(ekf_calib ${CMAKE_CURRENT_SOURCE_DIR}/../common-utils/ekf/ekfCalib.cpp)
+    target_compile_definitions(ekf_calib PRIVATE __jetson_nano__)
+    target_link_libraries(ekf_calib PRIVATE robotcore_ekf)
+
+    add_executable(ekf_sweep ${CMAKE_CURRENT_SOURCE_DIR}/../common-utils/ekf/ekfSweep.cpp)
+    target_compile_definitions(ekf_sweep PRIVATE __jetson_nano__)
+    target_link_libraries(ekf_sweep PRIVATE robotcore_ekf)
 endif()
 
 # deskew uses se2 from the EKF core
@@ -176,6 +189,8 @@ if(ROBOTCORE_BUILD_NANO_EXE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(MPCController
         src/main.cpp
         src/autonomous/autonomous.cpp
+        src/autonomous/mechanisms.cpp
+        src/autonomous/routine.cpp
         src/motion/pathFollower.cpp
         src/utils/helpers.cpp
         src/link/serial.cpp
@@ -184,10 +199,22 @@ if(ROBOTCORE_BUILD_NANO_EXE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         src/localization/imu/imuClockSync.cpp
         src/localization/ekf/ekfLoop.cpp
         src/perception/lidar/lidarLocalization.cpp
+        src/tuning/tuningRunner.cpp
+        src/tuning/tuningRoutines.cpp
         ../shared/src/protocol/serialProtocol.cpp
     )
     target_compile_definitions(MPCController PRIVATE __jetson_nano__)
     target_link_libraries(MPCController PRIVATE robotcore_mpc robotcore_lidar robotcore_ekf Threads::Threads m)
+
+    # IMU heading scale check by hand (#193), reads the BNO085 without the brain
+    add_executable(imu_turns
+        ${CMAKE_CURRENT_SOURCE_DIR}/../common-utils/imu/imuTurns.cpp
+        src/utils/helpers.cpp
+        src/localization/imu/bno085.cpp
+        src/localization/imu/imuClockSync.cpp
+    )
+    target_compile_definitions(imu_turns PRIVATE __jetson_nano__)
+    target_link_libraries(imu_turns PRIVATE robotcore_ekf Threads::Threads m)
 endif()
 
 # - - - - - - - - - - - - - - [LIDAR SDK DRIVER] - - - - - - - - - - - - - -
