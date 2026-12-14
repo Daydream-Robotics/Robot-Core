@@ -1,13 +1,15 @@
 // Fits for the #193 tuning routines, runs on a laptop.
 //
-//   ekf_calib <routine> <logDir> [--closure-in <in>]
+//   ekf_calib <routine> [logDir] [closure in]
 //
 // Reads a run folder from one of the Nano's tuning routines (jetson-nano/src/tuning/) and prints the
 // constants.h values it fits. routine is the TUNING_ROUTINES name: imu_still, tracking_repeat, spin,
-// ime_slip or latency. fwd_rev_stop_go logs are fit with ekf_sweep instead.
+// ime_slip or latency. fwd_rev_stop_go logs are fit with ekf_sweep instead. Without logDir it reads the
+// newest run under EKF_LOG_ROOT that had that routine armed on the brain.
 //
-// --closure-in is for tracking_repeat: the robot's signed distance from its start mark along the
+// The closure is for tracking_repeat: the robot's signed distance from its start mark along the
 // drive direction (in), positive if the robot ended ahead of the mark (forward) and negative if behind.
+// It can also be given as --closure-in <in>.
 
 #include <Eigen/Dense>
 
@@ -16,12 +18,16 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <vector>
 
 #include "config/constants.h"
 #include "localization/ekf/log/ekfLogReader.hpp"
+#include "tuning/tuningIds.hpp"
 
 namespace {
 
@@ -139,7 +145,7 @@ struct LegPair {
  * @brief Tracking wheel noise from how far the robot ends from its start mark, and its still jitter.
  *
  * The routine drives each leg back until the parallel wheel reads its start again, then the robot
- * coasts, so the wheel's net reading over the run isn't exactly 0. The closure error is the measured
+ * brakes and slides a little, so the wheel's net reading over the run isn't exactly 0. The closure error is the measured
  * distance from the mark minus the wheel's net reading. The EKF puts PER_IN * |ds| + FLOOR of
  * independent error on each cycle, so the predicted closure variance is sum (PER_IN * |ds| + FLOOR)^2.
  * With FLOOR fixed to the still jitter this is solved for PER_IN against the squared closure error.
@@ -158,6 +164,7 @@ bool fitTrackingRepeat(const EkfLog& log, std::optional<double> closureIn) {
     std::vector<double> still;
     std::vector<double> legs;
     bool inLeg = false;
+    double quietSec = 0.0;
     for (const OdomInputs& in : log.inputs) {
         if (!in.parValid) {
             continue;
@@ -176,24 +183,38 @@ bool fitTrackingRepeat(const EkfLog& log, std::optional<double> closureIn) {
             still.push_back(in.dsPar);
         }
 
-        // a leg is a run of cycles moving faster than 1 in/s, add up each one's travel
+        // a leg is a run of cycles moving faster than 1 in/s one way, it ends after EKF_CALIB_LEG_GAP_SEC without
+        // moving or when the wheel turns the other way, the wheel only updates every other cycle
         const bool moving = in.dt > 0.0 && ds / in.dt > 1.0;
-        if (moving && !inLeg) {
-            legs.push_back(0.0);
-        }
         if (moving) {
+            const bool reversed = inLeg && !legs.empty() && (legs.back() > 0.0) != (in.dsPar > 0.0);
+            if (!inLeg || reversed) {
+                legs.push_back(0.0);
+            }
             legs.back() += in.dsPar;
+            inLeg = true;
+            quietSec = 0.0;
         }
-        inLeg = moving;
+        else if (inLeg) {
+            legs.back() += in.dsPar;
+            quietSec += in.dt;
+            if (quietSec >= EKF_CALIB_LEG_GAP_SEC) {
+                inLeg = false;
+            }
+        }
     }
     if (travel < 1.0) {
         std::printf("the parallel wheel didn't move\n");
         return false;
     }
 
-    // pair each forward leg with the back leg after it
+    // pair each forward leg with the back leg after it, if a leg is shorter than TUNING_TRACKING_MIN_OUT_IN it's a
+    // slide after braking, so leave it out
     std::vector<LegPair> pairs;
     for (const double leg : legs) {
+        if (std::abs(leg) < TUNING_TRACKING_MIN_OUT_IN) {
+            continue;
+        }
         if (leg >= 0.0 || pairs.empty() || pairs.back().back) {
             pairs.emplace_back();
         }
@@ -444,36 +465,143 @@ bool fitLatency(const EkfLog& log) {
     return true;
 }
 
+/**
+ * @brief Run folders under root, newest first, the run names sort by their date and time.
+ *
+ * @param root Folder the runs are in, normally EKF_LOG_ROOT.
+ * @return std::vector<std::string> Their paths, empty if root has no ekf_ folders.
+ */
+std::vector<std::string> runsNewestFirst(const std::string& root) {
+    std::error_code ec;
+    std::vector<std::string> runs;
+    for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(root, ec)) {
+        if (entry.is_directory(ec) && entry.path().filename().string().rfind("ekf_", 0) == 0) {
+            runs.push_back(entry.path().string());
+        }
+    }
+    std::sort(runs.rbegin(), runs.rend());
+    return runs;
+}
+
+/**
+ * @brief Whether the brain had a routine armed during any sample of a run, from the tuningId column of sample.csv only.
+ *
+ * @param dir Run folder.
+ * @param id TuningId of the routine.
+ * @return bool true if a row of sample.csv has that tuningId, false if it has none or no tuningId column.
+ */
+bool hasRoutine(const std::string& dir, uint8_t id) {
+    std::ifstream file(dir + "/sample.csv");
+    std::string line;
+    if (!std::getline(file, line)) {
+        return false;
+    }
+
+    // index of the tuningId column in the header
+    int column = -1;
+    int index = 0;
+    std::stringstream header(line);
+    for (std::string name; std::getline(header, name, ',');) {
+        if (name == "tuningId") {
+            column = index;
+        }
+        ++index;
+    }
+    if (column < 0) {
+        return false;
+    }
+
+    // if any row has the id in that column return true
+    const std::string wanted = std::to_string(id);
+    while (std::getline(file, line)) {
+        std::stringstream row(line);
+        std::string cell;
+        for (int i = 0; i <= column && std::getline(row, cell, ','); ++i) {
+        }
+        if (cell == wanted) {
+            return true;
+        }
+    }
+    return false;
+}
+
 }
 
 int main(int argc, char** argv) {
-    // need the routine and the log folder
-    if (argc < 3) {
+    // need the routine
+    if (argc < 2) {
         std::fprintf(stderr,
-                     "usage: %s <imu_still|tracking_repeat|spin|ime_slip|latency> <logDir> [--closure-in <in>]\n"
-                     "  --closure-in  tracking_repeat only, the robot's signed distance from its start mark along the\n"
-                     "                drive direction (in), + if it ended ahead of the mark (forward), - if behind\n",
-                     argv[0]);
+                     "usage: %s <imu_still|tracking_repeat|spin|ime_slip|latency> [logDir] [closure in]\n"
+                     "  logDir      run folder, the newest one under %s if left out\n"
+                     "  closure in  tracking_repeat only, the robot's signed distance from its start mark along the\n"
+                     "              drive direction (in), + if it ended ahead of the mark (forward), - if behind,\n"
+                     "              also taken as --closure-in <in>\n",
+                     argv[0], EKF_LOG_ROOT);
         return 2;
     }
 
     const char* routine = argv[1];
-    const std::string logDir = argv[2];
 
-    // tracking_repeat's signed distance from the start mark, + ahead
+    // a number is tracking_repeat's signed distance from the start mark (+ ahead), anything else is the log folder
     std::optional<double> closureIn;
-    for (int i = 3; i + 1 < argc; ++i) {
-        if (std::strcmp(argv[i], "--closure-in") == 0) {
-            closureIn = std::atof(argv[i + 1]);
+    std::string logDir;
+    for (int i = 2; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--closure-in") == 0 && i + 1 < argc) {
+            closureIn = std::atof(argv[++i]);
+            continue;
+        }
+        char* end = nullptr;
+        const double value = std::strtod(argv[i], &end);
+        if (end != argv[i] && *end == '\0') {
+            closureIn = value;
+        }
+        else {
+            logDir = argv[i];
         }
     }
 
-    // if the folder isn't an EKF log say which and return 1
-    const std::optional<EkfLog> log = readEkfLog(logDir);
-    if (!log) {
-        std::fprintf(stderr, "couldn't read an EKF log from %s\n", logDir.c_str());
-        return 1;
+    // TuningId of the routine, nothing if the name isn't one
+    std::optional<uint8_t> routineId;
+    for (uint8_t id = 0; id < static_cast<uint8_t>(TuningId::COUNT); ++id) {
+        if (std::strcmp(routine, tuningName(id)) == 0) {
+            routineId = id;
+        }
     }
+
+    std::optional<EkfLog> log;
+    if (logDir.empty()) {
+        // if no folder was given use the newest of the last EKF_CALIB_SEARCH_RUNS runs that had the routine armed
+        const std::vector<std::string> runs = runsNewestFirst(EKF_LOG_ROOT);
+        if (runs.empty()) {
+            std::fprintf(stderr, "no run folders under %s, run it from jetson-nano or give the folder\n", EKF_LOG_ROOT);
+            return 1;
+        }
+        const std::size_t searched = std::min(runs.size(), static_cast<std::size_t>(EKF_CALIB_SEARCH_RUNS));
+        for (std::size_t i = 0; i < searched; ++i) {
+            if (routineId && hasRoutine(runs[i], *routineId)) {
+                logDir = runs[i];
+                log = readEkfLog(logDir);
+                break;
+            }
+        }
+        if (!log) {
+            std::fprintf(stderr, "none of the last %zu runs under %s has %s armed, was MPCController running (tune run) "
+                         "during it? an older run can be given as the folder\n", searched, EKF_LOG_ROOT, routine);
+            return 1;
+        }
+    }
+    else {
+        // if the folder isn't an EKF log say which and return 1
+        log = readEkfLog(logDir);
+        if (!log) {
+            std::fprintf(stderr, "couldn't read an EKF log from %s\n", logDir.c_str());
+            return 1;
+        }
+        if (routineId && !hasRoutine(logDir, *routineId)) {
+            std::printf("warning: %s doesn't have %s armed in any sample\n", logDir.c_str(), routine);
+        }
+    }
+    std::printf("log %s\n", logDir.c_str());
 
     // run the fit for that routine
     bool fitted = false;

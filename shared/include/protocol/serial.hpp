@@ -142,9 +142,10 @@ namespace packets {
             writer.put(group);
         }
 
-        // tracking wheels, in slot order
-        writer.put(RotationCfg{PARALLEL_TRACKING_WHEEL_PORT, 0});
-        writer.put(RotationCfg{PERPENDICULAR_TRACKING_WHEEL_PORT, 0});
+        // tracking wheels, in slot order, a negative port is sent as the port with the reversed bit
+        for (const int port : {PARALLEL_TRACKING_WHEEL_PORT, PERPENDICULAR_TRACKING_WHEEL_PORT}) {
+            writer.put(RotationCfg{static_cast<uint8_t>(port < 0 ? -port : port), port < 0 ? uint8_t{1} : uint8_t{0}});
+        }
 
         // configId (byte 0) = CRC of everything after it
         uint16_t crc = SerialProtocol::crc16(config.data() + 1, config.size() - 1);

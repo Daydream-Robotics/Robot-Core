@@ -19,15 +19,6 @@
 
 namespace {
 
-/// @brief how often the running total is printed (s)
-constexpr double PRINT_PERIOD_SEC = 0.1;
-
-/// @brief tries to start the BNO085 before giving up
-constexpr int START_TRIES = 3;
-
-/// @brief how far behind now the heading is read, so it's inside the IMU's history (us)
-constexpr int64_t READ_LAG_US = 50000;
-
 /**
  * @brief Nano steady_clock time, the clock headingIncrement() uses.
  *
@@ -46,7 +37,7 @@ int main() {
     // start the IMU, a few tries since a reset can fail once
     BNO085 imu(BNO085::Config{});
     bool started = false;
-    for (int attempt = 1; attempt <= START_TRIES && !started; ++attempt) {
+    for (int attempt = 1; attempt <= IMU_TURNS_START_TRIES && !started; ++attempt) {
         started = imu.start();
     }
     if (!started) {
@@ -60,14 +51,14 @@ int main() {
     // add up the heading increments, keeping the last time when the IMU has no answer so the next one covers the gap
     double turnedRad = 0.0;
     std::optional<int64_t> lastUs;
-    Ticker ticker(PRINT_PERIOD_SEC);
+    Ticker ticker(IMU_TURNS_PRINT_PERIOD_SEC);
     while (!shutdownRequested()) {
         ticker.wait();
-        const int64_t now = nowUs() - READ_LAG_US;
+        const int64_t now = nowUs() - static_cast<int64_t>(TUNING_IMU_READ_LAG_SEC * 1e6);
 
         // if counting hasn't started start once the IMU answers for the last tick
         if (!lastUs) {
-            const int64_t tickUs = static_cast<int64_t>(PRINT_PERIOD_SEC * 1e6);
+            const int64_t tickUs = static_cast<int64_t>(IMU_TURNS_PRINT_PERIOD_SEC * 1e6);
             if (imu.headingIncrement(now - tickUs, now)) {
                 lastUs = now;
                 std::printf("\rcounting from here, start turning now                \n");
@@ -92,7 +83,16 @@ int main() {
             break;
         }
         const double deg = turnedRad * 180.0 / M_PI;
-        std::printf("\rturned %+10.2f deg (%+.3f turns)%s   ", deg, deg / 360.0, step ? "" : ", no IMU answer");
+        std::printf("\rturned %+10.2f deg (%+.3f turns)   ", deg, deg / 360.0);
+
+        // if the IMU didn't answer print why on its own line, the chip's accuracy and motion state and the driver's counts
+        if (!step) {
+            const BNO085::Health h = imu.health();
+            std::printf("\nno IMU answer: accuracy %u (trusted from %u), stability %u, %.0f reports/s, read errors %u, "
+                        "resets %u, chip resets %u, skipped %u, sync faults %u\n",
+                        h.accuracy, NANO_IMU_ACCURACY_TRUSTED, h.stability, h.lastRateHz, h.readErrors, h.resets,
+                        h.chipResets, h.reportsSkipped, h.syncFaults);
+        }
         std::fflush(stdout);
     }
 
