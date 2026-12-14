@@ -3,9 +3,6 @@
 #include <cstddef>
 #include <cstdint>
 
-// Split FullEkf, EkfLoop, and EKF logging constants (#301).
-// Placeholder zeroed values until constants.h is retired and values/includes are migrated here.
-
 /* - - - - - - - - - - - - - - [FULL EKF] - - - - - - - - - - - - - - */
 
 constexpr double FULL_EKF_Q_EXTRA_XY_SIGMA = 0.0;

@@ -3,9 +3,6 @@
 #include <cstddef>
 #include <cstdint>
 
-// Split odometry and Nano IMU constants (#301).
-// Placeholder zeroed values until constants.h is retired and values/includes are migrated here.
-
 /* - - - - - - - - - - - - - - [ODOMETRY] - - - - - - - - - - - - - - */
 
 constexpr double PARALLEL_TRACKING_WHEEL_DIAMETER = 0.0;
