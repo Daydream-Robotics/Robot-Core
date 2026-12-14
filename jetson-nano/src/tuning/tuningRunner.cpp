@@ -1,9 +1,12 @@
 #include "tuning/tuningRunner.hpp"
 
+#include <chrono>
 #include <iostream>
 #include <utility>
 
+#include "config/constants.h"
 #include "tuning/tuningRoutines.hpp"
+#include "utils/helpers.hpp"
 
 TuningRunner::TuningRunner(SerialLink& link, EkfLoop& ekf, const HeadingSource& imu)
     : m_link(link), m_ekf(ekf), m_imu(imu) {}
@@ -61,6 +64,35 @@ bool TuningRunner::run(TuningId id, std::function<bool()> over) {
         }
         return over();
     };
+
+    // true if the IMU gives a heading change over the last control step
+    const auto imuUp = [this]() {
+        const int64_t now = std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        return m_imu.headingIncrement(now - static_cast<int64_t>(MPC_SAMPLE_PERIOD * 1e6), now).has_value();
+    };
+
+    // the IMU starts on its own thread so wait for it before the routine
+    if (!imuUp()) {
+        std::cout << "Tuning: " << name << " waiting for the IMU" << std::endl;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(TUNING_IMU_WAIT_SEC);
+        Ticker ticker(MPC_SAMPLE_PERIOD);
+        while (!imuUp()) {
+            // if the auton ended don't run the routine
+            if (routineOver()) {
+                std::cout << "Tuning: " << name << " not run, stopped while waiting for the IMU" << std::endl;
+                return false;
+            }
+            // if the IMU isn't up by the deadline don't run the routine
+            if (std::chrono::steady_clock::now() > deadline) {
+                std::cout << "Tuning: " << name << " not run, the IMU isn't up after " << TUNING_IMU_WAIT_SEC
+                          << " s" << std::endl;
+                return false;
+            }
+            ticker.wait();
+        }
+        std::cout << "Tuning: IMU is up" << std::endl;
+    }
 
     // run it, then stop the drive in case it stopped early with a voltage set
     TuningContext ctx{m_link, m_ekf, m_imu, routineOver};
