@@ -117,7 +117,7 @@ public:
     /**
      * @brief Constructs the filter at the field origin. Call setPose() with the start pose before use.
      *
-     * @param noise Process inflation, gate, and recovery settings.
+     * @param noise Process inflation and recovery settings (the gate is per source, see setSourceConfig()).
      */
     explicit FullEkf(const FullEkfNoise& noise);
 
@@ -224,9 +224,6 @@ public:
 
 private:
     /**
-     * @brief One cycle of filter history.
-     */
-    /**
      * @brief An accepted measurement, kept with the history entry it was applied at so a replay can apply it again.
      */
     struct AppliedMeasurement {
@@ -235,6 +232,9 @@ private:
         bool accepted = true; ///< false for a rejected one, kept only because it raised P
     };
 
+    /**
+     * @brief One cycle of filter history.
+     */
     struct HistoryEntry {
         int64_t tUs = 0; ///< time of this state, Nano steady_clock (us)
         Pose x{0.0, 0.0, 0.0}; ///< field pose after this cycle, and after the measurements in applied
