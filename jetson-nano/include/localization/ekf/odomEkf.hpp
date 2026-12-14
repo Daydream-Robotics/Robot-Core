@@ -26,7 +26,7 @@ struct Twist {
 };
 
 /**
- * @brief Gate rejections and health flags, for logging.
+ * @brief Gate rejections and health flags, for logging and health checks.
  */
 struct OdomHealth {
     uint32_t rejectedPar = 0; ///< parallel wheel rows rejected, since startup
