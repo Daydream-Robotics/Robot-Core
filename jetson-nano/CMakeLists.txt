@@ -24,14 +24,17 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES AND NOT MSVC)
 endif()
 
 # use ccache when available to speed up incremental Nano builds
+# ccache skips files built with a GCC precompiled header unless this sloppiness is set
 find_program(ROBOTCORE_CCACHE_PROGRAM ccache)
 if(ROBOTCORE_CCACHE_PROGRAM)
-    set(CMAKE_C_COMPILER_LAUNCHER "${ROBOTCORE_CCACHE_PROGRAM}")
-    set(CMAKE_CXX_COMPILER_LAUNCHER "${ROBOTCORE_CCACHE_PROGRAM}")
+    set(_robotcore_ccache "${CMAKE_COMMAND}" -E env
+        "CCACHE_SLOPPINESS=pch_defines,time_macros" "${ROBOTCORE_CCACHE_PROGRAM}")
+    set(CMAKE_C_COMPILER_LAUNCHER ${_robotcore_ccache})
+    set(CMAKE_CXX_COMPILER_LAUNCHER ${_robotcore_ccache})
 endif()
 
-# match the MPC's Eigen stack limit across every TU so Eigen inline thresholds agree (#301)
-add_compile_definitions(EIGEN_STACK_ALLOCATION_LIMIT=1048576)
+# The Eigen stack limit (#301) is set PUBLIC on robotcore_mpc and robotcore_ekf below, so it
+# reaches every target that uses Eigen, including DreamSim through add_subdirectory
 option(ROBOTCORE_USE_PCH "Precompile Eigen/Dense on EKF and MPC targets to speed up builds" ON)
 
 # - - - - - - - - - - - - - - [OSQP] - - - - - - - - - - - - - -
@@ -229,7 +232,8 @@ if(ROBOTCORE_BUILD_NANO_EXE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         ../shared/src/protocol/serialProtocol.cpp
     )
     target_compile_definitions(MPCController PRIVATE __jetson_nano__)
-    target_link_libraries(MPCController PRIVATE robotcore_mpc robotcore_ekf Threads::Threads m)
+    # robotcore_lidar holds the LiDAR pipeline main.cpp uses, built with or without the SDK driver
+    target_link_libraries(MPCController PRIVATE robotcore_mpc robotcore_ekf robotcore_lidar Threads::Threads m)
 
     # IMU heading scale check by hand (#193), reads the BNO085 without the brain
     add_executable(imu_turns
