@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <functional>
 #include "motion/pathing/arclengthSplining.hpp"
 #include "localization/odometry.hpp"
 #include "mpc/drivetrain.hpp"
@@ -59,6 +60,23 @@ class MotionController {
          * @returns one command per drive motor group
          */
         virtual DriveCommand compute(const Pose& currentPose, const DriveState& drive, const ALS_Path& als_path, std::size_t& closestSampleIdx, PathFlag flag) = 0;
+
+        /**
+         * @brief Computes the drive command to follow target poses over time instead of a path, such as a turn in place
+         * @param currentPose latest pose of the robot
+         * @param drive latest drivetrain measurements
+         * @param referenceAt target pose a given time from now (s)
+         * @returns one command per drive motor group
+         * @note optional for child classes: by default every group gets 0 V
+         */
+        virtual DriveCommand computeTrajectory(const Pose& currentPose, const DriveState& drive, const std::function<Pose(double)>& referenceAt) {
+            (void)currentPose;
+            (void)drive;
+            (void)referenceAt;
+            DriveCommand out;
+            out.input = ControlMode::INPUT_VOLTAGE;
+            return out;
+        }
 
         /**
          * @brief moves the measured pose and wheel speeds forward to when the next command will apply

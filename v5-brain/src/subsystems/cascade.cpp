@@ -10,19 +10,26 @@ namespace daydream {
 
 Cascade::Cascade(
     pros::Controller& controller,
-    pros::MotorGroup& motors,
+    pros::MotorGroup& redMotors,
+    pros::MotorGroup& greenMotors,
     pros::controller_digital_e_t upButton,
     pros::controller_digital_e_t downButton)
     : m_controller(controller),
-      m_motors(motors),
+      m_redMotors(redMotors),
+      m_greenMotors(greenMotors),
       m_upButtonId(upButton),
       m_downButtonId(downButton) {}
 
 void Cascade::initialize() {
     // one motor per port so an unplugged one doesn't stop the others
+    // each motor gets its own cartridge so its degrees and rpm are at its output
     m_motorList.clear();
-    for (std::int8_t port : m_motors.get_port_all()) {
-        m_motorList.emplace_back(port);
+    // the red group is green if CASCADE_MIXED_CARTRIDGES is false
+    for (std::int8_t port : m_redMotors.get_port_all()) {
+        m_motorList.emplace_back(port, CASCADE_MIXED_CARTRIDGES ? pros::MotorGears::red : pros::MotorGears::green);
+    }
+    for (std::int8_t port : m_greenMotors.get_port_all()) {
+        m_motorList.emplace_back(port, pros::MotorGears::green);
     }
 
     // heights count from wherever the cascade sits now, in motor degrees
@@ -55,8 +62,10 @@ void Cascade::control() {
             stop();
         }
         else {
-            handleButton(m_upButton.update(upHeld, nowMs, CASCADE_TAP_MS), CASCADE_MANUAL_MV, CASCADE_MAX_DEG);
-            handleButton(m_downButton.update(downHeld, nowMs, CASCADE_TAP_MS), -CASCADE_MANUAL_MV, CASCADE_MIN_DEG);
+            handleButton(m_upButton.update(upHeld, nowMs, CASCADE_TAP_MS, CASCADE_DOUBLE_TAP_MS),
+                         CASCADE_RPM, CASCADE_MAX_DEG);
+            handleButton(m_downButton.update(downHeld, nowMs, CASCADE_TAP_MS, CASCADE_DOUBLE_TAP_MS),
+                         -static_cast<int>(std::lround(CASCADE_RPM * CASCADE_DOWN_SCALE)), CASCADE_MIN_DEG);
         }
 
         if (!hasPrintedLcd || nowMs - lastLcdMs >= CASCADE_LCD_MS) {
@@ -70,12 +79,12 @@ void Cascade::control() {
     stop();
 }
 
-void Cascade::handleButton(TapHoldButton::Event event, int mv, double limitDeg) {
+void Cascade::handleButton(TapHoldButton::Event event, int rpm, double limitDeg) {
     switch (event) {
         case TapHoldButton::Event::Held:
-            setVoltage(mv);
+            setVelocity(rpm);
             break;
-        case TapHoldButton::Event::Tapped:
+        case TapHoldButton::Event::DoubleTapped:
             // if taps are on go to the limit, otherwise stop where it is
             if (CASCADE_TAP_ENABLED) {
                 moveTo(limitDeg);
@@ -84,6 +93,7 @@ void Cascade::handleButton(TapHoldButton::Event event, int mv, double limitDeg) 
                 stop();
             }
             break;
+        case TapHoldButton::Event::Tapped:
         case TapHoldButton::Event::Released:
             stop();
             break;
@@ -92,23 +102,24 @@ void Cascade::handleButton(TapHoldButton::Event event, int mv, double limitDeg) 
     }
 }
 
-void Cascade::setVoltage(int mv) {
-    if (mechanisms::cascadeAtLimit(height(), mv)) {
+void Cascade::setVelocity(int rpm) {
+    if (mechanisms::cascadeAtLimit(height(), rpm)) {
         stop();
         return;
     }
     for (pros::Motor& motor : m_motorList) {
-        motor.move_voltage(mv);
+        motor.move_velocity(rpm);
     }
 }
 
 void Cascade::moveTo(double deg) {
     const double distanceDeg = mechanisms::clampCascadeDeg(deg) - height();
+    const int rpm = mechanisms::cascadeMoveRpm(distanceDeg);
     // move each plugged in motor the same distance from where it is
     for (pros::Motor& motor : m_motorList) {
         const double positionDeg = motor.get_position();
         if (std::isfinite(positionDeg)) {
-            motor.move_absolute(positionDeg + distanceDeg, CASCADE_AUTO_RPM);
+            motor.move_absolute(positionDeg + distanceDeg, rpm);
         }
     }
 }

@@ -39,16 +39,23 @@ constexpr double TRACK_WIDTH = 11.56; // drive wheel track width (in), also used
 /* - - - - - - - - - - - - - - [DRIVE] - - - - - - - - - - - - - - */
 
 constexpr int DEADZONE = 2;
+// current limit on every drive motor (mA), 2500 is the motor's max
+// with more than 8 motors VEXos lowers every motor's cap, lower limits here give the unlimited motors like the claw more
+constexpr int DRIVE_CURRENT_LIMIT_MA = 1500;
 
 /* - - - - - - - - - - - - - - [CASCADE] - - - - - - - - - - - - - - */
 
 constexpr double CASCADE_MIN_DEG = 0.0; // lowest height, motor degrees from where it sat at startup
-constexpr double CASCADE_MAX_DEG = 2150.0; // highest height (motor deg)
-constexpr int CASCADE_MANUAL_MV = 12000; // voltage while an up or down button is held (mV)
-constexpr int CASCADE_AUTO_RPM = 200; // speed of a tap to max or min (rpm), the gearset's max: green 200, red 100, blue 600
+constexpr double CASCADE_MAX_DEG = 950.0; // highest height (motor deg)
+// constexpr double CASCADE_MAX_DEG = 1490.0; // highest height on the 24" bot (motor deg)
+constexpr bool CASCADE_MIXED_CARTRIDGES = false; // if true the CASCADE_RED_PORTS motors are red cartridges, if false every cascade motor is green
+constexpr int CASCADE_RPM = CASCADE_MIXED_CARTRIDGES ? 100 : 200; // speed of every cascade motor going up, held or moving to a height (rpm), the red max if mixed so the greens don't outrun the reds
+constexpr double CASCADE_DOWN_SCALE = 0.75; // speed going down as a share of going up, for holds, double taps and auton moves
 constexpr bool CASCADE_LIMITS_ENABLED = true; // if true holding a button stops at CASCADE_MIN_DEG and CASCADE_MAX_DEG
-constexpr bool CASCADE_TAP_ENABLED = true; // if true a tap goes to max or min, if false a tap just moves while held
-constexpr int CASCADE_TAP_MS = 180; // a press released before this is a tap to max or min (ms)
+constexpr bool CASCADE_MAX_LIMIT_ENABLED = true; // if false holding up doesn't stop at CASCADE_MAX_DEG, a double tap still goes to it
+constexpr bool CASCADE_TAP_ENABLED = true; // if true a double tap goes to max or min, if false it just moves while held
+constexpr int CASCADE_TAP_MS = 180; // a press released before this is a tap (ms)
+constexpr int CASCADE_DOUBLE_TAP_MS = 300; // a tap that starts this soon after the last tap ended is a double tap (ms)
 constexpr int CASCADE_LCD_LINE = 4; // brain screen line the cascade height is shown on
 constexpr uint32_t CASCADE_LCD_MS = 100; // minimum period between cascade LCD prints (ms)
 constexpr int CASCADE_LOOP_MS = 10; // control loop period (ms)
@@ -65,10 +72,12 @@ constexpr int TOGGLE_TAP_MS = 250; // a press released before this is a tap turn
 constexpr int TOGGLE_LCD_LINE = 5; // brain screen line for toggle fault messages
 constexpr uint32_t TOGGLE_LCD_MS = 100; // minimum period between toggle LCD prints (ms)
 constexpr int TOGGLE_LOOP_MS = 10; // control loop period (ms)
+constexpr int TOGGLE_CURRENT_LIMIT_MA = 1200; // current limit on the toggle motor (mA), 2500 is the motor's max, lower gives the claw more
 
 /* - - - - - - - - - - - - - - [CLAW] - - - - - - - - - - - - - - */
 
 constexpr int CLAW_MV = 12000; // voltage while in or out is held (mV)
+constexpr int CLAW_IDLE_MV = 3000; // voltage pulling in during driver control while neither button is held (mV)
 constexpr int CLAW_LOOP_MS = 10; // control loop period (ms)
 
 /* - - - - - - - - - - - - - - [GENERAL] - - - - - - - - - - - - - - */
@@ -170,6 +179,21 @@ constexpr double MPC_DELTA_U_MIN = -8.0; // max voltage decrease per step (V)
 constexpr double MPC_X_FIELD_MAX = 200.0; // max |x| from field center (in), past the 72in field edge so the bound stays inactive
 constexpr double MPC_Y_FIELD_MAX = 200.0; // max |y| from field center (in), past the 72in field edge so the bound stays inactive
 constexpr double MPC_OMEGA_WHEEL_MAX = 100.0; // max wheel speed (rad/s)
+
+/* - - - - - - - - - - - - - - [AUTON] - - - - - - - - - - - - - - */
+// turns in place (PathFollower::setTurn) and straights (PathFollower::setStraight) on the Nano
+constexpr double AUTON_TURN_OMEGA_MAX = 8.0; // fastest turn rate of the turn profile (rad/s)
+constexpr double AUTON_TURN_ALPHA_MAX = 16.0; // turn accel and decel of the profile (rad/s^2), about MPC_A_MAX at the wheels
+constexpr double AUTON_TURN_TOLERANCE_RAD = 0.02; // heading within this of the target counts as there (rad, about 1.1 deg)
+constexpr double AUTON_TURN_SETTLE_RAD_S = 0.2; // turn rate under this counts as stopped (rad/s)
+constexpr double AUTON_TURN_TIMEOUT_S = 1.0; // a turn ends this long after its profile does even if it isn't there (s)
+constexpr double AUTON_STRAIGHT_SPACING_IN = 0.25; // sample spacing of the path a straight builds (in)
+constexpr int AUTON_TRACK_WIDTH_SETTLE_MS = 250; // step::measureTrackWidth() holds still this long before and after each turn (ms)
+
+// mechanism moves the Nano sends over the link
+constexpr double AUTON_CASCADE_TOLERANCE_DEG = 20.0; // cascade within this of its target counts as there (motor deg)
+constexpr int AUTON_CASCADE_TIMEOUT_MS = 2500; // longest a step waits for the cascade (ms)
+constexpr int AUTON_TOGGLE_TIMEOUT_MS = 1500; // longest a step waits for a toggle turn (ms)
 
 /* - - - - - - - - - - - - - - [MPC X DRIVE] - - - - - - - - - - - - - - */
 // used by the Nano's MPC when it runs kinematics::XDrive. group order FL, FR, BL, BR (see mpc/drivetrain.hpp)
@@ -288,7 +312,7 @@ constexpr double EKF_CONSISTENCY_CONFIDENCE = 0.95; // two-sided confidence for 
 
 /* - - - - - - - - - - - - - - [TUNING] - - - - - - - - - - - - - - */
 // on-robot EKF tuning routines, armed on the brain's screen (v5-brain/src/tuning/) and run by the Nano in the
-// next auton (jetson-nano/src/tuning/, fits in common-utils/ekf/ekfCalib.cpp). PLACEHOLDERS until tried on the robot
+// next auton (jetson-nano/src/tuning/, fits in common-utils/ekf/ekfCalib.cpp). starting values unless noted
 
 constexpr bool TUNING_MENU_ENABLED = true; // false hides the brain's tuning menu, auton then always runs the paths
 constexpr int TUNING_LCD_LINE = 6; // brain screen line the menu is drawn on, the button hints go on the next one, below CASCADE_LCD_LINE and TOGGLE_LCD_LINE
