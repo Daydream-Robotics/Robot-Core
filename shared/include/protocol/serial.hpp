@@ -222,6 +222,13 @@ public:
         uint8_t tuningId = 0; ///< StateFixed::tuningId, the TuningId armed on the brain's screen
     };
 
+    /// @brief one command as it was sent to the brain
+    struct SentCommand {
+        int64_t tUs = 0; ///< when it started going out, on the Nano's steady_clock, in µs
+        uint16_t cmdSeq = 0; ///< CommandFixed::cmdSeq
+        std::vector<packets::GroupCmd> groups; ///< every group's command, by slot
+    };
+
     std::atomic<uint32_t> skippedReplies{0}; ///< ticks where the reply couldn't start within REPLY_START_MAX_US
     std::atomic<uint32_t> unknownBases{0}; ///< states whose delta base wasn't in the history
     #endif
@@ -358,6 +365,14 @@ public:
      * @return std::optional<Sample> the Sample, or std::nullopt before the first one
      */
     std::optional<Sample> latestSample() const;
+
+    /**
+     * @brief takes the commands sent since the last call, oldest first. keeps at most SENT_COMMANDS_MAX, dropping
+     * the oldest
+     *
+     * @return std::vector<SentCommand> the commands, empty if none were sent
+     */
+    std::vector<SentCommand> takeSentCommands();
 
     /**
      * @brief whether state is arriving
@@ -638,5 +653,9 @@ private:
     mutable std::mutex m_sampleMutex; ///< guards m_latest and m_callbacks
     std::optional<Sample> m_latest; ///< most recent Sample
     std::vector<std::function<void(const Sample&)>> m_callbacks; ///< onSample() callbacks
+
+    static constexpr std::size_t SENT_COMMANDS_MAX = 64; ///< sent commands kept until takeSentCommands()
+    std::mutex m_sentMutex; ///< guards m_sent
+    std::deque<SentCommand> m_sent; ///< commands sent since the last takeSentCommands(), oldest first
     #endif
 };

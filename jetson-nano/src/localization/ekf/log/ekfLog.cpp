@@ -32,6 +32,8 @@ const char* ekfLogFileName(EkfLogStream stream) {
             return "truth.csv";
         case EkfLogStream::EVENT:
             return "event.csv";
+        case EkfLogStream::COMMAND:
+            return "command.csv";
     }
     return "";
 }
@@ -67,6 +69,9 @@ const char* ekfLogHeader(EkfLogStream stream) {
             return "tUs,x,y,theta";
         case EkfLogStream::EVENT:
             return "tUs,event";
+        case EkfLogStream::COMMAND:
+            // one value per group joined with ';', modes are packets::GroupMode, values in that mode's units (mV for VOLTAGE)
+            return "tUs,cmdSeq,modes,values,aux";
     }
     return "";
 }
@@ -484,6 +489,26 @@ void EkfLogger::logEvent(int64_t tUs, EkfLogEvent event) {
     // write tUs,name to event.csv
     std::string row = std::to_string(tUs) + "," + name;
     push(EkfLogStream::EVENT, std::move(row));
+}
+
+void EkfLogger::logCommand(const SerialLink::SentCommand& cmd) {
+    // each group's mode, value and aux as their own lists
+    std::vector<uint8_t> modes;
+    std::vector<float> values;
+    std::vector<int16_t> aux;
+    for (const packets::GroupCmd& g : cmd.groups) {
+        modes.push_back(g.mode);
+        values.push_back(g.value);
+        aux.push_back(g.aux);
+    }
+
+    // write tUs,cmdSeq,modes,values,aux to command.csv
+    std::string row = std::to_string(cmd.tUs);
+    row += "," + std::to_string(cmd.cmdSeq);
+    row += "," + joinedString(modes);
+    row += "," + joinedString(values);
+    row += "," + joinedString(aux);
+    push(EkfLogStream::COMMAND, std::move(row));
 }
 
 void EkfLogger::push(EkfLogStream stream, std::string text) {

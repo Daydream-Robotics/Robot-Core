@@ -155,8 +155,8 @@ constexpr double MPC_COMMAND_DELAY = 0.01; // s from solving to the brain applyi
 // motor model at the wheel: omega_dot = -a*omega + b*V
 // a doesn't depend on the gear ratio, b scales with it (identifyMotorModel fits b on motor speed * gear ratio)
 // fit on the 450 rpm diff / H drive bot
-constexpr double MPC_MOTOR_A = 9.1; // motor time-constant (1/s)
-constexpr double MPC_MOTOR_B = 41.0; // motor gain constant (rad/s^2 per V)
+constexpr double MPC_MOTOR_A = 6.0; // motor time-constant (1/s), 167 ms, motor_step fits 139-196 ms (15 in bot 2026-12-14)
+constexpr double MPC_MOTOR_B = 21.0; // motor gain constant (rad/s^2 per V), 3.5 rad/s per V steady, matches the 42 rad/s measured at 12 V (3.8 per V up to 8 V)
 
 // reference generation
 constexpr double MPC_A_MAX = 85.0; // max accel/decel of the reference (in/s^2)
@@ -304,6 +304,9 @@ constexpr int64_t EKF_STALE_US = 100000; // no sample, or no main_ekf_ update, f
 
 constexpr const char* EKF_LOG_ROOT = "logs/ekf"; // each run gets its own folder under this, relative to the working directory
 constexpr double EKF_CALIB_LEG_GAP_SEC = 0.1; // ekf_calib ends a tracking_repeat leg after the wheel is still this long (s)
+constexpr double EKF_CALIB_MOTOR_SKIP_SEC = 0.1; // ekf_calib's motor_step fit leaves out this much of each leg's start, the drive's slack makes the wheels jump there (s)
+constexpr double EKF_CALIB_MOTOR_GLITCH_RAD_S = 3.0; // ekf_calib's motor_step fit drops a wheel speed this far from the median of its 5 neighbours (rad/s)
+constexpr double EKF_CALIB_MOTOR_MIN_LEG_SEC = 0.3; // ekf_calib's motor_step fit skips voltage legs shorter than this (s)
 constexpr int EKF_CALIB_SEARCH_RUNS = 10; // ekf_calib without a folder searches this many of the newest runs for one with the routine armed
 constexpr std::size_t EKF_LOG_QUEUE_MAX = 8192; // lines waiting for the writer thread, more are dropped and counted
 constexpr uint64_t EKF_LOG_MAX_BYTES = 300ull * 1024 * 1024; // one run folder stops growing past this, about 25 min of enabled logging
@@ -326,6 +329,10 @@ constexpr int TUNING_SLIP_MV[] = {3000, 6000, 9000}; // step voltages for the IM
 constexpr double TUNING_SLIP_STEP_SEC = 1.0; // longest each slip step drives out, the return gets twice this (s)
 constexpr double TUNING_SLIP_MAX_IN = 30.0; // slip steps stop driving out once the parallel wheel moves this far, then drive back to where they started (in)
 constexpr double TUNING_SLIP_STOP_SEC = 0.5; // slip steps ramp their voltage down to 0 over this long before they brake, so the robot doesn't tip (s)
+constexpr int TUNING_MOTOR_STEP_MV[] = {2000, 4000, 6000, 8000}; // straight step voltages for the motor model fit (mV), 10000 and 12000 tipped the 15 in bot braking on the return
+constexpr double TUNING_MOTOR_STEP_SEC = 1.5; // longest each motor step drives out, long enough for the speed to level off, the return gets twice this (s)
+constexpr double TUNING_MOTOR_STEP_MAX_IN = 40.0; // motor steps stop driving out once the parallel wheel moves this far, then drive back to where they started (in)
+constexpr double TUNING_MOTOR_STEP_STOP_SEC = 0.8; // motor steps ramp their voltage down to 0 over this long before they brake, longer than ime_slip's (s)
 constexpr double TUNING_FACE_KP = 100.0; // turning in place back to a heading uses this per degree off (mV/deg)
 constexpr int TUNING_FACE_MIN_MV = 1500; // smallest voltage turning in place uses, enough to get the robot turning (mV)
 constexpr int TUNING_FACE_MAX_MV = 4000; // largest voltage turning in place uses (mV)

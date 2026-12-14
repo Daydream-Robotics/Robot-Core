@@ -133,6 +133,14 @@ void EkfLoop::cycle() {
         }
     }
 
+    // the commands sent since the last cycle, written to the log if there is one
+    const std::vector<SerialLink::SentCommand> sent = m_link.takeSentCommands();
+    if (m_log != nullptr) {
+        for (const SerialLink::SentCommand& cmd : sent) {
+            m_log->logCommand(cmd);
+        }
+    }
+
     // the adapter skips repeats and restarts after a stall, onIncrement then feeds main_ekf_
     // m_heading answers from m_imu and logs each answer for replay
     const std::optional<OdomInputs> inputs = m_adapter.convert(*sample, m_heading);
