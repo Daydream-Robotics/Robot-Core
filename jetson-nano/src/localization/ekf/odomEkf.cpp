@@ -272,11 +272,21 @@ void OdomEkf::storeIncrement(const PoseIncrement& inc) {
 }
 
 void OdomEkf::publish(const StampedPose& pose, const PoseIncrement& inc) {
-    for (const PoseCallback& cb : m_poseCallbacks) {
+    // copy the lists under the lock so a subscriber added from another thread can't reallocate them mid-loop,
+    // then call them with the lock released
+    std::vector<PoseCallback> poseCallbacks;
+    std::vector<IncrementCallback> incrementCallbacks;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        poseCallbacks = m_poseCallbacks;
+        incrementCallbacks = m_incrementCallbacks;
+    }
+
+    for (const PoseCallback& cb : poseCallbacks) {
         cb(pose);
     }
 
-    for (const IncrementCallback& cb : m_incrementCallbacks) {
+    for (const IncrementCallback& cb : incrementCallbacks) {
         cb(inc);
     }
 }
