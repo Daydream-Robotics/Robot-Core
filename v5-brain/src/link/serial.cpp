@@ -438,6 +438,8 @@ packets::Error SerialLink::applyConfig(const uint8_t* payload, uint16_t size) {
         wheel.sensor = std::make_unique<pros::Rotation>(rotationCfgs[i].port);
         wheel.reversed = rotationCfgs[i].flags & 0x01;
         wheel.sensor->set_reversed(wheel.reversed);
+        // refresh faster than the link reads so every state has a new reading
+        wheel.sensor->set_data_rate(BRAIN_ROTATION_DATA_RATE_MS);
         // if the sensor is missing set a flag
         wheel.missing = pros::Device::get_plugged_type(rotationCfgs[i].port) != pros::DeviceType::rotation;
         m_wheels.push_back(std::move(wheel));
@@ -728,9 +730,10 @@ void SerialLink::checkDevices() {
     for (Wheel& wheel : m_wheels) {
         // missing if the wheel's port doesn't have a rotation sensor plugged in
         bool missing = pros::Device::get_plugged_type(wheel.sensor->get_port()) != pros::DeviceType::rotation;
-        // if the sensor is back set its direction again
+        // if the sensor is back set its direction and refresh rate again
         if (wheel.missing && !missing) {
             wheel.sensor->set_reversed(wheel.reversed);
+            wheel.sensor->set_data_rate(BRAIN_ROTATION_DATA_RATE_MS);
         }
         // store the flag for state and the next check
         wheel.missing = missing;

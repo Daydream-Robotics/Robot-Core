@@ -101,13 +101,13 @@ namespace packets {
     }
 
     /**
-     * @brief one blue-cartridge, coasting drive group
+     * @brief one blue-cartridge drive group that brakes when stopped, the brain sets it back to coast in driver control
      *
      * @param ports smart ports, negative = reversed. 1–MAX_MOTORS of them
      * @return GroupCfg the group, with nMotors set from the port count
      */
     inline GroupCfg driveGroup(std::initializer_list<int8_t> ports) {
-        return motorGroup(ports, Gearset::BLUE, BrakeMode::COAST);
+        return motorGroup(ports, Gearset::BLUE, BrakeMode::BRAKE);
     }
 
     /**

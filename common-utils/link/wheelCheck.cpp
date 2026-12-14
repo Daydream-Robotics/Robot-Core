@@ -52,6 +52,9 @@ int main() {
     // first sample with known positions, every printed distance is counted from it
     std::optional<SerialLink::Sample> base;
 
+    // what the last skipped print was waiting for, printed once each time it changes
+    const char* waitingFor = nullptr;
+
     // print every IMU_TURNS_PRINT_PERIOD_SEC until Ctrl+C
     Ticker ticker(IMU_TURNS_PRINT_PERIOD_SEC);
     while (!shutdownRequested()) {
@@ -59,11 +62,31 @@ int main() {
 
         // if there's no sample yet, its positions aren't known or it's missing a wheel or drive group skip this print
         const std::optional<SerialLink::Sample> sample = link.latestSample();
-        if (!sample || !sample->positionsKnown ||
-            sample->wheelRad.size() <= static_cast<size_t>(std::max(ODOM_PAR_WHEEL, ODOM_PERP_WHEEL)) ||
-            sample->imeRad.size() <= static_cast<size_t>(std::max(ODOM_LEFT_GROUP, ODOM_RIGHT_GROUP))) {
+        const char* missing = nullptr;
+        if (!sample) {
+            missing = "no data from the brain yet, is the robot program running on it?";
+        }
+        else if (!sample->positionsKnown) {
+            missing = "the brain sends data but hasn't confirmed the link config, is its program built from the same "
+                      "branch as the Nano's?";
+        }
+        else if (sample->wheelRad.size() <= static_cast<size_t>(std::max(ODOM_PAR_WHEEL, ODOM_PERP_WHEEL))) {
+            missing = "the brain doesn't report both tracking wheels";
+        }
+        else if (sample->imeRad.size() <= static_cast<size_t>(std::max(ODOM_LEFT_GROUP, ODOM_RIGHT_GROUP))) {
+            missing = "the brain doesn't report both drive sides";
+        }
+
+        // if something is missing say what once and skip this print
+        if (missing != nullptr) {
+            if (missing != waitingFor) {
+                std::printf("waiting: %s\n", missing);
+                std::fflush(stdout);
+                waitingFor = missing;
+            }
             continue;
         }
+        waitingFor = nullptr;
 
         // if there's no base yet or the brain restarted its counts (a new positionEpoch) start over from this sample
         if (!base || base->positionEpoch != sample->positionEpoch) {

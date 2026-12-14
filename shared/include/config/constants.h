@@ -23,12 +23,12 @@ constexpr int RIGHT_DISTANCE_PORT = 9;
 /* - - - - - - - - - - - - - - [ODOMETRY] - - - - - - - - - - - - - - */
 
 // diameter of tracking wheels in inches
-constexpr double PARALLEL_TRACKING_WHEEL_DIAMETER = 2.03895;
-constexpr double PERPENDICULAR_TRACKING_WHEEL_DIAMETER = 2.0425;
+constexpr double PARALLEL_TRACKING_WHEEL_DIAMETER = 2.0114; // 4 pushes along 96 in read 97.32 in at 2.03895 (15 in bot 2026-12-14)
+constexpr double PERPENDICULAR_TRACKING_WHEEL_DIAMETER = 2.0104; // 2 sideways pushes along 96 in read 97.54 in at 2.0425 (15 in bot 2026-12-14)
 
 // distance from tracking center to wheels
-constexpr double PARALLEL_TRACKING_WHEEL_OFFSET = -0.16; // positive is to the right of tracking center, spin fit (CW -0.04, CCW -0.28, 15 in bot 2026-12-14)
-constexpr double PERPENDICULAR_TRACKING_WHEEL_OFFSET = 4.54; // positive is behind tracking center, spin fit (CW 4.58, CCW 4.49, 15 in bot 2026-12-14)
+constexpr double PARALLEL_TRACKING_WHEEL_OFFSET = -0.15; // positive is to the right of tracking center, spin fit (CW -0.02, CCW -0.28, 15 in bot 2026-12-14)
+constexpr double PERPENDICULAR_TRACKING_WHEEL_OFFSET = 4.43; // positive is behind tracking center, spin fit (CW 4.21, CCW 4.66, 15 in bot 2026-12-14)
 
 /* - - - - - - - - - - - - - - [ROBOT DIMS] - - - - - - - - - - - - - - */
 
@@ -141,6 +141,7 @@ constexpr const char* NANO_PATH_FILE = "path.jerryio.txt"; // JerryIO path file,
 constexpr int NANO_START_RETRY_MS = 1000; // wait between tries when the link or IMU won't start (ms)
 constexpr int NANO_IMU_START_TRIES = 5; // tries to start the IMU before running without it, odom_ekf_ then uses the wheels only
 constexpr int BRAIN_LINK_PORT = 0; // brain smart port of the RS-485 link, ignored over USB. not confirmed yet
+constexpr int BRAIN_ROTATION_DATA_RATE_MS = 5; // tracking wheel rotation sensors refresh this often, under the link's 10 ms so every state has a new reading (ms)
 
 /* - - - - - - - - - - - - - - [MPC] - - - - - - - - - - - - - - */
 // used by the Nano's MPC. wheel size, track width and gear ratio come from [ROBOT DIMS]. tuning notes in docs/MPC_DOCS.md
@@ -235,12 +236,12 @@ constexpr double ODOM_EKF_ANG_ACCEL_SIGMA = 200.0; // angular acceleration std d
 constexpr double ODOM_EKF_MAX_DT = 0.1; // longer gap between cycles is a link stall (s), velocity uncertainty is reopened
 
 // measurement noise per row, sigma = SIGMA_PER_IN * |ds| + FLOOR (+ IME turn term)
-constexpr double ODOM_EKF_TRACKING_SIGMA_PER_IN = 0.01; // tracking wheel error per inch of travel
-constexpr double ODOM_EKF_TRACKING_SIGMA_FLOOR = 0.002; // tracking wheel error when still (in), encoder resolution
-constexpr double ODOM_EKF_IME_SIGMA_PER_IN = 0.05; // drive IME error per inch of travel, drive wheels slip
-constexpr double ODOM_EKF_IME_SIGMA_PER_OMEGA = 0.01; // extra IME error per rad/s of turn rate (in), wheel scrub in turns
-constexpr double ODOM_EKF_IME_SIGMA_FLOOR = 0.005; // drive IME error when still (in)
-constexpr double ODOM_EKF_IME_SIGMA_PER_ACCEL = 1e-4; // extra IME error per in/s^2 of forward acceleration (in), placeholder, 0.02 in at 200 in/s^2
+constexpr double ODOM_EKF_TRACKING_SIGMA_PER_IN = 0.047; // tracking wheel error per inch of travel, rms of 3 tracking_repeat fits 0.050, 0.044, 0.048, mostly the wheel reading 0.35% more forward than backward (15 in bot 2026-12-14)
+constexpr double ODOM_EKF_TRACKING_SIGMA_FLOOR = 0.001; // tracking wheel error when still (in), rms of 3 tracking_repeat fits 0.00072, 0.00094, 0.00132 (15 in bot 2026-12-14)
+constexpr double ODOM_EKF_IME_SIGMA_PER_IN = 0.077; // drive IME error per inch of travel, drive wheels slip, ime_slip fit (15 in bot 2026-12-14)
+constexpr double ODOM_EKF_IME_SIGMA_PER_OMEGA = 0.001; // extra IME error per rad/s of turn rate (in), wheel scrub in turns, ime_slip fit 0 kept small (15 in bot 2026-12-14)
+constexpr double ODOM_EKF_IME_SIGMA_FLOOR = 0.0031; // drive IME error when still (in), ime_slip fit (15 in bot 2026-12-14)
+constexpr double ODOM_EKF_IME_SIGMA_PER_ACCEL = 7.2e-5; // extra IME error per in/s^2 of forward acceleration (in), ime_slip fit (15 in bot 2026-12-14)
 // TODO (#193): retune on the robot, these are the BNO055's integrated-gyro values. The BNO085 game
 // rotation vector's increment error is mostly heading jitter plus drift (about 0.5 deg/min, 1.5e-4 rad/s)
 constexpr double ODOM_EKF_IMU_NOISE_DENSITY = 2.62901e-5; // IMU increment noise (rad/sqrt(s)), heading sigma = this * sqrt(dt), imu_still 718 s still (15 in bot 2026-12-14)
@@ -321,8 +322,15 @@ constexpr int TUNING_DRIVE_MV = 6000; // drive voltage for the straight and spin
 constexpr double TUNING_DRIVE_SEC = 1.5; // how long each straight leg drives (s)
 constexpr int TUNING_REPEATS = 5; // legs per routine, the spin routine uses TUNING_SPIN_TURNS
 constexpr double TUNING_SETTLE_SEC = 1.0; // still time between legs, so each leg starts from rest (s)
-constexpr int TUNING_SLIP_MV[] = {3000, 6000, 9000, 12000}; // step voltages for the IME slip fit (mV)
-constexpr double TUNING_SLIP_STEP_SEC = 1.0; // how long each slip step drives (s)
+constexpr int TUNING_SLIP_MV[] = {3000, 6000, 9000}; // step voltages for the IME slip fit (mV), 12000 tips the robot when it brakes
+constexpr double TUNING_SLIP_STEP_SEC = 1.0; // longest each slip step drives out, the return gets twice this (s)
+constexpr double TUNING_SLIP_MAX_IN = 30.0; // slip steps stop driving out once the parallel wheel moves this far, then drive back to where they started (in)
+constexpr double TUNING_SLIP_STOP_SEC = 0.5; // slip steps ramp their voltage down to 0 over this long before they brake, so the robot doesn't tip (s)
+constexpr double TUNING_FACE_KP = 100.0; // turning in place back to a heading uses this per degree off (mV/deg)
+constexpr int TUNING_FACE_MIN_MV = 1500; // smallest voltage turning in place uses, enough to get the robot turning (mV)
+constexpr int TUNING_FACE_MAX_MV = 4000; // largest voltage turning in place uses (mV)
+constexpr double TUNING_FACE_TOL_DEG = 1.0; // turning in place stops this close to the heading (deg)
+constexpr double TUNING_FACE_TIMEOUT_SEC = 3.0; // turning in place gives up after this long (s)
 constexpr int TUNING_LATENCY_STEPS = 20; // voltage steps the latency probe sends
 constexpr int TUNING_LATENCY_MV = 4000; // latency probe step voltage (mV)
 constexpr int TUNING_SPIN_TURNS = 4; // full turns the spin routine makes each way

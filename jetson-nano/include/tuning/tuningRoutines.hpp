@@ -68,6 +68,11 @@ bool tuneSpin(TuningContext& ctx);
 /**
  * @brief Steps the drive through TUNING_SLIP_MV, straight and turning, so the IMEs can be fit against the tracking wheels.
  *
+ * Each step starts at full voltage and drives out until the parallel wheel moves TUNING_SLIP_MAX_IN or
+ * TUNING_SLIP_STEP_SEC is up, then drives back to where it started, so the robot stays within about TUNING_SLIP_MAX_IN
+ * of its start. Each leg ramps down over TUNING_SLIP_STOP_SEC before it brakes. Straight legs keep the heading from
+ * the start and the robot turns back to it before each step.
+ *
  * @param ctx What the routine drives and watches.
  * @return bool false if it stopped early.
  */
@@ -103,7 +108,8 @@ bool tuneFwdRevStopGo(TuningContext& ctx);
 void stopDrive(TuningContext& ctx);
 
 /**
- * @brief Brakes both drive sides by holding them at 0 rpm with the motors' own velocity control.
+ * @brief Brakes both drive sides with a 0 rpm command, which stops them in the drive groups' brake mode (BRAKE in the
+ * link config).
  *
  * @param ctx What the routine drives.
  */
