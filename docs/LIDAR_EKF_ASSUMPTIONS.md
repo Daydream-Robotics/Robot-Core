@@ -5,7 +5,6 @@ Everything the LiDAR code assumes about the EKFs. The LiDAR code only talks to t
 - **From dev/EKF code** is what the EKF code on `dev/EKF` says.
 - **Actual** is filled in from the EKF code and replay tests (#190). ⬜ items still need the robot (#154).
 - If an Actual answer differs, change the adapter, not the LiDAR code.
-- The LiDAR-side code named here (`lidarDriver.cpp`, `LidarDriver`, `PoseBuffer`, `MockEkf`, the `LIDAR_*` constants) is on `dev/LiDAR` and is not in `dev/integration` until that branch is merged.
 
 | ID | Assumption we code against | From dev/EKF code | Actual |
 |---|---|---|---|
