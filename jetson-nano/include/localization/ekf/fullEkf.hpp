@@ -107,7 +107,7 @@ struct FullEkfNoise {
  * State is (x, y, theta) in the field frame. predict() runs in the EKF's thread, submit() and
  * latest() may be called from any thread.
  *
- * Lock order: m_stateMutex, then m_pendingMutex. m_callbackMutex is never held with either.
+ * Lock order: m_stateMutex, then m_pendingMutex. m_callbackMutex isn't held with either.
  */
 class FullEkf {
 public:
@@ -167,7 +167,7 @@ public:
     /**
      * @brief Queues an absolute measurement (thread-safe). Applied by the first predict() that reaches its stamp.
      *
-     * At most FULL_EKF_PENDING_MAX wait; past that the longest waiting is dropped and counted in
+     * At most FULL_EKF_PENDING_MAX wait. If more are queued the longest waiting is dropped and counted in
      * SourceStats::queueDropped.
      *
      * @param m Field-frame pose measurement.
