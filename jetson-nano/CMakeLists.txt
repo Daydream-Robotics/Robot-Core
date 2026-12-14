@@ -222,6 +222,17 @@ if(ROBOTCORE_BUILD_NANO_EXE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     )
     target_compile_definitions(imu_turns PRIVATE __jetson_nano__)
     target_link_libraries(imu_turns PRIVATE robotcore_ekf Threads::Threads m)
+
+    # tracking wheel and drive IME check by hand (#193), opens the brain link with the brain disabled
+    add_executable(wheel_check
+        ${CMAKE_CURRENT_SOURCE_DIR}/../common-utils/link/wheelCheck.cpp
+        src/utils/helpers.cpp
+        src/link/serial.cpp
+        src/link/serialProtocol.cpp
+        ../shared/src/protocol/serialProtocol.cpp
+    )
+    target_compile_definitions(wheel_check PRIVATE __jetson_nano__)
+    target_link_libraries(wheel_check PRIVATE robotcore_ekf Threads::Threads m)
 endif()
 
 # - - - - - - - - - - - - - - [LIDAR SDK DRIVER] - - - - - - - - - - - - - -
