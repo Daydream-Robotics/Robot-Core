@@ -300,6 +300,7 @@ private:
     int m_reportsSinceCheck{0};
     int m_errorStreak{0};
     bool m_calibrationSaved{false}; // true once a save was sent this run
+    int m_calibrationSaveAttempts{0}; // save attempts since start() or last reset
     bool m_reconfigure{false}; // the chip reset itself and needs its reports enabled again
 
 
@@ -308,5 +309,6 @@ private:
     std::vector<ThetaSample> m_history; // ring buffer of the last historySec
     size_t m_historyHead{0}; // next slot to write
     size_t m_historyCount{0};
+    mutable std::optional<std::pair<int64_t, double>> m_lastQueriedTheta; // cached (t1Us, theta1) so consecutive headingIncrement() calls telescope
     Health m_health;
 };
