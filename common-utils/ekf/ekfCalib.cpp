@@ -177,7 +177,7 @@ bool fitTrackingRepeat(const EkfLog& log, std::optional<double> closureIn) {
         }
 
         // if the drive wheels aren't turning this cycle the wheel's reading is jitter
-        if (in.imeValid && std::abs(in.dsLeft) < 1e-3 && std::abs(in.dsRight) < 1e-3) {
+        if (in.imeLeftValid && in.imeRightValid && std::abs(in.dsLeft) < 1e-3 && std::abs(in.dsRight) < 1e-3) {
             still.push_back(in.dsPar);
         }
 
@@ -287,7 +287,7 @@ bool fitSpin(const EkfLog& log) {
         const double t = in.dTheta;
         for (const int d : {t >= 0.0 ? 0 : 1, 2}) {
             dir[d].turned += t;
-            if (in.imeValid) {
+            if (in.imeLeftValid && in.imeRightValid) {
                 dir[d].track += (in.dsLeft - in.dsRight) * t;
                 ttIme[d] += t * t;
             }
@@ -349,7 +349,7 @@ bool fitImeSlip(const EkfLog& log) {
     std::vector<double> misses;
     for (std::size_t i = 1; i + 1 < in.size(); ++i) {
         const OdomInputs& c = in[i];
-        if (!c.imeValid || !vY[i] || !vY[i - 1] || !vY[i + 1]) {
+        if (!c.imeLeftValid || !c.imeRightValid || !vY[i] || !vY[i - 1] || !vY[i + 1]) {
             continue;
         }
         const double span = static_cast<double>(in[i + 1].tUs - in[i - 1].tUs) * 1e-6;

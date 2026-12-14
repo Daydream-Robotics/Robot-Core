@@ -89,7 +89,7 @@ public:
      */
     bool update() {
         const int64_t now = nowUs();
-        const std::optional<double> step = m_imu.headingIncrement(m_lastUs, now);
+        const std::optional<double> step = m_imu.headingIncrement(m_lastUs, now, m_chain);
 
         // if there's no increment keep the last time so the next update covers the gap
         if (!step) {
@@ -114,6 +114,7 @@ private:
     const HeadingSource& m_imu; ///< heading increments
     int64_t m_lastUs; ///< end of the last increment added (us)
     double m_turnedRad = 0.0; ///< heading turned so far, CW+ (rad)
+    HeadingSource::Chain m_chain; ///< this turn's last heading answer, so its increments add up exactly
 };
 
 /**

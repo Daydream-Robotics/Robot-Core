@@ -41,8 +41,14 @@ std::optional<OdomInputs> OdomInputAdapter::convert(const SerialLink::Sample& sa
         return std::nullopt;
     }
 
-    // every source starts invalid at zero; gaps within one epoch keep cumulative wheel travel, and imuValid drops if
-    // the gap exceeds the IMU history
+    // a gap up to ODOM_INPUT_STALL_DT is bridged with the travel since the previous sample. past it the speed check
+    // allows too much travel and the IMU history is gone, so start over from this sample
+    if (dt > ODOM_INPUT_STALL_DT) {
+        rememberSample(sample);
+        return std::nullopt;
+    }
+
+    // every source starts invalid at zero
     OdomInputs in;
     in.tUs = t1Us;
     in.dt = dt;
@@ -83,7 +89,7 @@ std::optional<OdomInputs> OdomInputAdapter::convert(const SerialLink::Sample& sa
     }
 
     // IMU heading change over exactly the same interval as the wheels
-    const std::optional<double> dTheta = imu.headingIncrement(t0Us, t1Us);
+    const std::optional<double> dTheta = imu.headingIncrement(t0Us, t1Us, m_headingChain);
     if (dTheta && std::isfinite(*dTheta) && std::abs(*dTheta) <= ODOM_INPUT_MAX_OMEGA * dt) {
         in.dTheta = *dTheta;
         in.imuValid = true;

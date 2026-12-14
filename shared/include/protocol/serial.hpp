@@ -385,9 +385,11 @@ private:
         std::unique_ptr<pros::MotorGroup> motors; ///< the group's motors
         std::vector<double> lastPos; ///< per motor: last good position, degrees
         std::vector<bool> lastValid; ///< per motor: whether the last read worked
+        std::vector<bool> present; ///< per motor: plugged in at the last check, a motor that comes back is set up again
         double accumRad = 0; ///< averaged IME position since config, radians
+        bool counted = false; ///< at least one motor's change went into accumRad this tick
         double positionDeg = 0; ///< averaged IME position on the motors' own zero this tick, degrees, NaN if none read
-        bool missing = false; ///< a port has no motor. checked at config and every state
+        bool missing = false; ///< no port has a motor. checked at config and every state
         pros::MotorGears gears = pros::MotorGears::green; ///< cartridge, resent when a motor comes back
         pros::MotorBrake brake = pros::MotorBrake::coast; ///< brake mode, resent when a motor comes back
     };

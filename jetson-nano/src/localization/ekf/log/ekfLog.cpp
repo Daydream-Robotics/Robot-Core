@@ -574,3 +574,12 @@ std::optional<double> LoggingHeadingSource::headingIncrement(int64_t t0Us, int64
     }
     return dTheta;
 }
+
+std::optional<double> LoggingHeadingSource::headingIncrement(int64_t t0Us, int64_t t1Us, Chain& chain) const {
+    const std::optional<double> dTheta = m_inner.headingIncrement(t0Us, t1Us, chain);
+
+    if (m_log != nullptr) {
+        m_log->logHeading(t0Us, t1Us, dTheta);
+    }
+    return dTheta;
+}

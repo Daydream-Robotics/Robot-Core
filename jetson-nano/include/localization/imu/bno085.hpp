@@ -132,6 +132,18 @@ public:
     std::optional<double> headingIncrement(int64_t t0Us, int64_t t1Us) const override;
 
     /**
+     * @brief Same, but if t0Us is chain's last t1Us its heading is reused, so a chain of extrapolated increments adds
+     * up exactly. chain is skipped if the history was reset since it was stored.
+     *
+     * @param t0Us Start time on the Nano's steady_clock.
+     * @param t1Us End time on the Nano's steady_clock.
+     * @param chain This caller's last answer, updated with this one.
+     * @return std::optional<double> Nothing if either time is outside the history (plus the extrapolation
+     * window) or the IMU is invalid.
+     */
+    std::optional<double> headingIncrement(int64_t t0Us, int64_t t1Us, Chain& chain) const override;
+
+    /**
      * @brief Thread-safe copy of the health counters.
      *
      * @return Health Current counters.
@@ -309,6 +321,6 @@ private:
     std::vector<ThetaSample> m_history; // ring buffer of the last historySec
     size_t m_historyHead{0}; // next slot to write
     size_t m_historyCount{0};
-    mutable std::optional<std::pair<int64_t, double>> m_lastQueriedTheta; // cached (t1Us, theta1) so consecutive headingIncrement() calls telescope
+    uint64_t m_historyGeneration{0}; // goes up each time the history is cleared, so callers' Chain entries go stale
     Health m_health;
 };

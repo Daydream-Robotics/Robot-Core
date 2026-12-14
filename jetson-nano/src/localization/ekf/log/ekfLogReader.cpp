@@ -177,12 +177,13 @@ struct OlderHeader {
 };
 
 /**
- * @brief Text a column reads as when an older header doesn't have it.
+ * @brief Where a column comes from when an older header doesn't have it: another older column, or fixed text.
  */
 struct ColumnDefault {
-    EkfLogStream stream;  ///< Stream the column belongs to.
-    const char* column;   ///< Column name in ekfLogHeader(stream).
-    const char* value;    ///< Text the column reads as.
+    EkfLogStream stream;            ///< Stream the column belongs to.
+    const char* column;             ///< Column name in ekfLogHeader(stream).
+    const char* value;              ///< Text the column reads as if copyFrom is null or not in the older header.
+    const char* copyFrom = nullptr; ///< Older column to copy instead, e.g. a column that was split in two.
 };
 
 /**
@@ -208,8 +209,9 @@ const OlderHeader kOlderHeaders[] = {
 const ColumnDefault kColumnDefaults[] = {
     {EkfLogStream::SAMPLE, "positionDeg", ""},
     {EkfLogStream::SAMPLE, "tuningId", "0"},
-    {EkfLogStream::INPUTS, "imeLeftValid", "0"},
-    {EkfLogStream::INPUTS, "imeRightValid", "0"},
+    // older logs had one imeValid for both sides
+    {EkfLogStream::INPUTS, "imeLeftValid", "0", "imeValid"},
+    {EkfLogStream::INPUTS, "imeRightValid", "0", "imeValid"},
 };
 
 /**
@@ -250,12 +252,17 @@ std::optional<std::vector<ColumnSource>> olderColumns(EkfLogStream stream, const
                 }
             }
 
-            // if the older header doesn't have it look for its default
+            // if the older header doesn't have it look for its default, copying the named older column if there is one
             bool hasDefault = false;
             for (const ColumnDefault& fallback : kColumnDefaults) {
                 if (!source.olderIndex && !hasDefault && fallback.stream == stream && name == fallback.column) {
                     source.value = fallback.value;
                     hasDefault = true;
+                    for (std::size_t i = 0; fallback.copyFrom != nullptr && i < olderNames.size(); ++i) {
+                        if (olderNames[i] == fallback.copyFrom) {
+                            source.olderIndex = i;
+                        }
+                    }
                 }
             }
 

@@ -30,6 +30,7 @@ constexpr bool NANO_IMU_SAVE_CALIBRATION = false;
 
 constexpr double ODOM_EKF_ACCEL_SIGMA = 0.0;
 constexpr double ODOM_EKF_ANG_ACCEL_SIGMA = 0.0;
+constexpr double ODOM_EKF_OMEGA_DECAY_SEC = 0.0;
 constexpr double ODOM_EKF_MAX_DT = 0.0;
 
 constexpr double ODOM_EKF_TRACKING_SIGMA_PER_IN = 0.0;

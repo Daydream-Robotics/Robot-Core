@@ -230,18 +230,15 @@ void SerialLink::writerLoop() {
                     }
                 }
                 state.omegaRadS = count > 0 ? static_cast<float>(sum / count * RPM_TO_RAD_S) : 0.0f;
-                // OR every motor's fault bits
+                // OR the fault bits of every motor that answered, an unplugged one (PROS_ERR) is left out
                 for (uint32_t faults : group.motors->get_faults_all()) {
-                    if (faults == static_cast<uint32_t>(PROS_ERR)) {
-                        state.flags |= packets::fault::MISSING;
-                    } 
-                    else {
+                    if (faults != static_cast<uint32_t>(PROS_ERR)) {
                         state.flags |= faults & 0x0F;
                     }
                 }
-                // flag missing if a motor is unplugged now (checkDevices) or its position didn't read this tick
-                bool anyFailed = std::find(group.lastValid.begin(), group.lastValid.end(), false) != group.lastValid.end();
-                if (group.missing || anyFailed) {
+                // flag missing only if no motor is plugged in (checkDevices) or no motor's change was added this tick.
+                // with some motors lost imeDeltaRad is the average of the rest, so the Nano keeps the side
+                if (group.missing || !group.counted) {
                     state.flags |= packets::fault::MISSING;
                 }
                 // write into the state payload
@@ -423,12 +420,15 @@ packets::Error SerialLink::applyConfig(const uint8_t* payload, uint16_t size) {
         // lastValid starts false so the first sample just seeds lastPos
         group.lastPos.assign(g.nMotors, 0.0);
         group.lastValid.assign(g.nMotors, false);
-        // if a motor is missing set a flag
-        for (int8_t port : ports) {
-            if (pros::Device::get_plugged_type(std::abs(port)) != pros::DeviceType::motor) {
-                group.missing = true;
-            }
+        // which motors are plugged in, checkDevices() sets up any that are missing now once they come back
+        group.present.assign(g.nMotors, false);
+        bool anyPresent = false;
+        for (size_t m = 0; m < ports.size(); m++) {
+            group.present[m] = pros::Device::get_plugged_type(std::abs(ports[m])) == pros::DeviceType::motor;
+            anyPresent = anyPresent || group.present[m];
         }
+        // missing only if no motor is plugged in
+        group.missing = !anyPresent;
         m_groups.push_back(std::move(group));
     }
 
@@ -656,6 +656,8 @@ void SerialLink::sampleChannels(double* channels) {
         if (count > 0) {
             group.accumRad += sum / count;
         }
+        // with no motor counted the position held, so the state flags this tick missing
+        group.counted = count > 0;
         // average position of the motors that read, NaN if none did
         group.positionDeg = posCount > 0 ? posSum / posCount : std::numeric_limits<double>::quiet_NaN();
         // write the group's position and move to the next channel
@@ -712,21 +714,22 @@ void SerialLink::checkDevices() {
     // go through the motor groups
     for (Group& group : m_groups) {
         // missing only if every motor in the group is unplugged (partial loss still averages the remaining motors)
+        const std::vector<int8_t> ports = group.motors->get_port_all();
         bool anyPresent = false;
-        for (int8_t port : group.motors->get_port_all()) {
-            if (pros::Device::get_plugged_type(std::abs(port)) == pros::DeviceType::motor) {
-                anyPresent = true;
+        for (size_t m = 0; m < ports.size() && m < group.present.size(); m++) {
+            const bool present = pros::Device::get_plugged_type(std::abs(ports[m])) == pros::DeviceType::motor;
+            // a motor that came back powers on green and coast, so send its cartridge, encoder units and brake mode
+            if (present && !group.present[m]) {
+                const auto index = static_cast<std::uint8_t>(m);
+                group.motors->set_gearing(group.gears, index);
+                group.motors->set_encoder_units(pros::MotorEncoderUnits::degrees, index);
+                group.motors->set_brake_mode(group.brake, index);
             }
-        }
-        const bool missing = !anyPresent;
-        // if every motor is back send the cartridge, encoder units and brake mode again
-        if (group.missing && !missing) {
-            group.motors->set_gearing_all(group.gears);
-            group.motors->set_encoder_units_all(pros::MotorEncoderUnits::degrees);
-            group.motors->set_brake_mode_all(group.brake);
+            group.present[m] = present;
+            anyPresent = anyPresent || present;
         }
         // store the flag for state and the next check
-        group.missing = missing;
+        group.missing = !anyPresent;
     }
 
     // go through the tracking wheels
