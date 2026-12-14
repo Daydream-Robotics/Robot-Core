@@ -180,8 +180,7 @@ bool BNO085::start() {
     if (ioctl(m_fd, I2C_SLAVE, m_cfg.address) < 0) {
         const int err = errno;
         const char* hint = (err == EBUSY) ? " (claimed by a kernel driver? check i2cdetect -l / unbind it)" : "";
-        std::fprintf(stderr, "[bno085] can't select address 0x%02X on %s: %s%s\n",
-                     m_cfg.address, m_cfg.device.c_str(), std::strerror(err), hint);
+        std::fprintf(stderr, "[bno085] can't select address 0x%02X on %s: %s%s\n", m_cfg.address, m_cfg.device.c_str(), std::strerror(err), hint);
         close(m_fd);
         m_fd = -1;
         return false;

@@ -663,18 +663,22 @@ void SerialLink::sampleChannels(double* channels) {
     }
     // go through the tracking wheels
     for (Wheel& wheel : m_wheels) {
+        if (wheel.missing) {
+            wheel.hasLast = false;
+        }
         // read the position in centidegrees
         int32_t pos = wheel.sensor->get_position();
         bool valid = pos != PROS_ERR;
         if (valid) {
             // convert to radians
             double rad = pos * CDEG_TO_RAD;
-            // if last read was good add the change since then and after a failed read nothing is added
-            if (!wheel.readFailed) {
+            // recover motion across transient read errors while still plugged in; re-seed only after an unplug
+            if (wheel.hasLast && !wheel.missing) {
                 wheel.accumRad += rad - wheel.last;
             }
             // store this reading as the new last reading
             wheel.last = rad;
+            wheel.hasLast = true;
         }
         // store whether this read failed
         wheel.readFailed = !valid;
@@ -707,13 +711,14 @@ void SerialLink::checkWatchdog() {
 void SerialLink::checkDevices() {
     // go through the motor groups
     for (Group& group : m_groups) {
-        // missing if any of the group's ports doesn't have a motor plugged in
-        bool missing = false;
+        // missing only if every motor in the group is unplugged (partial loss still averages the remaining motors)
+        bool anyPresent = false;
         for (int8_t port : group.motors->get_port_all()) {
-            if (pros::Device::get_plugged_type(std::abs(port)) != pros::DeviceType::motor) {
-                missing = true;
+            if (pros::Device::get_plugged_type(std::abs(port)) == pros::DeviceType::motor) {
+                anyPresent = true;
             }
         }
+        const bool missing = !anyPresent;
         // if every motor is back send the cartridge, encoder units and brake mode again
         if (group.missing && !missing) {
             group.motors->set_gearing_all(group.gears);

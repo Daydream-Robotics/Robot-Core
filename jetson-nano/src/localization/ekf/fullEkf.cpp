@@ -99,10 +99,22 @@ void FullEkf::predict(const PoseIncrement& inc) {
         return;
     }
 
+    // if there is a time hole before inc (e.g. adapter re-seed on epoch change), inflate inc.cov for the gap
+    // so both the live state and any replay through propagateSpan() see the added uncertainty
+    PoseIncrement bridged = inc;
+    if (m_tUs != 0 && inc.t0Us > m_tUs) {
+        const double gapS = static_cast<double>(inc.t0Us - m_tUs) * 1e-6;
+        const double posVar = std::min(m_noise.recoveryP(0, 0), std::pow(gapS * ODOM_INPUT_MAX_SPEED, 2));
+        const double thVar = std::min(m_noise.recoveryP(2, 2), std::pow(gapS * ODOM_INPUT_MAX_OMEGA, 2));
+        bridged.cov(0, 0) += posVar;
+        bridged.cov(1, 1) += posVar;
+        bridged.cov(2, 2) += thVar;
+    }
+
     // move the state forward one cycle
-    propagate(inc);
+    propagate(bridged);
     // save this cycle for late measurements
-    pushHistory(inc);
+    pushHistory(bridged);
 }
 
 void FullEkf::submit(const PoseMeasurement& m) {

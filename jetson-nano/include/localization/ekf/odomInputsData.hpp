@@ -19,6 +19,7 @@ struct OdomInputs {
 
     bool parValid = false; ///< dsPar can be used this cycle
     bool perpValid = false; ///< dsPerp can be used this cycle
-    bool imeValid = false; ///< dsLeft and dsRight can be used this cycle
+    bool imeLeftValid = false; ///< dsLeft can be used this cycle
+    bool imeRightValid = false; ///< dsRight can be used this cycle
     bool imuValid = false; ///< dTheta can be used this cycle
 };

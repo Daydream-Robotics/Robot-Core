@@ -46,7 +46,7 @@ const char* ekfLogHeader(EkfLogStream stream) {
         case EkfLogStream::HEADING:
             return "t0Us,t1Us,valid,dTheta";
         case EkfLogStream::INPUTS:
-            return "tUs,dt,dsPar,dsPerp,dsLeft,dsRight,dTheta,parValid,perpValid,imeValid,imuValid";
+            return "tUs,dt,dsPar,dsPerp,dsLeft,dsRight,dTheta,parValid,perpValid,imeLeftValid,imeRightValid,imuValid";
         case EkfLogStream::ODOM:
             return "tUs,x,y,theta,vx,vy,omega,"
                    "P00,P01,P02,P03,P04,P05,"
@@ -355,7 +355,7 @@ void EkfLogger::logHeading(int64_t t0Us, int64_t t1Us, const std::optional<doubl
     push(EkfLogStream::HEADING, std::move(row));
 }
 
-static_assert(utils::fieldCount<OdomInputs>() == 11,
+static_assert(utils::fieldCount<OdomInputs>() == 12,
               "OdomInputs changed: update logInputs(), the inputs.csv header in ekfLogHeader() and readEkfLog()");
 
 void EkfLogger::logInputs(const OdomInputs& in) {
@@ -369,7 +369,8 @@ void EkfLogger::logInputs(const OdomInputs& in) {
     row += "," + exactString(in.dTheta);
     row += "," + boolString(in.parValid);
     row += "," + boolString(in.perpValid);
-    row += "," + boolString(in.imeValid);
+    row += "," + boolString(in.imeLeftValid);
+    row += "," + boolString(in.imeRightValid);
     row += "," + boolString(in.imuValid);
     push(EkfLogStream::INPUTS, std::move(row));
 }
