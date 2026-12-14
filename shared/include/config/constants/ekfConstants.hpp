@@ -19,10 +19,12 @@ constexpr double FULL_EKF_INIT_THETA_SIGMA = 0.0;
 
 /* - - - - - - - - - - - - - - [EKF LOOP] - - - - - - - - - - - - - - */
 
-constexpr int EKF_LOOP_RATE_HZ = 0;
+constexpr int EKF_SAMPLE_WAIT_MS = 0;
+constexpr std::size_t EKF_SAMPLE_QUEUE_MAX = 0;
 constexpr int64_t EKF_POSE_MAX_AGE_US = 0;
 constexpr int64_t EKF_POSE_AGE_WARN_US = 0;
 constexpr int64_t EKF_STALE_US = 0;
+constexpr int EKF_PREDICT_ONLY_MAX_CYCLES = 0;
 
 /* - - - - - - - - - - - - - - [EKF LOG] - - - - - - - - - - - - - - */
 

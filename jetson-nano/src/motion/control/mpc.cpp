@@ -666,16 +666,17 @@ DriveCommand MPCController<Drive, V, F>::computeTrajectory(const Pose& currentPo
 template<class Drive, std::size_t V, std::size_t F>
 void MPCController<Drive, V, F>::predict(Pose& pose, DriveState& drive) const {
     VecM omega = Eigen::Map<const VecM>(drive.omega.data());
-    predictState(pose, omega, drive.age, drive.batteryVolts);
+    predictState(pose, omega, drive.age, drive.batteryVolts, drive.poseAge);
     for (std::size_t j = 0; j < m_inputs; j++) {
         drive.omega[j] = omega(j);
     }
     drive.age = 0.0;
+    drive.poseAge = 0.0;
 }
 
 //delay compensation for any drive: omega is age old and the command applies command_delay after the solve
 template<class Drive, std::size_t V, std::size_t F>
-void MPCController<Drive, V, F>::predictState(Pose& pose, VecM& omega, double age, double batteryVolts) const {
+void MPCController<Drive, V, F>::predictState(Pose& pose, VecM& omega, double age, double batteryVolts, double poseAge) const {
     //longest measurement age to predict over (s)
     constexpr double MAX_AGE = 0.05;
     //voltage the brain is applying: the last one sent, which the battery caps
@@ -686,20 +687,32 @@ void MPCController<Drive, V, F>::predictState(Pose& pose, VecM& omega, double ag
         const VecM decay = (-m_a_vec.array() * dt).exp().matrix();
         return (decay.array() * w.array() + (1.0 - decay.array()) * (m_b_vec.array() / m_a_vec.array()) * u.array()).matrix();
     };
+    //moves the pose over span at group speeds w, heading at the midpoint
+    auto advance = [this, &pose](const VecM& w, double span) {
+        const Eigen::Vector3d xi = m_K_kin * w;
+        const double vx = xi(0);
+        const double vy = xi(1);
+        //pose theta turns clockwise, the K rotation row is counterclockwise
+        const double theta_dot = -xi(2);
+        pose.theta += theta_dot * span / 2.0;
+        pose.x += (vx * std::sin(pose.theta) - vy * std::cos(pose.theta)) * span;
+        pose.y += (vx * std::cos(pose.theta) + vy * std::sin(pose.theta)) * span;
+        pose.theta += theta_dot * span / 2.0;
+    };
     //group speeds now, then when the command applies
     const double dt = m_params.command_delay;
-    const VecM w_now = motor(omega, std::clamp(age, 0.0, MAX_AGE));
+    const double speedAge = std::clamp(age, 0.0, MAX_AGE);
+    const VecM w_now = motor(omega, speedAge);
     const VecM w_end = motor(w_now, dt);
-    //pose over the command delay at the average of the two speeds, heading at the midpoint
-    const Eigen::Vector3d xi = m_K_kin * (0.5 * (w_now + w_end));
-    const double vx = xi(0);
-    const double vy = xi(1);
-    //pose theta turns clockwise, the K rotation row is counterclockwise
-    const double theta_dot = -xi(2);
-    pose.theta += theta_dot * dt / 2.0;
-    pose.x += (vx * std::sin(pose.theta) - vy * std::cos(pose.theta)) * dt;
-    pose.y += (vx * std::cos(pose.theta) + vy * std::sin(pose.theta)) * dt;
-    pose.theta += theta_dot * dt / 2.0;
+    //the pose is poseAge old: move it up to now first. the speeds when it was estimated are the measured ones moved
+    //forward if the pose is newer than them, or the measured ones if it's older (nothing earlier is known)
+    const double poseDt = std::clamp(poseAge, 0.0, MAX_AGE);
+    if (poseDt > 0.0) {
+        const VecM w_pose = motor(omega, std::max(0.0, speedAge - poseDt));
+        advance(0.5 * (w_pose + w_now), poseDt);
+    }
+    //then over the command delay at the average of the two speeds
+    advance(0.5 * (w_now + w_end), dt);
     omega = w_end;
 }
 

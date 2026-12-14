@@ -1,8 +1,12 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <functional>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <thread>
 
@@ -17,8 +21,9 @@
 /**
  * @brief Runs odom_ekf_ and main_ekf_ on the Nano and hands main_ekf_'s pose to the MPC
  *
- * A thread at EKF_LOOP_RATE_HZ takes the newest link sample, converts it with
- * OdomInputAdapter, steps odom_ekf_, and feeds its increments to main_ekf_'s predict().
+ * The EKF thread wakes for each link sample (SerialLink::onSample()), converts it with
+ * OdomInputAdapter, steps odom_ekf_, and feeds its increments to main_ekf_'s predict(). Every sample
+ * is stepped once, in order, as soon as it arrives.
  * mainPose() may be called from any thread. dualEkf() gives the LiDAR pipeline both filters.
  */
 class EkfLoop {
@@ -54,7 +59,9 @@ public:
      * @brief main_ekf_'s newest pose for the MPC.
      *
      * @param nowUs Current Nano steady_clock time (us).
-     * @return std::optional<StampedPose> Nothing while unhealthy (not started, link down, no sample for EKF_STALE_US, or main_ekf_'s pose older than EKF_STALE_US).
+     * @return std::optional<StampedPose> Nothing while unhealthy (not started, link down, no sample for EKF_STALE_US,
+     *         main_ekf_'s pose older than EKF_STALE_US, or odom_ekf_ applied no measurement for more than
+     *         EKF_PREDICT_ONLY_MAX_CYCLES cycles in a row, so main_ekf_ is only coasting on its last velocity).
      */
     std::optional<StampedPose> mainPose(int64_t nowUs) const;
 
@@ -73,16 +80,17 @@ public:
     /**
      * @brief main_ekf_'s pose in the field frame for the MPC, warns when older than EKF_POSE_MAX_AGE_US, at most once per EKF_POSE_AGE_WARN_US.
      *
-     * @return std::optional<Pose> Nothing while unhealthy, which makes PathFollower stop the drive.
+     * @return std::optional<StampedPose> The pose with its time, so the MPC can move it forward over its age. Nothing
+     *         while unhealthy, which makes PathFollower stop the drive.
      */
-    std::optional<Pose> latestPose() const;
+    std::optional<StampedPose> latestPose() const;
 
     /**
      * @brief Pose source for PathFollower. Must not outlive this EkfLoop.
      *
-     * @return std::function<std::optional<Pose>()> Calls latestPose().
+     * @return std::function<std::optional<StampedPose>()> Calls latestPose().
      */
-    std::function<std::optional<Pose>()> poseSource();
+    std::function<std::optional<StampedPose>()> poseSource();
 
     /**
      * @brief Callback for Autonomous that reseeds main_ekf_ when an auton starts. Must not outlive this EkfLoop.
@@ -103,14 +111,27 @@ public:
 
 private:
     /**
-     * @brief The EKF thread: one cycle every 1 / EKF_LOOP_RATE_HZ until stop().
+     * @brief Link samples waiting for the EKF thread. Shared with the onSample() callback, so the link's reader
+     * thread never touches a destroyed EkfLoop (SerialLink has no way to unsubscribe).
+     */
+    struct SampleQueue {
+        std::mutex mutex; ///< guards samples
+        std::condition_variable ready; ///< notified when a sample is queued, and by stop()
+        std::deque<SerialLink::Sample> samples; ///< oldest first, at most EKF_SAMPLE_QUEUE_MAX
+    };
+
+    /**
+     * @brief The EKF thread: steps every queued sample in order, waiting up to EKF_SAMPLE_WAIT_MS for the next,
+     * until stop().
      */
     void run();
 
     /**
-     * @brief One EKF cycle: newest sample, convert, step odom_ekf_.
+     * @brief One EKF cycle: convert one sample, step odom_ekf_.
+     *
+     * @param sample The link sample, in arrival order.
      */
-    void cycle();
+    void cycle(const SerialLink::Sample& sample);
 
     SerialLink& m_link; ///< brain link
     const BNO085& m_imu; ///< heading increments
@@ -125,6 +146,8 @@ private:
     std::atomic<bool> m_running{false}; ///< true while the thread should keep going
     std::atomic<bool> m_seeded{false}; ///< main_ekf_ has a start pose
     std::atomic<int64_t> m_lastSampleUs{0}; ///< time of the newest sample used (us), 0 before the first
+    std::atomic<int> m_predictOnlyCycles{0}; ///< odom_ekf_ steps in a row that applied no measurement
+    std::shared_ptr<SampleQueue> m_queue = std::make_shared<SampleQueue>(); ///< filled by the link's onSample() callback
     mutable std::atomic<int64_t> m_lastAgeWarnUs{0}; ///< time of the last pose-age warning, 0 before the first (us)
     mutable std::atomic<int> m_ageWarnsSinceLog{0}; ///< pose-age warnings since the last one printed
 };

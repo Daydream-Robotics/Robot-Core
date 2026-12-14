@@ -139,7 +139,7 @@ constexpr int NANO_LINK_BAUD = 921600; // RS-485 baud, ignored over USB
 constexpr int NANO_DE_GPIO = -1; // sysfs GPIO for the RS-485 DE and /RE pins, -1 = none
 constexpr const char* NANO_PATH_FILE = "path.jerryio.txt"; // JerryIO path file, relative to where the program runs
 constexpr int NANO_START_RETRY_MS = 1000; // wait between tries when the link or IMU won't start (ms)
-constexpr int NANO_IMU_START_TRIES = 5; // tries to start the IMU before running without it, odom_ekf_ then uses the wheels only
+constexpr int NANO_IMU_START_TRIES = 5; // tries to start the IMU (on its own thread, the EKF and autons don't wait) before running without it, odom_ekf_ then uses the wheels only
 constexpr int BRAIN_LINK_PORT = 0; // brain smart port of the RS-485 link, ignored over USB. not confirmed yet
 
 /* - - - - - - - - - - - - - - [MPC] - - - - - - - - - - - - - - */
@@ -293,10 +293,12 @@ constexpr double FULL_EKF_INIT_THETA_SIGMA = 0.035; // start heading std dev (ra
 /* - - - - - - - - - - - - - - [EKF LOOP] - - - - - - - - - - - - - - */
 // runs both EKFs on the Nano and feeds main_ekf_ to the MPC (jetson-nano/src/localization/ekf/ekfLoop.cpp)
 
-constexpr int EKF_LOOP_RATE_HZ = 100; // EKF cycle rate (Hz), the MPC runs at 1 / MPC_SAMPLE_PERIOD
-constexpr int64_t EKF_POSE_MAX_AGE_US = 30000; // normal pose age: link latency + up to two 10 ms periods, the EKF tick wait and the time since the last step (us)
+constexpr int EKF_SAMPLE_WAIT_MS = 20; // the EKF thread steps once per link sample, and wakes at least this often to check for stop() (ms)
+constexpr std::size_t EKF_SAMPLE_QUEUE_MAX = 50; // link samples waiting for the EKF thread, the oldest is dropped past this (0.5 s at 100 Hz)
+constexpr int64_t EKF_POSE_MAX_AGE_US = 30000; // normal pose age: link latency + up to one 10 ms state period since the last step (us). the MPC moves the pose forward over its age
 constexpr int64_t EKF_POSE_AGE_WARN_US = 1000000; // at most one pose-age warning per this long (us)
 constexpr int64_t EKF_STALE_US = 100000; // no sample, or no main_ekf_ update, for this long means unhealthy, so the MPC stops (us)
+constexpr int EKF_PREDICT_ONLY_MAX_CYCLES = 10; // odom_ekf_ cycles in a row with no measurement applied before main_ekf_'s pose is unhealthy, so the MPC stops (100 ms at 100 Hz)
 
 /* - - - - - - - - - - - - - - [EKF LOG] - - - - - - - - - - - - - - */
 // Phase E logging, replay and consistency checks (jetson-nano/src/localization/ekf/log/, common-utils/ekf/ekfReplay.cpp)
