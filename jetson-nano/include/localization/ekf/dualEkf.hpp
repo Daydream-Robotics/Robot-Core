@@ -62,15 +62,15 @@ public:
      */
     void onPoseReset(PoseCallback cb) override;
 
-private:
     /**
-     * @brief Converts a LiDAR measurement to the full EKF's measurement type.
+     * @brief Converts a LiDAR measurement to the full EKF's measurement type. Also used by MockEkf.
      *
      * @param m LiDAR measurement.
      * @return PoseMeasurement Same time, pose, covariance, and health flags, with source ICP.
      */
     static PoseMeasurement toPoseMeasurement(const LidarMeasurement& m);
 
+private:
     OdomEkf& m_odom; ///< odom_ekf_
     FullEkf& m_full; ///< main_ekf_
 };

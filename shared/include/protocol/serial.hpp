@@ -306,6 +306,14 @@ public:
 
     #ifdef __jetson_nano__
     /**
+     * @brief Keeps trying to open the brain link until it opens or stopRequested returns true.
+     *
+     * @param stopRequested Optional predicate checked between retries; returning true aborts startup.
+     * @return bool True once open, false if stopRequested returned true first.
+     */
+    bool startWithRetry(const std::function<bool()>& stopRequested = {});
+
+    /**
      * @brief sets a group's command. sent in every command until changed
      *
      * @param slot group slot, the group's index in config

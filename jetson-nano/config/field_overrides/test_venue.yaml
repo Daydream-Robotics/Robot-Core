@@ -1,0 +1,8 @@
+
+# Example field calibration offsets
+# Values are in inches
+
+overrides:
+  - name: south_wall
+    dx: 0.0
+    dy: 0.1
