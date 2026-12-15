@@ -4,6 +4,7 @@
 
 constexpr bool TUNING_MENU_ENABLED = false;
 constexpr int TUNING_LCD_LINE = 0;
+constexpr double TUNING_IMU_WAIT_SEC = 0.0;
 constexpr double TUNING_IMU_STILL_SEC = 0.0;
 constexpr int TUNING_DRIVE_MV = 0;
 constexpr double TUNING_DRIVE_SEC = 0.0;

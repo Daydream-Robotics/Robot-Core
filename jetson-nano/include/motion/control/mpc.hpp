@@ -95,12 +95,13 @@ class MPCController : public MotionController {
          */
         DriveCommand computeTrajectory(const Pose& currentPose, const DriveState& drive, const std::function<Pose(double)>& referenceAt) override;
 
-        //moves the wheel speeds forward by their age plus command_delay, and the pose by command_delay,
+        //moves the wheel speeds forward by their age plus command_delay, and the pose by its own age plus command_delay,
         //with the motor model and the voltage this controller last sent (what the brain is applying)
         void predict(Pose& pose, DriveState& drive) const override;
 
-        //per-group version of predict(): omega is advanced in place, age is how old omega is (s)
-        void predictState(Pose& pose, VecM& omega, double age, double batteryVolts) const;
+        //per-group version of predict(): omega is advanced in place, age is how old omega is (s), poseAge is how old
+        //the pose is (s), 0 for a pose that is already current
+        void predictState(Pose& pose, VecM& omega, double age, double batteryVolts, double poseAge = 0.0) const;
 
         //full MPC solve from state + reference trajectory, returns optimal voltages per group (V). throws if the solve fails
         //omega: group speeds (rad/s). V_battery: battery voltage measured under load (V), caps the input voltage

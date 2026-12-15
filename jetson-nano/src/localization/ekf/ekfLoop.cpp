@@ -36,6 +36,20 @@ EkfLoop::EkfLoop(SerialLink& link, const BNO085& imu, EkfLogger* log)
         m_main.onUpdate([this](const UpdateRecord& record) { m_log->logUpdate(record); });
         m_main.onPoseReset([this](const StampedPose& pose) { m_log->logReset(pose); });
     }
+
+    // queue every link sample for the EKF thread and wake it. runs on the link's reader thread, so it only copies.
+    // captures the queue, not this, because the link can outlive this EkfLoop and has no way to unsubscribe
+    m_link.onSample([queue = m_queue](const SerialLink::Sample& sample) {
+        {
+            std::lock_guard<std::mutex> lock(queue->mutex);
+            // if the EKF thread isn't running or fell behind, drop the oldest
+            if (queue->samples.size() >= EKF_SAMPLE_QUEUE_MAX) {
+                queue->samples.pop_front();
+            }
+            queue->samples.push_back(sample);
+        }
+        queue->ready.notify_one();
+    });
 }
 
 EkfLoop::~EkfLoop() {
@@ -53,6 +67,11 @@ bool EkfLoop::start(const Pose& startPose) {
 
     // forget any sample from before the start
     m_adapter.reset();
+    {
+        std::lock_guard<std::mutex> lock(m_queue->mutex);
+        m_queue->samples.clear();
+    }
+    m_predictOnlyCycles = 0;
     m_seeded = true;
 
     m_running = true;
@@ -61,8 +80,13 @@ bool EkfLoop::start(const Pose& startPose) {
 }
 
 void EkfLoop::stop() {
-    // run() exits after its current cycle
-    m_running = false;
+    // run() exits after its current cycle. set under the queue lock so run() can't miss the wake between checking
+    // m_running and waiting
+    {
+        std::lock_guard<std::mutex> lock(m_queue->mutex);
+        m_running = false;
+    }
+    m_queue->ready.notify_all();
 
     // the destructor calls this even if start() never ran
     if (m_thread.joinable()) {
@@ -90,6 +114,12 @@ std::optional<StampedPose> EkfLoop::mainPose(int64_t nowUs) const {
         return std::nullopt;
     }
 
+    // if odom_ekf_ has been predicting with no measurement (every sensor missing or rejected), main_ekf_'s stamp still
+    // moves but it is only coasting on its last velocity, so don't drive on it
+    if (m_predictOnlyCycles > EKF_PREDICT_ONLY_MAX_CYCLES) {
+        return std::nullopt;
+    }
+
     return latest;
 }
 
@@ -98,44 +128,41 @@ Twist EkfLoop::odomTwist() const {
 }
 
 void EkfLoop::run() {
-    const std::chrono::microseconds period = std::chrono::microseconds(1000000 / EKF_LOOP_RATE_HZ);
-    std::chrono::steady_clock::time_point next = std::chrono::steady_clock::now();
-
     while (m_running) {
-        cycle();
-
-        // fixed ticks, so the time cycle() takes doesn't slow the rate
-        next += period;
-
-        // after a stall, restart the ticks from now
-        if (std::chrono::steady_clock::now() > next) {
-            next = std::chrono::steady_clock::now();
+        // wait for samples, or EKF_SAMPLE_WAIT_MS so stop() is seen even with the link down
+        std::deque<SerialLink::Sample> batch;
+        {
+            std::unique_lock<std::mutex> lock(m_queue->mutex);
+            m_queue->ready.wait_for(lock, std::chrono::milliseconds(EKF_SAMPLE_WAIT_MS),
+                                    [this] { return !m_queue->samples.empty() || !m_running; });
+            batch.swap(m_queue->samples);
         }
-        std::this_thread::sleep_until(next);
+
+        // every sample, in order, so none are merged and each is one odom_ekf_ step
+        for (const SerialLink::Sample& sample : batch) {
+            if (!m_running) {
+                break;
+            }
+            cycle(sample);
+        }
     }
 }
 
-void EkfLoop::cycle() {
-    // nothing from the brain yet
-    const std::optional<SerialLink::Sample> sample = m_link.latestSample();
-    if (!sample) {
-        return;
-    }
-
+void EkfLoop::cycle(const SerialLink::Sample& sample) {
     // newest sample time, for mainPose()'s stale check
-    if (sample->tNanoUs > m_lastSampleUs) {
-        m_lastSampleUs = sample->tNanoUs;
+    if (sample.tNanoUs > m_lastSampleUs) {
+        m_lastSampleUs = sample.tNanoUs;
 
         // if logging pause while the brain is disabled, resume when it's enabled, then write the sample
         if (m_log != nullptr) {
-            m_log->setPaused((sample->status & packets::status::DISABLED) != 0, sample->tNanoUs);
-            m_log->logSample(*sample);
+            m_log->setPaused((sample.status & packets::status::DISABLED) != 0, sample.tNanoUs);
+            m_log->logSample(sample);
         }
     }
 
     // the adapter skips repeats and restarts after a stall, onIncrement then feeds main_ekf_
     // m_heading answers from m_imu and logs each answer for replay
-    const std::optional<OdomInputs> inputs = m_adapter.convert(*sample, m_heading);
+    const std::optional<OdomInputs> inputs = m_adapter.convert(sample, m_heading);
     if (inputs != std::nullopt) {
         // if logging write the inputs odom_ekf_ is about to step with
         if (m_log != nullptr) {
@@ -144,9 +171,13 @@ void EkfLoop::cycle() {
 
         m_odom.step(*inputs);
 
+        // count steps in a row where odom_ekf_ only predicted, for mainPose()
+        const OdomHealth health = m_odom.health();
+        m_predictOnlyCycles = health.predictOnly ? m_predictOnlyCycles + 1 : 0;
+
         // if logging write odom_ekf_'s state, covariance and health after this step
         if (m_log != nullptr) {
-            m_log->logOdom(inputs->tUs, m_odom.state(), m_odom.covariance(), m_odom.health());
+            m_log->logOdom(inputs->tUs, m_odom.state(), m_odom.covariance(), health);
         }
     }
 }
@@ -165,7 +196,7 @@ void EkfLoop::reset() {
     m_main.setPose(pose);
 }
 
-std::optional<Pose> EkfLoop::latestPose() const {
+std::optional<StampedPose> EkfLoop::latestPose() const {
     // same clock as the link samples and main_ekf_'s stamps
     const int64_t timeUs = nowUs();
 
@@ -189,10 +220,10 @@ std::optional<Pose> EkfLoop::latestPose() const {
         }
     }
 
-    return stamped->pose;
+    return stamped;
 }
 
-std::function<std::optional<Pose>()> EkfLoop::poseSource() {
+std::function<std::optional<StampedPose>()> EkfLoop::poseSource() {
     // PathFollower calls this every MPC step
     return [this]() {
         return latestPose();

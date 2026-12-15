@@ -139,7 +139,7 @@ constexpr int NANO_LINK_BAUD = 921600; // RS-485 baud, ignored over USB
 constexpr int NANO_DE_GPIO = -1; // sysfs GPIO for the RS-485 DE and /RE pins, -1 = none
 constexpr const char* NANO_PATH_FILE = "path.jerryio.txt"; // JerryIO path file, relative to where the program runs
 constexpr int NANO_START_RETRY_MS = 1000; // wait between tries when the link or IMU won't start (ms)
-constexpr int NANO_IMU_START_TRIES = 5; // tries to start the IMU before running without it, odom_ekf_ then uses the wheels only
+constexpr int NANO_IMU_START_TRIES = 5; // tries to start the IMU (on its own thread, the EKF and autons don't wait) before running without it, odom_ekf_ then uses the wheels only
 constexpr int BRAIN_LINK_PORT = 0; // brain smart port of the RS-485 link, ignored over USB. not confirmed yet
 constexpr int BRAIN_ROTATION_DATA_RATE_MS = 5; // tracking wheel rotation sensors refresh this often, under the link's 10 ms so every state has a new reading (ms)
 
@@ -299,10 +299,12 @@ constexpr double FULL_EKF_INIT_THETA_SIGMA = 0.035; // start heading std dev (ra
 /* - - - - - - - - - - - - - - [EKF LOOP] - - - - - - - - - - - - - - */
 // runs both EKFs on the Nano and feeds main_ekf_ to the MPC (jetson-nano/src/localization/ekf/ekfLoop.cpp)
 
-constexpr int EKF_LOOP_RATE_HZ = 100; // EKF cycle rate (Hz), the MPC runs at 1 / MPC_SAMPLE_PERIOD
-constexpr int64_t EKF_POSE_MAX_AGE_US = 30000; // normal pose age: link latency + up to two 10 ms periods, the EKF tick wait and the time since the last step (us)
+constexpr int EKF_SAMPLE_WAIT_MS = 20; // the EKF thread steps once per link sample, and wakes at least this often to check for stop() (ms)
+constexpr std::size_t EKF_SAMPLE_QUEUE_MAX = 50; // link samples waiting for the EKF thread, the oldest is dropped past this (0.5 s at 100 Hz)
+constexpr int64_t EKF_POSE_MAX_AGE_US = 30000; // normal pose age: link latency + up to one 10 ms state period since the last step (us). the MPC moves the pose forward over its age
 constexpr int64_t EKF_POSE_AGE_WARN_US = 1000000; // at most one pose-age warning per this long (us)
 constexpr int64_t EKF_STALE_US = 100000; // no sample, or no main_ekf_ update, for this long means unhealthy, so the MPC stops (us)
+constexpr int EKF_PREDICT_ONLY_MAX_CYCLES = 10; // odom_ekf_ cycles in a row with no measurement applied before main_ekf_'s pose is unhealthy, so the MPC stops (100 ms at 100 Hz)
 
 /* - - - - - - - - - - - - - - [EKF LOG] - - - - - - - - - - - - - - */
 // Phase E logging, replay and consistency checks (jetson-nano/src/localization/ekf/log/, common-utils/ekf/ekfReplay.cpp)
@@ -322,6 +324,7 @@ constexpr double EKF_CONSISTENCY_CONFIDENCE = 0.95; // two-sided confidence for 
 
 constexpr bool TUNING_MENU_ENABLED = true; // false hides the brain's tuning menu, auton then always runs the paths
 constexpr int TUNING_LCD_LINE = 6; // brain screen line the menu is drawn on, the button hints go on the next one, below CASCADE_LCD_LINE and TOGGLE_LCD_LINE
+constexpr double TUNING_IMU_WAIT_SEC = 15.0; // how long a routine waits for the IMU to start before it doesn't run, the IMU starts on its own thread (s)
 constexpr double TUNING_IMU_STILL_SEC = 600.0; // how long the IMU still test holds the robot still (s)
 constexpr int TUNING_DRIVE_MV = 6000; // drive voltage for the straight and spin routines (mV)
 constexpr double TUNING_DRIVE_SEC = 1.5; // how long each straight leg drives (s)

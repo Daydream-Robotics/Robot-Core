@@ -64,18 +64,25 @@ int main() {
                           &tuning);
 
     installShutdownHandlers();
-    if (!link.startWithRetry(shutdownRequested) || !imu.startWithRetry(shutdownRequested)) {
+    if (!link.startWithRetry(shutdownRequested)) {
         return 0;
     }
+
+    // the IMU starts on its own thread, so a missing or slow IMU (1-2 s per try) doesn't hold up the EKF and autons.
+    // until it's up odom_ekf_ runs on the wheels only, then picks up the IMU's heading. BNO085::start() is safe while
+    // the EKF thread calls headingIncrement()
+    std::thread imuStarter([&imu] { imu.startWithRetry(shutdownRequested); });
 
     ekfLoop.start(startPose); // main_ekf_ at the auton's first pose
     lidar.start();            // drivers and registration thread, prints whether it's on and why not
 
     autonomous.run();
 
-    // feeders before what they feed: LiDAR before the EKF, the EKF before the IMU, then flush the log
+    // feeders before what they feed: LiDAR before the EKF, the EKF before the IMU, then flush the log. the IMU's
+    // start thread is joined first so stop() can't run while a start() is still going (at most one try, 1-2 s)
     lidar.stop();
     ekfLoop.stop();
+    imuStarter.join();
     imu.stop();
     ekfLog.close();
 

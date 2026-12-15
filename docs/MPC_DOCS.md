@@ -4,7 +4,7 @@ The MPC runs entirely on the Nano. The brain is only an I/O server on the serial
 Each 20 ms (`MPC_SAMPLE_PERIOD`) during an enabled autonomous period, `Autonomous::run()` (jetson-nano/src/autonomous/autonomous.cpp) steps the `PathFollower`, which:
 1. reads the latest `SerialLink::Sample` and the robot pose from `EkfLoop::latestPose()` (passed in as `ekfLoop.poseSource()` in jetson-nano/src/main.cpp)
 2. converts the drive group speeds from motor output shaft to wheel (`× DRIVE_GEAR_RATIO`)
-3. predicts the wheel speeds and pose to when the command will apply (`MotionController::predict()`): the speeds are as old as the sample, and the command goes out with the brain's next state, `MPC_COMMAND_DELAY` later. The MPC does this with its motor model and the voltage it last sent
+3. predicts the wheel speeds and pose to when the command will apply (`MotionController::predict()`): the speeds are as old as the sample, the pose is as old as its `main_ekf_` stamp (`DriveState::poseAge`), and the command goes out with the brain's next state, `MPC_COMMAND_DELAY` later. The MPC does this with its motor model and the voltage it last sent
 4. finds the closest point on the path, searching at most `PATH_SEARCH_AHEAD` past the last progress
 5. calls the motion controller (`MPC`: reference from the velocity profile + solve)
 6. sends the left/right voltages as `GroupMode::VOLTAGE` commands
@@ -71,8 +71,8 @@ All MPC constants are in shared/include/config/constants.h: the `[MPC]` section 
 The brain and the Nano must be built from the same shared/ folder (packet layouts and the built-in link config). Changing only the `[MPC]` constants needs just the Nano rebuilt.
 
 ## State input (#191)
-- Pose: `main_ekf_`'s newest pose from `EkfLoop::latestPose()`, which gets it from `EkfLoop::mainPose()` (the health check) and checks its age. The EKFs run at 100 Hz and the MPC at 50 Hz, so each MPC step uses the newest estimate, up to about 30 ms old (link latency, plus up to 10 ms waiting for the EKF tick, plus up to 10 ms since the last EKF step). The age is checked every step. When it's over `EKF_POSE_MAX_AGE_US` a warning is printed, at most once per `EKF_POSE_AGE_WARN_US`, with how many steps were over since the last one.
-- Unhealthy EKF (not started, link down, no sample or no `main_ekf_` update for `EKF_STALE_US`): no pose, so the MPC stops the drive.
+- Pose: `main_ekf_`'s newest pose from `EkfLoop::latestPose()`, which gets it from `EkfLoop::mainPose()` (the health check) and checks its age. The EKFs step once per link sample (100 Hz), as soon as it arrives, and the MPC runs at 50 Hz, so each MPC step uses the newest estimate, normally 10–20 ms old (link latency, plus up to 10 ms since the last sample). `latestPose()` returns the pose with its stamp, and `predict()` moves it forward over that age (`DriveState::poseAge`, at most 50 ms) with the wheel speeds before the command delay. When the age is over `EKF_POSE_MAX_AGE_US` a warning is printed, at most once per `EKF_POSE_AGE_WARN_US`, with how many steps were over since the last one.
+- Unhealthy EKF (not started, link down, no sample or no `main_ekf_` update for `EKF_STALE_US`, or `odom_ekf_` applied no measurement for more than `EKF_PREDICT_ONLY_MAX_CYCLES` cycles in a row): no pose, so the MPC stops the drive.
 - Wheel speeds: the MPC uses the brain's `omegaRadS` (times each group's gear ratio), not `odom_ekf_`'s `twist()`.
   - The state has one speed per drive group. `twist()` only gives `(v, ω)`, which can't give those on the H and X drives (no `vy`).
   - The motor model is about wheel speed, which differs from ground speed when the wheels slip.
