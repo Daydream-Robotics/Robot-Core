@@ -28,6 +28,10 @@ void PathFollower::setPath(const ALS_Path& path, PathFlag flag) {
     m_path = &path;
     m_currentSampleIdx = 0;
     m_isFinished = false;
+    m_settling = false;
+    m_trackSqSum = 0.0;
+    m_trackMax = 0.0;
+    m_trackCount = 0;
     if (m_path->isValid()) {
         m_distanceFromEnd = m_path->getTotalLength();
     }
@@ -86,6 +90,7 @@ bool PathFollower::setTurn(double targetTheta) {
     }
     m_mode = Mode::TURN;
     m_isFinished = false;
+    m_settling = false;
     m_turnStart = *pose;
     m_turnTarget = targetTheta;
     const double angle = utils::wrapAngle(targetTheta - pose->theta);
@@ -179,6 +184,7 @@ bool PathFollower::readState(Pose& pose, DriveState& drive, int64_t& nowUs) {
     // the wheel speeds are from the brain's last state and the command applies a little after this step,
     // so the controller works from where the robot will be then
     pose = *latest;
+    m_measuredPose = *latest;
     m_controller.predict(pose, drive);
     return true;
 }
@@ -229,13 +235,117 @@ bool PathFollower::step() {
     Sample targetSample = m_path->getSamples()[m_currentSampleIdx];
     m_distanceFromEnd = m_path->getTotalLength() - targetSample.s;
 
-    // if the end is reached, finish without stopping so the next path continues from the last command
-    if (m_distanceFromEnd < END_TOLERANCE) {
+    // sideways distance from the closest sample's tangent line, for the path's rms and max
+    if (!m_settling) {
+        const double offPath = std::abs((currentPose.x - targetSample.x) * std::cos(targetSample.heading) -
+                                        (currentPose.y - targetSample.y) * std::sin(targetSample.heading));
+        m_trackSqSum += offPath * offPath;
+        m_trackMax = std::max(m_trackMax, offPath);
+        m_trackCount++;
+    }
+
+    // if the end is reached, or the robot stopped within PATH_SETTLE_STALL_IN of it, turn in place to the end heading
+    // the robot can drift back past END_TOLERANCE while it does
+    const double wheelSpeed = 0.5 * (std::abs(drive.omega[0]) + std::abs(drive.omega[1]));
+    const bool stalledNearEnd = m_distanceFromEnd < PATH_SETTLE_STALL_IN && wheelSpeed < PATH_SETTLE_STALL_RAD_S;
+    if ((m_distanceFromEnd < END_TOLERANCE || stalledNearEnd) && !m_settling) {
+        const Sample& end = samples.back();
+        const double endTheta = flag == PathFlag::REVERSE ? utils::wrapAngle(end.heading + M_PI) : end.heading;
+        m_settling = true;
+        // hold where the robot is, not the end point, a robot off to the side can't reach the end point by turning
+        m_settleTarget = Pose{currentPose.x, currentPose.y, endTheta};
+        m_settleStartUs = nowUs;
+        m_settlePushStartUs = nowUs;
+        m_settlePushSign = 0.0;
+        m_settleCoasting = false;
+        m_lastTurnUs = 0;
+        m_turnRate = 0.0;
+        m_controller.startPath();
+    }
+    if (m_settling) {
+        return stepSettle(currentPose, drive, nowUs);
+    }
+
+    sendCommand(m_controller.compute(currentPose, drive, *m_path, m_currentSampleIdx, flag));
+    return false;
+}
+
+void PathFollower::updateTurnRate(double theta, int64_t nowUs) {
+    // turn rate from the heading change since the last step
+    if (m_lastTurnUs != 0 && nowUs > m_lastTurnUs) {
+        m_turnRate = utils::wrapAngle(theta - m_lastTurnTheta) / ((nowUs - m_lastTurnUs) / 1e6);
+    }
+    m_lastTurnTheta = theta;
+    m_lastTurnUs = nowUs;
+}
+
+void PathFollower::printPathResult(const Pose& pose, double headingError, int64_t nowUs) const {
+    const Sample& end = m_path->getSamples().back();
+    const double rms = m_trackCount > 0 ? std::sqrt(m_trackSqSum / m_trackCount) : 0.0;
+    std::fprintf(stderr, "[PATH] off path rms %.2f max %.2f in, ends %.2f in from the end point and %.1f deg from the end heading, settled in %.2f s\n",
+                 rms, m_trackMax, std::hypot(pose.x - end.x, pose.y - end.y), -headingError * 180.0 / M_PI,
+                 (nowUs - m_settleStartUs) / 1e6);
+}
+
+bool PathFollower::stepSettle(const Pose& pose, const DriveState& drive, int64_t nowUs) {
+    // the heading checks use the measured pose, the predicted one turns with the push even when the robot doesn't
+    const Pose measured = m_measuredPose;
+    updateTurnRate(measured.theta, nowUs);
+
+    // if the heading is on and the robot isn't turning, or the timeout ran out, finish without stopping
+    const double error = utils::wrapAngle(m_settleTarget.theta - measured.theta);
+    if (std::abs(error) <= PATH_SETTLE_TOLERANCE_RAD && std::abs(m_turnRate) <= PATH_SETTLE_RATE_RAD_S) {
+        printPathResult(measured, error, nowUs);
+        m_isFinished = true;
+        return true;
+    }
+    if ((nowUs - m_settleStartUs) / 1e6 >= PATH_SETTLE_TIMEOUT_S) {
+        std::fprintf(stderr, "Path end settle timed out %.1f deg from the end heading, going on\n", error * 180.0 / M_PI);
+        printPathResult(measured, error, nowUs);
         m_isFinished = true;
         return true;
     }
 
-    sendCommand(m_controller.compute(currentPose, drive, *m_path, m_currentSampleIdx, flag));
+    // hold the settle position and turn to the end heading
+    const Pose target = m_settleTarget;
+    DriveCommand command = m_controller.computeTrajectory(pose, drive, [target](double) { return target; });
+
+    // the MPC's motor model has no static friction, so on a small heading error it sends too little to turn
+    // if a tank drive's side is under the least push send it the push in the turning direction
+    // the push starts at PATH_SETTLE_MIN_MV and grows by PATH_SETTLE_RAMP_MV_PER_S, it starts over when the turning direction flips
+    // once the robot turns toward the end heading fast enough to reach it within PATH_SETTLE_LEAD_S send the MPC's command
+    // and keep coasting until the turning direction flips or the robot stops turning
+    // if the heading is within PATH_SETTLE_TOLERANCE_RAD send the MPC's command and wait for the turn to stop
+    if constexpr (RobotDrive::MODE == kinematics::DriveMode::DIFF) {
+        if (std::abs(error) <= PATH_SETTLE_TOLERANCE_RAD) {
+            sendCommand(command);
+            return false;
+        }
+        const double turnSign = error > 0.0 ? 1.0 : -1.0;
+        if (turnSign != m_settlePushSign) {
+            m_settlePushSign = turnSign;
+            m_settlePushStartUs = nowUs;
+            m_settleCoasting = false;
+        }
+        if (m_settleCoasting && std::abs(m_turnRate) < PATH_SETTLE_RATE_RAD_S) {
+            m_settleCoasting = false;
+            m_settlePushStartUs = nowUs;
+        }
+        if (m_turnRate * turnSign > 0.0 && std::abs(error) <= std::abs(m_turnRate) * PATH_SETTLE_LEAD_S) {
+            m_settleCoasting = true;
+        }
+        if (command.input == ControlMode::INPUT_VOLTAGE && !m_settleCoasting) {
+            // a clockwise turn (heading increasing) drives the left side forward and the right side back
+            const double push = PATH_SETTLE_MIN_MV + PATH_SETTLE_RAMP_MV_PER_S * (nowUs - m_settlePushStartUs) / 1e6;
+            const std::array<double, 2> sideSign{turnSign, -turnSign};
+            for (std::size_t j = 0; j < 2; j++) {
+                if (command.value[j] * sideSign[j] < push) {
+                    command.value[j] = sideSign[j] * push;
+                }
+            }
+        }
+    }
+    sendCommand(command);
     return false;
 }
 
@@ -263,12 +373,7 @@ bool PathFollower::stepTurn() {
         m_lastTurnUs = 0;
     }
 
-    // turn rate from the heading change since the last step
-    if (m_lastTurnUs != 0 && nowUs > m_lastTurnUs) {
-        m_turnRate = utils::wrapAngle(currentPose.theta - m_lastTurnTheta) / ((nowUs - m_lastTurnUs) / 1e6);
-    }
-    m_lastTurnTheta = currentPose.theta;
-    m_lastTurnUs = nowUs;
+    updateTurnRate(currentPose.theta, nowUs);
 
     // if the profile is over and the robot is on the heading and stopped, or the timeout ran out, finish without stopping
     const double elapsed = (nowUs - m_turnStartUs) / 1e6;

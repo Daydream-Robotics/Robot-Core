@@ -54,18 +54,20 @@ std::optional<OdomInputs> OdomInputAdapter::convert(const SerialLink::Sample& sa
     const double maxDs = ODOM_INPUT_MAX_SPEED * dt;
 
     // one tracking wheel: rad -> in, valid if present, not missing, finite, and possible
-    const auto wheel = [&](int slot, double diameter, double& ds, bool& valid) {
+    const auto wheel = [&](int slot, double forwardDiameter, double backDiameter, double& ds, bool& valid) {
         // no reading for this slot yet
         if (slot >= static_cast<int>(sample.wheelRad.size()) ||
             slot >= static_cast<int>(sample.wheelFlags.size())) {
             return;
         }
-        // arc length since the previous converted sample, angle change times radius
-        ds = (sample.wheelRad[slot] - m_lastWheelRad[slot]) * (diameter / 2.0);
+        // arc length since the previous converted sample, angle change times the radius for the way it rolled
+        const double dRad = sample.wheelRad[slot] - m_lastWheelRad[slot];
+        ds = dRad * ((dRad >= 0.0 ? forwardDiameter : backDiameter) / 2.0);
         valid = !(sample.wheelFlags[slot] & packets::fault::MISSING) && std::isfinite(ds) && std::abs(ds) <= maxDs;
     };
-    wheel(ODOM_PAR_WHEEL, PARALLEL_TRACKING_WHEEL_DIAMETER, in.dsPar, in.parValid);
-    wheel(ODOM_PERP_WHEEL, PERPENDICULAR_TRACKING_WHEEL_DIAMETER, in.dsPerp, in.perpValid);
+    wheel(ODOM_PAR_WHEEL, PARALLEL_TRACKING_WHEEL_DIAMETER, PARALLEL_TRACKING_WHEEL_DIAMETER_BACK, in.dsPar, in.parValid);
+    wheel(ODOM_PERP_WHEEL, PERPENDICULAR_TRACKING_WHEEL_DIAMETER, PERPENDICULAR_TRACKING_WHEEL_DIAMETER, in.dsPerp,
+          in.perpValid);
 
     // drive IMEs: output shaft rad -> wheel in, one value per group
     if (ODOM_LEFT_GROUP < static_cast<int>(sample.imeRad.size()) &&

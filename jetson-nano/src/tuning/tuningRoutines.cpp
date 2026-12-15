@@ -268,6 +268,38 @@ bool driveImu(TuningContext& ctx, ImuTurn& turn, int leftMv, int rightMv, double
 }
 
 /**
+ * @brief Drives straight holding a heading while the voltage falls linearly from mv to 0 over seconds, then brakes.
+ *
+ * @param ctx What the routine drives and watches.
+ * @param turn Heading turned so far.
+ * @param holdDeg Heading to keep, in turn's frame, CW+ (deg).
+ * @param mv Voltage at the start of the ramp (mV), negative drives backwards.
+ * @param seconds How long the ramp takes (s).
+ * @return bool false if ctx.over() turned true or the IMU stopped giving a heading.
+ */
+bool rampDownImu(TuningContext& ctx, ImuTurn& turn, double holdDeg, int mv, double seconds) {
+    Ticker ticker(MPC_SAMPLE_PERIOD);
+    const int ticks = std::max(1, static_cast<int>(seconds / MPC_SAMPLE_PERIOD));
+
+    for (int i = 0; i < ticks; ++i) {
+        if (ctx.over()) {
+            stopDrive(ctx);
+            return false;
+        }
+        if (!turn.update()) {
+            stopDrive(ctx);
+            std::cout << "Tuning: the IMU had no heading for " << TUNING_SPIN_IMU_GAP_SEC << " s" << std::endl;
+            return false;
+        }
+        driveStraight(ctx, turn, holdDeg, mv * (ticks - i) / ticks);
+        ticker.wait();
+    }
+
+    brakeDrive(ctx);
+    return true;
+}
+
+/**
  * @brief Spins in place until turn reaches a heading, slowing to TUNING_SPIN_SLOW_MV for the last TUNING_SPIN_SLOW_DEG, then brakes.
  *
  * @param ctx What the routine drives and watches.
@@ -651,8 +683,9 @@ bool tuneTrackingRepeat(TuningContext& ctx) {
     }
 
     for (int leg = 1; leg <= TUNING_REPEATS; ++leg) {
-        // forward for TUNING_DRIVE_SEC, then settle braked
+        // forward for TUNING_DRIVE_SEC, ramp down over TUNING_TRACKING_STOP_SEC, then settle braked
         if (!driveImu(ctx, turn, TUNING_DRIVE_MV, TUNING_DRIVE_MV, TUNING_DRIVE_SEC, holdDeg) ||
+            !rampDownImu(ctx, turn, holdDeg, TUNING_DRIVE_MV, TUNING_TRACKING_STOP_SEC) ||
             !driveImu(ctx, turn, 0, 0, TUNING_SETTLE_SEC)) {
             return false;
         }

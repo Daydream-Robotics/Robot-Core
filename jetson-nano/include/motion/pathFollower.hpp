@@ -153,6 +153,31 @@ class PathFollower {
          */
         bool stepTurn();
 
+        /**
+         * @brief step() once a path reaches its end: holds the position it reached the end at and turns to the end heading until the heading is within
+         * PATH_SETTLE_TOLERANCE_RAD and turning slower than PATH_SETTLE_RATE_RAD_S, or PATH_SETTLE_TIMEOUT_S runs out, the heading checks use the measured pose
+         * @param pose the robot's pose, moved forward to when the command applies
+         * @param drive the drivetrain measurements
+         * @param nowUs the current time (us)
+         * @returns true once the path is done
+         */
+        bool stepSettle(const Pose& pose, const DriveState& drive, int64_t nowUs);
+
+        /**
+         * @brief Prints the finished path's sideways rms and max off the path, how far it ended from the end point and end heading, and how long it settled
+         * @param pose the robot's pose when the path finished
+         * @param headingError end heading minus the robot's heading (rad)
+         * @param nowUs the current time (us)
+         */
+        void printPathResult(const Pose& pose, double headingError, int64_t nowUs) const;
+
+        /**
+         * @brief Updates m_turnRate from the heading change since the last call
+         * @param theta the robot's heading (rad)
+         * @param nowUs the current time (us)
+         */
+        void updateTurnRate(double theta, int64_t nowUs);
+
         MotionController& m_controller; /**< Reference to motion controller */
         SerialLink& m_link; /**< Brain link */
         PoseSource m_poseSource; /**< Robot pose */
@@ -163,6 +188,16 @@ class PathFollower {
         std::size_t m_currentSampleIdx = 0; /**< index of the current closest sample on the path */
         double m_distanceFromEnd = 999.0; /**< arc length to the end of the path in inches */
         bool m_isFinished = false; /**< Boolean true if end of path reached */
+        bool m_settling = false; ///< true once the path reached its end and step() turns to the end heading
+        Pose m_settleTarget{0.0, 0.0, 0.0}; ///< position the robot reached the end at and the end heading, held while settling, the heading is flipped for a reverse path
+        int64_t m_settleStartUs = 0; ///< when the settle started (us)
+        int64_t m_settlePushStartUs = 0; ///< when the settle's least push last started ramping from PATH_SETTLE_MIN_MV (us)
+        double m_settlePushSign = 0.0; ///< turning direction of the settle's push, 1 clockwise, -1 counterclockwise, 0 before the first step
+        Pose m_measuredPose{0.0, 0.0, 0.0}; ///< pose from the pose source at the last readState(), before predict() moves it forward
+        double m_trackSqSum = 0.0; ///< sum of squared sideways distances from the path over the steps before the settle (in^2)
+        double m_trackMax = 0.0; ///< largest sideways distance from the path before the settle (in)
+        std::size_t m_trackCount = 0; ///< steps summed into m_trackSqSum
+        bool m_settleCoasting = false; ///< true once the settle stopped pushing to coast into the end heading
 
         PathFlag flag = PathFlag::FORWARDS; /**< Direction config parameter */
 
@@ -174,7 +209,7 @@ class PathFollower {
         TurnProfile m_turnProfile; ///< angle turned over time
         int64_t m_turnStartUs = 0; ///< when the turn started (us), moved later by each pause so the profile resumes where it stopped
         int64_t m_turnPausedAtUs = 0; ///< when the state or pose dropped out mid-turn (us), 0 while not paused
-        double m_lastTurnTheta = 0.0; ///< heading at the last turn step (rad)
-        int64_t m_lastTurnUs = 0; ///< time of the last turn step (us), 0 before the first
-        double m_turnRate = 0.0; ///< turn rate between the last two turn steps (rad/s)
+        double m_lastTurnTheta = 0.0; ///< heading at the last turn or settle step (rad)
+        int64_t m_lastTurnUs = 0; ///< time of the last turn or settle step (us), 0 before the first
+        double m_turnRate = 0.0; ///< turn rate between the last two turn or settle steps (rad/s)
 };

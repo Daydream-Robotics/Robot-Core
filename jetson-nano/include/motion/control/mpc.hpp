@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <array>
+#include <deque>
 #include <vector>
 
 #define EIGEN_STACK_ALLOCATION_LIMIT 1048576
@@ -59,6 +60,10 @@ class MPCController : public MotionController {
             double x_field_max = 0.0; //max allowed x position on field
             double y_field_max = 0.0; //max allowed y position on field
             double command_delay = 0.0; //s from solving to the command being applied, for predict()
+            double omega_observer_gain = 1.0; ///< share of each wheel speed reading the estimate takes, the rest is the motor model's prediction. 1 uses the readings as they are
+            double end_theta_multiplier = 1.0; ///< multiplier for the heading weight of stages whose ref stopped at the path end
+            double end_cross_multiplier = 1.0; ///< multiplier for the position weight across the end heading of stages whose ref stopped at the path end
+            double slip = 0.0; ///< tank drive sideways slide (s): outward speed is slip * forward speed * turn rate, 0 for X and H drives
             HeadingMode heading = HeadingMode::TANGENT; //reference heading along the path, X and H drives can use HOLD
 
             //from the [MPC] and [ROBOT DIMS] constants in config/constants.h, starting at 0 V
@@ -95,7 +100,8 @@ class MPCController : public MotionController {
 
         //moves the wheel speeds forward by their age plus command_delay, and the pose by command_delay,
         //with the motor model and the voltage this controller last sent (what the brain is applying)
-        void predict(Pose& pose, DriveState& drive) const override;
+        //the wheel speeds go through observeOmega() first, so call it once per control step
+        void predict(Pose& pose, DriveState& drive) override;
 
         //per-group version of predict(): omega is advanced in place, age is how old omega is (s)
         void predictState(Pose& pose, VecM& omega, double age, double batteryVolts) const;
@@ -212,6 +218,18 @@ class MPCController : public MotionController {
 
             //matrix for last applied voltages
             Eigen::Matrix<double, m_inputs, 1> m_u_prev;
+
+            VecM m_omega_est = VecM::Zero(); ///< wheel speed estimate at the last reading (rad/s)
+            bool m_have_omega_est = false; ///< true once m_omega_est has a reading in it
+            std::deque<VecM> m_sent; ///< voltages sent, newest first, back to the one the drive applied over the last step
+
+            /**
+             * @brief blends a wheel speed reading with the motor model's prediction
+             * @param measured group speeds from the brain (rad/s)
+             * @param batteryVolts battery voltage under load (V), caps the voltages the model steps with
+             * @return the speed estimate (rad/s), the reading itself on the first call after reset()
+             */
+            VecM observeOmega(const VecM& measured, double batteryVolts);
 
             //OSQP workspace and persistent CSC/vector buffers which is reused across solves
             OSQPSolver* m_solver = nullptr;

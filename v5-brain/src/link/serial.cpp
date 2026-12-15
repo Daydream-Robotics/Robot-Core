@@ -1,5 +1,6 @@
 /** Brain-side serial link. */
 #include "protocol/serial.hpp"
+#include "config/constants.h"
 
 #include <algorithm>
 #include <cmath>
@@ -539,6 +540,11 @@ packets::Error SerialLink::applyCommand(const uint8_t* payload, uint16_t size) {
         for (size_t i = 0; i < m_groups.size(); i++) {
             pros::MotorGroup& motors = *m_groups[i].motors;
             const packets::GroupCmd& cmd = cmds[i];
+            // if the claw spins out give it the out current limit, otherwise the normal one
+            if (i == packets::CLAW_SLOT) {
+                const bool out = static_cast<packets::GroupMode>(cmd.mode) == packets::GroupMode::VOLTAGE && cmd.value < 0.0f;
+                motors.set_current_limit_all(out ? CLAW_OUT_CURRENT_LIMIT_MA : CLAW_CURRENT_LIMIT_MA);
+            }
             switch (static_cast<packets::GroupMode>(cmd.mode)) {
                 case packets::GroupMode::VOLTAGE:
                     // clamp to the motor's range
