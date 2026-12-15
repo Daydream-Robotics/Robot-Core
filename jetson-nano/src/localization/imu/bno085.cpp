@@ -180,8 +180,7 @@ bool BNO085::start() {
     if (ioctl(m_fd, I2C_SLAVE, m_cfg.address) < 0) {
         const int err = errno;
         const char* hint = (err == EBUSY) ? " (claimed by a kernel driver? check i2cdetect -l / unbind it)" : "";
-        std::fprintf(stderr, "[bno085] can't select address 0x%02X on %s: %s%s\n",
-                     m_cfg.address, m_cfg.device.c_str(), std::strerror(err), hint);
+        std::fprintf(stderr, "[bno085] can't select address 0x%02X on %s: %s%s\n", m_cfg.address, m_cfg.device.c_str(), std::strerror(err), hint);
         close(m_fd);
         m_fd = -1;
         return false;
@@ -192,7 +191,7 @@ bool BNO085::start() {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_health.valid = false;
         m_health.accuracy = 0;
-        m_lastQueriedTheta.reset();
+        ++m_historyGeneration;
         m_history.assign(static_cast<size_t>(m_cfg.historySec * m_cfg.rateHz), ThetaSample{});
         m_historyHead = 0;
         m_historyCount = 0;
@@ -272,10 +271,28 @@ std::optional<double> BNO085::headingIncrement(int64_t t0Us, int64_t t1Us) const
         return std::nullopt;
     }
 
-    // reuse the exact theta1 from the previous consecutive query so extrapolated increments telescope
+    // heading at both times, nothing if either is outside the history
+    const std::optional<double> theta0 = thetaAt(t0Us);
+    const std::optional<double> theta1 = thetaAt(t1Us);
+    if (!theta0 || !theta1) {
+        return std::nullopt;
+    }
+
+    // change in heading between the two times, CW+
+    return *theta1 - *theta0;
+}
+
+std::optional<double> BNO085::headingIncrement(int64_t t0Us, int64_t t1Us, Chain& chain) const {
+    // one lock for the validity check and both lookups
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!m_health.valid) {
+        return std::nullopt;
+    }
+
+    // if this continues the caller's chain reuse the heading it was given at t0, so extrapolated increments add up
     std::optional<double> theta0;
-    if (m_lastQueriedTheta && m_lastQueriedTheta->first == t0Us) {
-        theta0 = m_lastQueriedTheta->second;
+    if (chain.valid && chain.tUs == t0Us && chain.generation == m_historyGeneration) {
+        theta0 = chain.theta;
     }
     else {
         theta0 = thetaAt(t0Us);
@@ -285,7 +302,12 @@ std::optional<double> BNO085::headingIncrement(int64_t t0Us, int64_t t1Us) const
         return std::nullopt;
     }
 
-    m_lastQueriedTheta = {t1Us, *theta1};
+    // the next call from this caller starts where this one ends
+    chain.valid = true;
+    chain.tUs = t1Us;
+    chain.theta = *theta1;
+    chain.generation = m_historyGeneration;
+
     // change in heading between the two times, CW+
     return *theta1 - *theta0;
 }
@@ -750,7 +772,7 @@ void BNO085::invalidate() {
     m_health.accuracy = 0;
     m_historyHead = 0;
     m_historyCount = 0;
-    m_lastQueriedTheta.reset();
+    ++m_historyGeneration;
 }
 
 

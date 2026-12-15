@@ -39,4 +39,5 @@ private:
     std::vector<double> m_lastImeRad; ///< imeRad of the sample m_lastTUs came from
     std::vector<double> m_lastWheelRad; ///< wheelRad of the sample m_lastTUs came from
     uint32_t m_lastEpoch = 0; ///< positionEpoch of the sample m_lastTUs came from
+    HeadingSource::Chain m_headingChain; ///< this adapter's last heading answer, so its increments add up exactly
 };

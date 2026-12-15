@@ -427,8 +427,10 @@ void SerialLink::handleState(const SerialProtocol::Frame& frame, Clock::time_poi
         }
     }
     else {
-        // base not found, keep the previous positions and increment counter
+        // base not found, keep the previous positions, bump epoch so the adapter re-seeds, and increment counter
         now = prev;
+        ++m_positionEpoch;
+        sample.positionEpoch = m_positionEpoch;
         unknownBases++;
         sample.positionsKnown = false;
     }

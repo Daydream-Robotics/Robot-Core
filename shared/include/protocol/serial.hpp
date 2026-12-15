@@ -202,13 +202,13 @@ public:
     struct Sample {
         int64_t tNanoUs = 0; ///< when the brain sampled, on the Nano's steady_clock, in µs
         uint16_t stateSeq = 0; ///< StateFixed::stateSeq
-        std::vector<double> imeRad; ///< per group: IME position since the config was applied, radians
-        std::vector<double> wheelRad; ///< per tracking wheel: position since the config was applied, radians
+        std::vector<double> imeRad; ///< per group: cumulative IME position within positionEpoch, radians
+        std::vector<double> wheelRad; ///< per tracking wheel: cumulative position within positionEpoch, radians
         std::vector<double> imeStepRad; ///< per group: change since the previous Sample, radians
         std::vector<double> wheelStepRad; ///< per tracking wheel: change since the previous Sample, radians
         std::vector<double> positionDeg; ///< per group: IME position on the motors' own zero (GroupState::positionDeg), degrees, NaN if no motor read. unlike imeRad it doesn't restart with the config, so it's the frame POSITION commands use
         bool positionsKnown = true; ///< false when the delta base wasn't found, the steps are then 0
-        uint32_t positionEpoch = 0; ///< goes up each time the positions restart from 0 (brain reboot or config change), compare imeRad and wheelRad only within one epoch
+        uint32_t positionEpoch = 0; ///< goes up each time the positions restart or shift (brain reboot, config change, or lost delta base), compare imeRad and wheelRad only within one epoch
         std::vector<float> omegaRadS; ///< per group: output shaft speed, rad/s
         std::vector<uint8_t> groupFlags; ///< per group: packets::fault bits
         std::vector<uint8_t> wheelFlags; ///< per tracking wheel: packets::fault bits
@@ -386,9 +386,11 @@ private:
         std::unique_ptr<pros::MotorGroup> motors; ///< the group's motors
         std::vector<double> lastPos; ///< per motor: last good position, degrees
         std::vector<bool> lastValid; ///< per motor: whether the last read worked
+        std::vector<bool> present; ///< per motor: plugged in at the last check, a motor that comes back is set up again
         double accumRad = 0; ///< averaged IME position since config, radians
+        bool counted = false; ///< at least one motor's change went into accumRad this tick
         double positionDeg = 0; ///< averaged IME position on the motors' own zero this tick, degrees, NaN if none read
-        bool missing = false; ///< a port has no motor. checked at config and every state
+        bool missing = false; ///< no port has a motor. checked at config and every state
         pros::MotorGears gears = pros::MotorGears::green; ///< cartridge, resent when a motor comes back
         pros::MotorBrake brake = pros::MotorBrake::coast; ///< brake mode, resent when a motor comes back
     };
@@ -397,7 +399,8 @@ private:
     struct Wheel {
         std::unique_ptr<pros::Rotation> sensor; ///< the rotation sensor
         double last = 0; ///< last good raw reading, radians
-        bool readFailed = true; ///< the last read failed, or there was none yet. the next good read only re-seeds `last`
+        bool hasLast = false; ///< true once a good reading has been stored (cleared while missing)
+        bool readFailed = true; ///< the last read failed, or there was none yet
         double accumRad = 0; ///< position since config, radians. only good-to-good read changes are added
         bool reversed = false; ///< RotationCfg bit0, resent when the sensor comes back
         bool missing = false; ///< no rotation sensor on the port. checked at config and every state

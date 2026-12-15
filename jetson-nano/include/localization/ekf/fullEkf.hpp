@@ -397,6 +397,8 @@ private:
     Eigen::Matrix3d m_P = Eigen::Matrix3d::Identity(); ///< covariance of m_x (x, y, θ order, in² and rad²)
     int64_t m_tUs = 0; ///< time of the latest predict, Nano steady_clock (us)
     int64_t m_resetUs = 0; ///< time of the last setPose(), increments starting before it are dropped (us)
+    double m_lastSpeed = 0.0; ///< speed over the last applied increment, sizes the inflation over a hole (in/s)
+    double m_lastTurnRate = 0.0; ///< |turn rate| over the last applied increment, sizes the inflation over a hole (rad/s)
     FullEkfNoise m_noise; ///< process inflation and recovery
     UpdateResult m_lastUpdate; ///< most recent update, for lastUpdate()
     std::array<HistoryEntry, FULL_EKF_HISTORY_SIZE> m_history{}; ///< ring buffer of past cycles

@@ -177,12 +177,13 @@ struct OlderHeader {
 };
 
 /**
- * @brief Text a column reads as when an older header doesn't have it.
+ * @brief Where a column comes from when an older header doesn't have it: another older column, or fixed text.
  */
 struct ColumnDefault {
-    EkfLogStream stream;  ///< Stream the column belongs to.
-    const char* column;   ///< Column name in ekfLogHeader(stream).
-    const char* value;    ///< Text the column reads as.
+    EkfLogStream stream;            ///< Stream the column belongs to.
+    const char* column;             ///< Column name in ekfLogHeader(stream).
+    const char* value;              ///< Text the column reads as if copyFrom is null or not in the older header.
+    const char* copyFrom = nullptr; ///< Older column to copy instead, e.g. a column that was split in two.
 };
 
 /**
@@ -197,6 +198,9 @@ const OlderHeader kOlderHeaders[] = {
     {EkfLogStream::SAMPLE,
      "tNanoUs,stateSeq,imeRad,wheelRad,imeStepRad,wheelStepRad,positionDeg,positionsKnown,positionEpoch,omegaRadS,"
      "groupFlags,wheelFlags,status,lastRequestId,lastError,batteryMv,ctrlAxes,ctrlButtons,rxErrors"},
+    // inputs.csv before separate imeLeftValid/imeRightValid, 11 columns
+    {EkfLogStream::INPUTS,
+     "tUs,dt,dsPar,dsPerp,dsLeft,dsRight,dTheta,parValid,perpValid,imeValid,imuValid"},
 };
 
 /**
@@ -205,6 +209,9 @@ const OlderHeader kOlderHeaders[] = {
 const ColumnDefault kColumnDefaults[] = {
     {EkfLogStream::SAMPLE, "positionDeg", ""},
     {EkfLogStream::SAMPLE, "tuningId", "0"},
+    // older logs had one imeValid for both sides
+    {EkfLogStream::INPUTS, "imeLeftValid", "0", "imeValid"},
+    {EkfLogStream::INPUTS, "imeRightValid", "0", "imeValid"},
 };
 
 /**
@@ -245,12 +252,17 @@ std::optional<std::vector<ColumnSource>> olderColumns(EkfLogStream stream, const
                 }
             }
 
-            // if the older header doesn't have it look for its default
+            // if the older header doesn't have it look for its default, copying the named older column if there is one
             bool hasDefault = false;
             for (const ColumnDefault& fallback : kColumnDefaults) {
                 if (!source.olderIndex && !hasDefault && fallback.stream == stream && name == fallback.column) {
                     source.value = fallback.value;
                     hasDefault = true;
+                    for (std::size_t i = 0; fallback.copyFrom != nullptr && i < olderNames.size(); ++i) {
+                        if (olderNames[i] == fallback.copyFrom) {
+                            source.olderIndex = i;
+                        }
+                    }
                 }
             }
 
@@ -467,12 +479,13 @@ std::optional<OdomInputs> inputsRecord(const std::vector<std::string>& row) {
     const std::optional<double> dTheta = doubleValue(row[6]);
     const std::optional<bool> parValid = boolValue(row[7]);
     const std::optional<bool> perpValid = boolValue(row[8]);
-    const std::optional<bool> imeValid = boolValue(row[9]);
-    const std::optional<bool> imuValid = boolValue(row[10]);
+    const std::optional<bool> imeLeftValid = boolValue(row[9]);
+    const std::optional<bool> imeRightValid = boolValue(row[10]);
+    const std::optional<bool> imuValid = boolValue(row[11]);
 
     // if a column doesn't parse return nothing
     if (!tUs || !dt || !dsPar || !dsPerp || !dsLeft || !dsRight || !dTheta ||
-        !parValid || !perpValid || !imeValid || !imuValid) {
+        !parValid || !perpValid || !imeLeftValid || !imeRightValid || !imuValid) {
         return std::nullopt;
     }
 
@@ -486,7 +499,8 @@ std::optional<OdomInputs> inputsRecord(const std::vector<std::string>& row) {
     in.dTheta = *dTheta;
     in.parValid = *parValid;
     in.perpValid = *perpValid;
-    in.imeValid = *imeValid;
+    in.imeLeftValid = *imeLeftValid;
+    in.imeRightValid = *imeRightValid;
     in.imuValid = *imuValid;
 
     return in;

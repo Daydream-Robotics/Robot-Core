@@ -16,9 +16,9 @@
  * window of reports:
  * - the slope b is the period, a least-squares fit, so it follows the chip's oscillator. Reports read late, more than
  *   two poll periods above the earliest against the first fit, are left out of a second pass.
- * - the offset a is the median of the kept reports against that line. With a non-commensurate poll rate the guesses
- *   spread around the true time as the chip's reports drift through the poll period, so the median lands on it, and
- *   the few late reads left don't pull it. If the two clocks run in lockstep the guesses don't spread.
+ * - the offset a is the median of the kept reports against that line. The guesses spread evenly around the true time
+ *   while the chip's reports drift through the poll period, so the median lands on it, and the few late reads left
+ *   don't pull it. When the two clocks run in step the guesses don't spread, and no offset can do better than theirs.
  *
  * Each report's time is then the line at its n, never newer than the read that brought it.
  */

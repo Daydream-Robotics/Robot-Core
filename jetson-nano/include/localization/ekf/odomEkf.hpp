@@ -82,7 +82,7 @@ public:
     Cov covariance() const;
 
     /**
-     * @brief Sets the pose and zeroes the velocity (link reconnect). The odometry-frame origin is arbitrary.
+     * @brief Resets the pose and zeroes the velocity. The odometry-frame origin is arbitrary.
      *
      * @param pose New pose in the odometry frame.
      */
@@ -129,7 +129,8 @@ public:
      * @brief Motion between two times, composed from the per-cycle increments (for KISS-ICP).
      *
      * Treats cycles as independent when combining covariance, which is an approximation.
-     * Uses whole cycles, so the returned t0Us, t1Us are the span covered
+     * Uses whole cycles and truncates at any gap where consecutive increments are not contiguous,
+     * so the returned t0Us, t1Us are the contiguous span actually covered.
      *
      * @param t0Us Start time, Nano steady_clock (us).
      * @param t1Us End time, Nano steady_clock (us).
@@ -257,4 +258,5 @@ private:
     OdomHealth m_health; ///< returned by health()
     double m_prevVy = 0.0; ///< v_y at the end of the previous step (in/s)
     double m_accelY = 0.0; ///< |forward acceleration| over the previous step (in/s^2), used in the IME noise
+    bool m_omegaObserved = true; ///< whether an accepted row that depends on omega was applied in the last step
 };
