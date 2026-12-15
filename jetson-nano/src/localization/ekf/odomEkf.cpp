@@ -487,7 +487,8 @@ void OdomEkf::update(const Measurement& m) {
             if (m.src[i] == Measurement::PAR) {
                 parAccepted = true;
             }
-            if (m.src[i] == Measurement::IME_L || m.src[i] == Measurement::IME_R || m.src[i] == Measurement::IMU) {
+            // if the row depends on omega it observed omega, a tracking wheel does through its offset
+            if (m.H(i, 5) != 0.0) {
                 omegaObserved = true;
             }
         }

@@ -54,6 +54,9 @@ void FullEkf::setPose(const StampedPose& p) {
         m_tUs = p.tUs;
         // increments that started before this reset are dropped
         m_resetUs = p.tUs;
+        // the speed before the reset doesn't carry over
+        m_lastSpeed = 0.0;
+        m_lastTurnRate = 0.0;
         // start state as the first history entry, no motion led to it
         pushHistory(PoseIncrement{p.tUs, p.tUs, Pose{0.0, 0.0, 0.0}, Eigen::Matrix3d::Zero()});
 
@@ -101,11 +104,21 @@ void FullEkf::predict(const PoseIncrement& inc) {
             PoseIncrement bridged = inc;
             if (m_tUs != 0 && inc.t0Us > m_tUs) {
                 const double gapS = static_cast<double>(inc.t0Us - m_tUs) * 1e-6;
-                const double posVar = std::min(m_noise.recoveryP(0, 0), std::pow(gapS * ODOM_INPUT_MAX_SPEED, 2));
-                const double thVar = std::min(m_noise.recoveryP(2, 2), std::pow(gapS * ODOM_INPUT_MAX_OMEGA, 2));
+                // motion lost in the hole, the last speed held over it plus what acceleration could add
+                const double posSigma = m_lastSpeed * gapS + 0.5 * ODOM_EKF_ACCEL_SIGMA * gapS * gapS;
+                const double thSigma = m_lastTurnRate * gapS + 0.5 * ODOM_EKF_ANG_ACCEL_SIGMA * gapS * gapS;
+                const double posVar = std::min(m_noise.recoveryP(0, 0), posSigma * posSigma);
+                const double thVar = std::min(m_noise.recoveryP(2, 2), thSigma * thSigma);
                 bridged.cov(0, 0) += posVar;
                 bridged.cov(1, 1) += posVar;
                 bridged.cov(2, 2) += thVar;
+            }
+
+            // speed over this increment, for the next hole
+            const double dtS = static_cast<double>(inc.t1Us - inc.t0Us) * 1e-6;
+            if (dtS > 0.0) {
+                m_lastSpeed = std::hypot(inc.delta.x, inc.delta.y) / dtS;
+                m_lastTurnRate = std::abs(inc.delta.theta) / dtS;
             }
 
             // move the state forward one cycle

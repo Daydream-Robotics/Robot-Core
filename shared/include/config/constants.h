@@ -233,7 +233,7 @@ enum class DriveType {
 // process noise, how fast the velocities can change between cycles
 constexpr double ODOM_EKF_ACCEL_SIGMA = 600.0; // linear acceleration std dev (in/s^2)
 constexpr double ODOM_EKF_ANG_ACCEL_SIGMA = 200.0; // angular acceleration std dev (rad/s^2)
-constexpr double ODOM_EKF_OMEGA_DECAY_SEC = 0.1; // time constant omega decays toward 0 with when no IME or IMU row observed it the cycle before (s)
+constexpr double ODOM_EKF_OMEGA_DECAY_SEC = 0.1; // time constant omega decays toward 0 with when no accepted row depended on it the cycle before (s)
 constexpr double ODOM_EKF_MAX_DT = 0.1; // longer gap between cycles or since last step is a link stall (s), velocity uncertainty is reopened
 
 // measurement noise per row, sigma = SIGMA_PER_IN * |ds| + FLOOR (+ IME turn term)

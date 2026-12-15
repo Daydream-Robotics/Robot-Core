@@ -258,5 +258,5 @@ private:
     OdomHealth m_health; ///< returned by health()
     double m_prevVy = 0.0; ///< v_y at the end of the previous step (in/s)
     double m_accelY = 0.0; ///< |forward acceleration| over the previous step (in/s^2), used in the IME noise
-    bool m_omegaObserved = true; ///< whether an accepted IME or IMU row observed omega in the last step
+    bool m_omegaObserved = true; ///< whether an accepted row that depends on omega was applied in the last step
 };
