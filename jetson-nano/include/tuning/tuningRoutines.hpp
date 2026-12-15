@@ -55,7 +55,7 @@ bool tuneTrackingRepeat(TuningContext& ctx);
 
 /**
  * @brief Spins TUNING_SPIN_TURNS turns clockwise and back by the IMU heading at TUNING_SPIN_MV, braking at each
- * target and holding there by the IMU for TUNING_SPIN_HOLD_SEC.
+ * target for TUNING_SPIN_HOLD_SEC.
  *
  * Prints the IMU heading at each hold. The robot should be back on its start mark both times, how far off it
  * is shows the IMU's heading scale error. The log is also fit for the track width and the IMU against the wheels.
@@ -67,6 +67,11 @@ bool tuneSpin(TuningContext& ctx);
 
 /**
  * @brief Steps the drive through TUNING_SLIP_MV, straight and turning, so the IMEs can be fit against the tracking wheels.
+ *
+ * Each step starts at full voltage and drives out until the parallel wheel moves TUNING_SLIP_MAX_IN or
+ * TUNING_SLIP_STEP_SEC is up, then drives back to where it started, so the robot stays within about TUNING_SLIP_MAX_IN
+ * of its start. Each leg ramps down over TUNING_SLIP_STOP_SEC before it brakes. Straight legs keep the heading from
+ * the start and the robot turns back to it before each step.
  *
  * @param ctx What the routine drives and watches.
  * @return bool false if it stopped early.
@@ -101,6 +106,14 @@ bool tuneFwdRevStopGo(TuningContext& ctx);
  * @param ctx What the routine drives.
  */
 void stopDrive(TuningContext& ctx);
+
+/**
+ * @brief Brakes both drive sides with a 0 rpm command, which stops them in the drive groups' brake mode (BRAKE in the
+ * link config).
+ *
+ * @param ctx What the routine drives.
+ */
+void brakeDrive(TuningContext& ctx);
 
 /// @brief every tuning routine, in menu order
 extern const TuningRoutine TUNING_ROUTINES[];

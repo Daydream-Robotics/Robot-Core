@@ -68,8 +68,6 @@ std::optional<OdomInputs> OdomInputAdapter::convert(const SerialLink::Sample& sa
     };
     wheel(packets::PARALLEL_WHEEL_SLOT, PARALLEL_TRACKING_WHEEL_DIAMETER, in.dsPar, in.parValid);
     wheel(packets::PERPENDICULAR_WHEEL_SLOT, PERPENDICULAR_TRACKING_WHEEL_DIAMETER, in.dsPerp, in.perpValid);
-    // flip the brain's perpendicular wheel sign, the EKF wants it positive along +X at heading 0
-    in.dsPerp = -in.dsPerp;
 
     // drive IMEs: output shaft rad -> wheel in, DiffDrive / HDrive left & right slots (XDrive slots are 45-deg pods)
     if constexpr (RobotDrive::MODE != kinematics::DriveMode::X) {

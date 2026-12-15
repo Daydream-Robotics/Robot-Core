@@ -1,8 +1,11 @@
 #pragma once
 
 // Robot device assignments shared by both ends of the link.
-constexpr int PARALLEL_TRACKING_WHEEL_PORT = 5;
-constexpr int PERPENDICULAR_TRACKING_WHEEL_PORT = 6;
+// tracking wheel ports, negative = reversed. set the signs so the parallel wheel counts up driving forward (+Y at
+// heading 0) and the perpendicular wheel counts up moving right (+X at heading 0)
+constexpr int PARALLEL_TRACKING_WHEEL_PORT = 6; // the wheel that rolls when the robot drives forward
+constexpr int PERPENDICULAR_TRACKING_WHEEL_PORT = -5; // the wheel that rolls when the robot moves sideways
+// drive ports, negative = reversed. positive voltage on both sides drives forward, the same front as the tracking wheels
 #define LEFT_DRIVE_WHEEL_PORTS {-10, -9, -8, 7}
 #define RIGHT_DRIVE_WHEEL_PORTS {1, 2, -3, 4}
 

@@ -16,17 +16,17 @@
 struct OdomInputs;
 
 /**
- * @brief Velocity output for the full EKF and the MPC.
+ * @brief Velocity estimate, for logging and comparing against the brain's omegaRadS. Not used by FullEkf or the MPC.
  */
 struct Twist {
     int64_t tUs = 0; ///< Nano steady_clock time (us)
     double v = 0.0; ///< forward speed (in/s)
-    double omega = 0.0; ///< turn rate (rad/s)
+    double omega = 0.0; ///< turn rate (rad/s), clockwise positive like Pose::theta (the MPC's w is counterclockwise positive)
     Eigen::Matrix2d cov = Eigen::Matrix2d::Zero(); ///< covariance of (v, omega), in²/s² and rad²/s²
 };
 
 /**
- * @brief Gate rejections and health flags for logging and the MPC.
+ * @brief Gate rejections and health flags, for logging and health checks.
  */
 struct OdomHealth {
     uint32_t rejectedPar = 0; ///< parallel wheel rows rejected, since startup
