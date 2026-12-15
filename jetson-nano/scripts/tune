@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# EKF tuning commands for the Nano, they work from any folder
+#   tune run                        start MPCController and save what it prints in logs/run_<time>.txt
+#   tune fit <routine> [closure in] fit the newest EKF log, e.g. tune fit spin or tune fit tracking_repeat 1.5
+#   tune turns                      count hand turns of the robot against the IMU (imu_turns)
+#   tune wheels                     show each tracking wheel and drive side while pushing the robot (wheel_check)
+#   tune build [target]             build MPCController, ekf_calib, imu_turns and wheel_check, or only the target
+#   tune install                    link this script into ~/.local/bin so tune works from anywhere
+set -e
+
+# jetson-nano folder of the checkout this script is in, also through the ~/.local/bin link
+dir="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+cd "$dir"
+
+# the newer cmake in ~/.local/bin if there is one, the build folder was set up with it
+cmakeBin=cmake
+if [ -x "$HOME/.local/bin/cmake" ]; then
+    cmakeBin="$HOME/.local/bin/cmake"
+fi
+
+usage() {
+    sed -n '2,8p' "$dir/scripts/tune" | sed 's/^# \{0,1\}//'
+}
+
+case "${1:-}" in
+    run)
+        mkdir -p logs
+        ./build/MPCController 2>&1 | tee "logs/run_$(date +%H%M%S).txt"
+        ;;
+    fit)
+        if [ -z "${2:-}" ]; then
+            echo "tune fit <imu_still|tracking_repeat|spin|ime_slip|latency> [closure in]"
+            exit 2
+        fi
+        shift
+        ./build/ekf_calib "$@"
+        ;;
+    turns)
+        ./build/imu_turns
+        ;;
+    wheels)
+        ./build/wheel_check
+        ;;
+    build)
+        targets="${2:-MPCController ekf_calib imu_turns wheel_check}"
+        for target in $targets; do
+            "$cmakeBin" --build build --target "$target" -j4
+        done
+        ;;
+    install)
+        mkdir -p "$HOME/.local/bin"
+        ln -sf "$dir/scripts/tune" "$HOME/.local/bin/tune"
+        echo "tune now runs $dir/scripts/tune"
+        ;;
+    *)
+        usage
+        exit 2
+        ;;
+esac

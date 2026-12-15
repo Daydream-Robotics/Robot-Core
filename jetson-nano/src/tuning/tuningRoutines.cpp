@@ -19,6 +19,11 @@ void stopDrive(TuningContext& ctx) {
     }
 }
 
+void brakeDrive(TuningContext& ctx) {
+    ctx.link.setGroup(ODOM_LEFT_GROUP, packets::GroupMode::VELOCITY, 0.0f);
+    ctx.link.setGroup(ODOM_RIGHT_GROUP, packets::GroupMode::VELOCITY, 0.0f);
+}
+
 namespace {
 
 /**
@@ -35,29 +40,34 @@ void driveTank(TuningContext& ctx, int leftMv, int rightMv) {
 }
 
 /**
- * @brief Drives at a voltage for a time, then stops.
+ * @brief Drives at a voltage for a time, then brakes.
  *
  * @param ctx What the routine drives and watches.
  * @param leftMv Left side voltage (mV).
  * @param rightMv Right side voltage (mV).
- * @param seconds How long to drive (s), 0 mV holds still.
+ * @param seconds How long to drive (s), 0 mV on both sides brakes the whole time.
  * @return bool false if ctx.over() turned true first.
  */
 bool driveFor(TuningContext& ctx, int leftMv, int rightMv, double seconds) {
     Ticker ticker(MPC_SAMPLE_PERIOD);
     const int ticks = static_cast<int>(seconds / MPC_SAMPLE_PERIOD);
 
-    // resend the voltage every tick until the time is up
+    // resend the voltage every tick until the time is up, if both sides are 0 mV brake instead
     for (int i = 0; i < ticks; ++i) {
         if (ctx.over()) {
             stopDrive(ctx);
             return false;
         }
-        driveTank(ctx, leftMv, rightMv);
+        if (leftMv == 0 && rightMv == 0) {
+            brakeDrive(ctx);
+        }
+        else {
+            driveTank(ctx, leftMv, rightMv);
+        }
         ticker.wait();
     }
 
-    stopDrive(ctx);
+    brakeDrive(ctx);
     return true;
 }
 
@@ -72,6 +82,15 @@ int64_t nowUs() {
 }
 
 /**
+ * @brief Time to read the IMU at, TUNING_IMU_READ_LAG_SEC before now so a late report is already in.
+ *
+ * @return int64_t Nano steady_clock time (us).
+ */
+int64_t readUs() {
+    return nowUs() - static_cast<int64_t>(TUNING_IMU_READ_LAG_SEC * 1e6);
+}
+
+/**
  * @class ImuTurn
  * @brief Adds up the IMU heading increments since it was made, without wrapping at 360 deg.
  */
@@ -80,25 +99,56 @@ public:
     /**
      * @param imu Heading increments to add up.
      */
-    explicit ImuTurn(const HeadingSource& imu) : m_imu(imu), m_lastUs(nowUs()) {}
+    explicit ImuTurn(const HeadingSource& imu) : m_imu(imu), m_lastUs(readUs()) {}
 
     /**
-     * @brief Adds the increment from the last update to now.
+     * @brief Adds the increment from the last update to TUNING_IMU_READ_LAG_SEC before now.
      *
      * @return bool false if the IMU has had no heading for TUNING_SPIN_IMU_GAP_SEC.
      */
     bool update() {
-        const int64_t now = nowUs();
-        const std::optional<double> step = m_imu.headingIncrement(m_lastUs, now);
+        const int64_t now = readUs();
+        const std::optional<double> step = m_imu.headingIncrement(m_lastUs, now, m_chain);
 
         // if there's no increment keep the last time so the next update covers the gap
         if (!step) {
+            m_fresh = false;
+            m_rateDegS = 0.0;
             return static_cast<double>(now - m_lastUs) * 1e-6 < TUNING_SPIN_IMU_GAP_SEC;
+        }
+
+        // turn rate from this increment, smoothed by TUNING_SPIN_RATE_ALPHA
+        const double dtSec = static_cast<double>(now - m_lastUs) * 1e-6;
+        if (dtSec > 0.0) {
+            const double rateDegS = *step * 180.0 / M_PI / dtSec;
+            m_rateDegS += TUNING_SPIN_RATE_ALPHA * (rateDegS - m_rateDegS);
         }
 
         m_turnedRad += *step;
         m_lastUs = now;
+        m_fresh = true;
         return true;
+    }
+
+    /**
+     * @brief Heading now, deg() carried forward over TUNING_IMU_READ_LAG_SEC at the smoothed turn rate when fresh.
+     *
+     * @return double Predicted heading turned since this was made, CW+ (deg), or deg() during an IMU gap.
+     */
+    double nowDeg() const {
+        if (!m_fresh) {
+            return deg();
+        }
+        return deg() + m_rateDegS * TUNING_IMU_READ_LAG_SEC;
+    }
+
+    /**
+     * @brief Whether the last update() added an increment.
+     *
+     * @return bool false while the IMU has no heading, deg() is then from before the gap.
+     */
+    bool fresh() const {
+        return m_fresh;
     }
 
     /**
@@ -114,50 +164,20 @@ private:
     const HeadingSource& m_imu; ///< heading increments
     int64_t m_lastUs; ///< end of the last increment added (us)
     double m_turnedRad = 0.0; ///< heading turned so far, CW+ (rad)
+    bool m_fresh = false; ///< the last update() added an increment
+    double m_rateDegS = 0.0; ///< smoothed turn rate, CW+ (deg/s)
+    HeadingSource::Chain m_chain; ///< this turn's last heading answer, so its increments add up exactly
 };
 
 /**
- * @brief Brakes both drive sides by holding them at 0 rpm with the motors' own velocity control.
- *
- * @param ctx What the routine drives.
- */
-void brakeDrive(TuningContext& ctx) {
-    ctx.link.setGroup(ODOM_LEFT_GROUP, packets::GroupMode::VELOCITY, 0.0f);
-    ctx.link.setGroup(ODOM_RIGHT_GROUP, packets::GroupMode::VELOCITY, 0.0f);
-}
-
-/**
- * @brief Brakes both drive sides for a time, resending the brake every tick.
- *
- * @param ctx What the routine drives and watches.
- * @param seconds How long to brake (s).
- * @return bool false if ctx.over() turned true first.
- */
-bool brakeFor(TuningContext& ctx, double seconds) {
-    Ticker ticker(MPC_SAMPLE_PERIOD);
-    const int ticks = static_cast<int>(seconds / MPC_SAMPLE_PERIOD);
-
-    for (int i = 0; i < ticks; ++i) {
-        if (ctx.over()) {
-            stopDrive(ctx);
-            return false;
-        }
-        brakeDrive(ctx);
-        ticker.wait();
-    }
-    return true;
-}
-
-/**
- * @brief Holds the robot at a heading for a time, steering back by the IMU and braking once it's close.
+ * @brief Brakes the drive for a time while turn keeps adding up the IMU heading.
  *
  * @param ctx What the routine drives and watches.
  * @param turn Heading turned so far.
- * @param targetDeg Heading to hold, in turn's frame, CW+ (deg).
- * @param seconds How long to hold (s).
+ * @param seconds How long to brake (s).
  * @return bool false if ctx.over() turned true or the IMU stopped giving a heading.
  */
-bool holdHeading(TuningContext& ctx, ImuTurn& turn, double targetDeg, double seconds) {
+bool brakeHold(TuningContext& ctx, ImuTurn& turn, double seconds) {
     Ticker ticker(MPC_SAMPLE_PERIOD);
     const int ticks = static_cast<int>(seconds / MPC_SAMPLE_PERIOD);
 
@@ -168,21 +188,82 @@ bool holdHeading(TuningContext& ctx, ImuTurn& turn, double targetDeg, double sec
         }
         if (!turn.update()) {
             stopDrive(ctx);
-            std::cout << "Spin: the IMU stopped giving a heading" << std::endl;
+            std::cout << "Spin: the IMU had no heading for " << TUNING_SPIN_IMU_GAP_SEC << " s" << std::endl;
+            return false;
+        }
+        brakeDrive(ctx);
+        ticker.wait();
+    }
+    return true;
+}
+
+/**
+ * @brief A straight leg's voltage some ticks after it started, ramped up from 0 over TUNING_STRAIGHT_RAMP_SEC.
+ *
+ * @param mv Voltage after the ramp (mV).
+ * @param tick Ticks of MPC_SAMPLE_PERIOD since the leg started.
+ * @return int Voltage for this tick (mV).
+ */
+int rampedMv(int mv, int tick) {
+    const double share = std::min(1.0, (tick + 1) * MPC_SAMPLE_PERIOD / TUNING_STRAIGHT_RAMP_SEC);
+    return static_cast<int>(mv * share);
+}
+
+/**
+ * @brief Drives both sides at one voltage, steering by the IMU to keep a heading.
+ *
+ * @param ctx What the routine drives.
+ * @param turn Heading turned so far, updated by the caller this tick.
+ * @param holdDeg Heading to keep, in turn's frame, CW+ (deg).
+ * @param mv Voltage of both sides before steering (mV).
+ */
+void driveStraight(TuningContext& ctx, const ImuTurn& turn, double holdDeg, int mv) {
+    // left more turns clockwise, so a heading short of holdDeg adds to the left side, clamped to TUNING_STRAIGHT_MAX_MV
+    const double steerMv = std::clamp((holdDeg - turn.nowDeg()) * TUNING_STRAIGHT_KP,
+                                      -static_cast<double>(TUNING_STRAIGHT_MAX_MV),
+                                      static_cast<double>(TUNING_STRAIGHT_MAX_MV));
+    driveTank(ctx, static_cast<int>(mv + steerMv), static_cast<int>(mv - steerMv));
+}
+
+/**
+ * @brief Drives for a time while turn keeps adding up the IMU heading, then brakes. Equal voltages on both sides
+ * drive straight, holding a heading.
+ *
+ * @param ctx What the routine drives and watches.
+ * @param turn Heading turned so far.
+ * @param leftMv Left side voltage (mV).
+ * @param rightMv Right side voltage (mV).
+ * @param seconds How long to drive (s), 0 mV on both sides brakes the whole time.
+ * @param holdDeg Heading a straight leg keeps, in turn's frame, CW+ (deg), the heading at the start if left out.
+ * @param ramp Whether a straight leg ramps its voltage up over TUNING_STRAIGHT_RAMP_SEC, false starts at full voltage.
+ * @return bool false if ctx.over() turned true or the IMU stopped giving a heading.
+ */
+bool driveImu(TuningContext& ctx, ImuTurn& turn, int leftMv, int rightMv, double seconds,
+              std::optional<double> holdDeg = std::nullopt, bool ramp = true) {
+    Ticker ticker(MPC_SAMPLE_PERIOD);
+    const int ticks = static_cast<int>(seconds / MPC_SAMPLE_PERIOD);
+    const double keepDeg = holdDeg.value_or(turn.deg());
+
+    for (int i = 0; i < ticks; ++i) {
+        if (ctx.over()) {
+            stopDrive(ctx);
+            return false;
+        }
+        if (!turn.update()) {
+            stopDrive(ctx);
+            std::cout << "Tuning: the IMU had no heading for " << TUNING_SPIN_IMU_GAP_SEC << " s" << std::endl;
             return false;
         }
 
-        // if the heading is within TUNING_SPIN_HOLD_TOL_DEG brake, otherwise steer back, left forward turns clockwise
-        const double errorDeg = targetDeg - turn.deg();
-        if (std::abs(errorDeg) <= TUNING_SPIN_HOLD_TOL_DEG) {
+        // if both sides are 0 mV brake, if they're equal drive straight ramping up, otherwise drive them as given
+        if (leftMv == 0 && rightMv == 0) {
             brakeDrive(ctx);
         }
+        else if (leftMv == rightMv) {
+            driveStraight(ctx, turn, keepDeg, ramp ? rampedMv(leftMv, i) : leftMv);
+        }
         else {
-            const double mv = std::clamp(std::abs(errorDeg) * TUNING_SPIN_HOLD_KP,
-                                         static_cast<double>(TUNING_SPIN_HOLD_MIN_MV),
-                                         static_cast<double>(TUNING_SPIN_HOLD_MAX_MV));
-            const int signedMv = static_cast<int>(std::copysign(mv, errorDeg));
-            driveTank(ctx, signedMv, -signedMv);
+            driveTank(ctx, leftMv, rightMv);
         }
         ticker.wait();
     }
@@ -220,8 +301,15 @@ bool spinTo(TuningContext& ctx, ImuTurn& turn, double targetDeg) {
         }
         if (!turn.update()) {
             stopDrive(ctx);
-            std::cout << "Spin: the IMU stopped giving a heading" << std::endl;
+            std::cout << "Spin: the IMU had no heading for " << TUNING_SPIN_IMU_GAP_SEC << " s" << std::endl;
             return false;
+        }
+
+        // if the IMU has no heading right now brake and wait for it
+        if (!turn.fresh()) {
+            brakeDrive(ctx);
+            ticker.wait();
+            continue;
         }
 
         // if the IMU turns the other way by more than TUNING_SPIN_SLOW_DEG stop
@@ -231,9 +319,9 @@ bool spinTo(TuningContext& ctx, ImuTurn& turn, double targetDeg) {
             return false;
         }
 
-        // if the target is reached brake
-        const double remainingDeg = (targetDeg - turn.deg()) * dir;
-        if (remainingDeg <= 0.0) {
+        // if the predicted heading now is within TUNING_SPIN_STOP_LEAD_DEG of the target brake, it slides the rest
+        const double remainingDeg = (targetDeg - turn.nowDeg()) * dir;
+        if (remainingDeg <= TUNING_SPIN_STOP_LEAD_DEG) {
             brakeDrive(ctx);
             return true;
         }
@@ -278,20 +366,29 @@ std::optional<WheelReading> parWheel(TuningContext& ctx) {
 }
 
 /**
- * @brief Drives backward until the parallel tracking wheel is back at a reading, slowing for the last TUNING_TRACKING_SLOW_IN.
+ * @brief Drives backward until the parallel tracking wheel is TUNING_BACK_STOP_LEAD_IN from a reading, slowing for the last
+ * TUNING_TRACKING_SLOW_IN, then brakes for TUNING_BACK_BRAKE_SEC. Steers by the IMU to keep a heading.
  *
  * @param ctx What the routine drives and watches.
+ * @param turn Heading turned so far.
+ * @param holdDeg Heading to keep, in turn's frame, CW+ (deg).
  * @param start Wheel reading to drive back to.
  * @param routine Routine name its messages start with, such as "Tracking".
- * @return bool false if ctx.over() turned true, the wheel reading was lost or it took longer than TUNING_TRACKING_TIMEOUT_SEC.
+ * @return bool false if ctx.over() turned true, the wheel reading or the IMU heading was lost or it took longer than
+ * TUNING_TRACKING_TIMEOUT_SEC.
  */
-bool driveBackTo(TuningContext& ctx, const WheelReading& start, const char* routine) {
+bool driveBackTo(TuningContext& ctx, ImuTurn& turn, double holdDeg, const WheelReading& start, const char* routine) {
     Ticker ticker(MPC_SAMPLE_PERIOD);
     const int maxTicks = static_cast<int>(TUNING_TRACKING_TIMEOUT_SEC / MPC_SAMPLE_PERIOD);
 
     for (int i = 0; i < maxTicks; ++i) {
         if (ctx.over()) {
             stopDrive(ctx);
+            return false;
+        }
+        if (!turn.update()) {
+            stopDrive(ctx);
+            std::cout << routine << ": the IMU had no heading for " << TUNING_SPIN_IMU_GAP_SEC << " s" << std::endl;
             return false;
         }
 
@@ -303,14 +400,13 @@ bool driveBackTo(TuningContext& ctx, const WheelReading& start, const char* rout
             return false;
         }
 
-        // if the wheel is back at the start reading stop
+        // if the wheel is within TUNING_BACK_STOP_LEAD_IN of the start reading brake for TUNING_BACK_BRAKE_SEC
         const double aheadIn = (now->rad - start.rad) * PARALLEL_TRACKING_WHEEL_DIAMETER / 2.0;
-        if (aheadIn <= 0.0) {
-            stopDrive(ctx);
-            return true;
+        if (aheadIn <= TUNING_BACK_STOP_LEAD_IN) {
+            return brakeHold(ctx, turn, TUNING_BACK_BRAKE_SEC);
         }
 
-        // full voltage until TUNING_TRACKING_SLOW_IN from the start reading, then slow
+        // full voltage until TUNING_TRACKING_SLOW_IN from the start reading, then slow, ramping up at the start
         int mv;
         if (aheadIn > TUNING_TRACKING_SLOW_IN) {
             mv = TUNING_DRIVE_MV;
@@ -318,13 +414,165 @@ bool driveBackTo(TuningContext& ctx, const WheelReading& start, const char* rout
         else {
             mv = TUNING_TRACKING_SLOW_MV;
         }
-        driveTank(ctx, -mv, -mv);
+        driveStraight(ctx, turn, holdDeg, -std::min(mv, rampedMv(TUNING_DRIVE_MV, i)));
         ticker.wait();
     }
 
     stopDrive(ctx);
     std::cout << routine << ": driving back took longer than " << TUNING_TRACKING_TIMEOUT_SEC << " s" << std::endl;
     return false;
+}
+
+/**
+ * @brief Turns in place to a heading by the IMU, then brakes.
+ *
+ * Turns at TUNING_FACE_KP per degree off, between TUNING_FACE_MIN_MV and TUNING_FACE_MAX_MV, until the predicted heading
+ * is within TUNING_FACE_TOL_DEG. If it isn't there after TUNING_FACE_TIMEOUT_SEC it brakes and says so.
+ *
+ * @param ctx What the routine drives and watches.
+ * @param turn Heading turned so far.
+ * @param targetDeg Heading to face, in turn's frame, CW+ (deg).
+ * @param routine Routine name its messages start with, such as "IME slip".
+ * @return bool false if ctx.over() turned true or the IMU stopped giving a heading.
+ */
+bool faceHeading(TuningContext& ctx, ImuTurn& turn, double targetDeg, const char* routine) {
+    Ticker ticker(MPC_SAMPLE_PERIOD);
+    const int maxTicks = static_cast<int>(TUNING_FACE_TIMEOUT_SEC / MPC_SAMPLE_PERIOD);
+
+    for (int i = 0; i < maxTicks; ++i) {
+        if (ctx.over()) {
+            stopDrive(ctx);
+            return false;
+        }
+        if (!turn.update()) {
+            stopDrive(ctx);
+            std::cout << routine << ": the IMU had no heading for " << TUNING_SPIN_IMU_GAP_SEC << " s" << std::endl;
+            return false;
+        }
+
+        // if the predicted heading is within TUNING_FACE_TOL_DEG of the target brake and stop
+        const double errDeg = targetDeg - turn.nowDeg();
+        if (std::abs(errDeg) <= TUNING_FACE_TOL_DEG) {
+            brakeDrive(ctx);
+            return true;
+        }
+
+        // voltage from how far off it is, a + error turns clockwise, left forward turns clockwise
+        const double mv = std::clamp(std::abs(errDeg) * TUNING_FACE_KP, static_cast<double>(TUNING_FACE_MIN_MV),
+                                     static_cast<double>(TUNING_FACE_MAX_MV));
+        const int signedMv = static_cast<int>(errDeg > 0.0 ? mv : -mv);
+        driveTank(ctx, signedMv, -signedMv);
+        ticker.wait();
+    }
+
+    brakeDrive(ctx);
+    std::cerr << routine << ": WARNING - didn't turn back to " << targetDeg << " deg in " << TUNING_FACE_TIMEOUT_SEC
+              << " s, continuing" << std::endl;
+    return true;
+}
+
+/**
+ * @brief Drives at full voltage from the first tick until the parallel tracking wheel reaches a distance from a reading
+ * or a time is up, then brakes. Equal voltages drive straight, holding a heading.
+ *
+ * The voltage ramps down to 0 over TUNING_SLIP_STOP_SEC before the brake, starting early enough from the wheel's speed
+ * that the wheel ends near the distance, so the robot doesn't tip braking from speed.
+ *
+ * @param ctx What the routine drives and watches.
+ * @param turn Heading turned so far.
+ * @param leftMv Left side voltage (mV).
+ * @param rightMv Right side voltage (mV).
+ * @param seconds Longest it drives (s).
+ * @param holdDeg Heading a straight leg keeps, in turn's frame, CW+ (deg).
+ * @param from Wheel reading the distance is counted from.
+ * @param stopIn Distance from from to stop at, + forward (in). The leg stops once the wheel gets there moving the
+ * way the voltages drive.
+ * @return bool false if ctx.over() turned true, the IMU stopped giving a heading or the wheel reading was lost.
+ */
+bool driveWheelTo(TuningContext& ctx, ImuTurn& turn, int leftMv, int rightMv, double seconds, double holdDeg,
+                  const WheelReading& from, double stopIn) {
+    Ticker ticker(MPC_SAMPLE_PERIOD);
+    const int ticks = static_cast<int>(seconds / MPC_SAMPLE_PERIOD);
+
+    const int rampTicks = std::max(1, static_cast<int>(TUNING_SLIP_STOP_SEC / MPC_SAMPLE_PERIOD));
+
+    // + if the voltages drive forward, - if backward
+    double dir;
+    if (leftMv + rightMv >= 0) {
+        dir = 1.0;
+    }
+    else {
+        dir = -1.0;
+    }
+
+    // wheel travel over the last SPEED_TICKS ticks for its speed, the wheel only updates every other tick
+    constexpr int SPEED_TICKS = 4;
+    std::vector<double> travelHistory;
+    // tick the ramp down started, -1 before it starts
+    int rampStart = -1;
+
+    for (int i = 0; i < ticks; ++i) {
+        if (ctx.over()) {
+            stopDrive(ctx);
+            return false;
+        }
+        if (!turn.update()) {
+            stopDrive(ctx);
+            std::cout << "IME slip: the IMU had no heading for " << TUNING_SPIN_IMU_GAP_SEC << " s" << std::endl;
+            return false;
+        }
+
+        // if the wheel reading is gone or restarted stop
+        const std::optional<WheelReading> now = parWheel(ctx);
+        if (!now || now->epoch != from.epoch) {
+            stopDrive(ctx);
+            std::cout << "IME slip: lost the parallel wheel reading" << std::endl;
+            return false;
+        }
+
+        // wheel travel from from and its speed over the last SPEED_TICKS ticks, + forward (in, in/s)
+        const double travelIn = (now->rad - from.rad) * PARALLEL_TRACKING_WHEEL_DIAMETER / 2.0;
+        travelHistory.push_back(travelIn);
+        double speedInS = 0.0;
+        if (travelHistory.size() > SPEED_TICKS) {
+            speedInS = (travelIn - travelHistory[travelHistory.size() - 1 - SPEED_TICKS]) /
+                       (SPEED_TICKS * MPC_SAMPLE_PERIOD);
+        }
+
+        // if the wheel already reached stopIn moving the way the voltages drive stop driving
+        if ((travelIn - stopIn) * dir >= 0.0) {
+            break;
+        }
+
+        // if the wheel would reach stopIn while ramping down or the time is nearly up start the ramp down
+        const double rampIn = speedInS * TUNING_SLIP_STOP_SEC / 2.0;
+        if (rampStart < 0 && ((travelIn + rampIn - stopIn) * dir >= 0.0 || i >= ticks - rampTicks)) {
+            rampStart = i;
+        }
+
+        // full voltage until the ramp down, then down to 0 over rampTicks
+        double share = 1.0;
+        if (rampStart >= 0) {
+            share = 1.0 - static_cast<double>(i - rampStart) / rampTicks;
+            if (share <= 0.0) {
+                break;
+            }
+        }
+        const int left = static_cast<int>(leftMv * share);
+        const int right = static_cast<int>(rightMv * share);
+
+        // if both sides are equal drive straight, otherwise drive them as given
+        if (left == right) {
+            driveStraight(ctx, turn, holdDeg, left);
+        }
+        else {
+            driveTank(ctx, left, right);
+        }
+        ticker.wait();
+    }
+
+    brakeDrive(ctx);
+    return true;
 }
 
 /**
@@ -371,7 +619,17 @@ bool imesMoved(const DriveImes& base, const DriveImes& now) {
 bool tuneImuStill(TuningContext& ctx) {
     // hold still for TUNING_IMU_STILL_SEC while the log records the IMU heading
     // fit: Allan variance of the heading -> ODOM_EKF_IMU_NOISE_DENSITY, ODOM_EKF_IMU_BIAS_SIGMA
-    return driveFor(ctx, 0, 0, TUNING_IMU_STILL_SEC);
+    // prints the time left every minute
+    double leftSec = TUNING_IMU_STILL_SEC;
+    while (leftSec > 0.0) {
+        std::cout << "IMU still: " << std::ceil(leftSec / 60.0) << " min left, keep the robot still" << std::endl;
+        const double chunkSec = std::min(leftSec, 60.0);
+        if (!driveFor(ctx, 0, 0, chunkSec)) {
+            return false;
+        }
+        leftSec -= chunkSec;
+    }
+    return true;
 }
 
 bool tuneTrackingRepeat(TuningContext& ctx) {
@@ -379,10 +637,12 @@ bool tuneTrackingRepeat(TuningContext& ctx) {
     // against the wheel travel -> ODOM_EKF_TRACKING_SIGMA_PER_IN, still jitter -> ODOM_EKF_TRACKING_SIGMA_FLOOR
     std::cout << std::fixed << std::setprecision(2);
 
-    // start from rest
-    if (!driveFor(ctx, 0, 0, TUNING_SETTLE_SEC)) {
+    // start from rest, braked, every leg keeps the heading from here
+    ImuTurn turn(ctx.imu);
+    if (!driveImu(ctx, turn, 0, 0, TUNING_SETTLE_SEC)) {
         return false;
     }
+    const double holdDeg = turn.deg();
 
     // the wheel reading every back leg returns to
     const std::optional<WheelReading> start = parWheel(ctx);
@@ -392,9 +652,9 @@ bool tuneTrackingRepeat(TuningContext& ctx) {
     }
 
     for (int leg = 1; leg <= TUNING_REPEATS; ++leg) {
-        // forward for TUNING_DRIVE_SEC, then settle
-        if (!driveFor(ctx, TUNING_DRIVE_MV, TUNING_DRIVE_MV, TUNING_DRIVE_SEC) ||
-            !driveFor(ctx, 0, 0, TUNING_SETTLE_SEC)) {
+        // forward for TUNING_DRIVE_SEC, then settle braked
+        if (!driveImu(ctx, turn, TUNING_DRIVE_MV, TUNING_DRIVE_MV, TUNING_DRIVE_SEC, holdDeg) ||
+            !driveImu(ctx, turn, 0, 0, TUNING_SETTLE_SEC)) {
             return false;
         }
         const std::optional<WheelReading> out = parWheel(ctx);
@@ -413,15 +673,25 @@ bool tuneTrackingRepeat(TuningContext& ctx) {
         }
 
         // back until the wheel reads its start again, then settle
-        if (!driveBackTo(ctx, *start, "Tracking") || !driveFor(ctx, 0, 0, TUNING_SETTLE_SEC)) {
+        if (!driveBackTo(ctx, turn, holdDeg, *start, "Tracking") || !driveImu(ctx, turn, 0, 0, TUNING_SETTLE_SEC)) {
             return false;
         }
-        std::cout << "Tracking: leg " << leg << " of " << TUNING_REPEATS << ", out " << outIn << " in and back" << std::endl;
+
+        // where the wheel stopped against its start reading, - is past it, and how far the heading is off
+        const std::optional<WheelReading> back = parWheel(ctx);
+        if (!back || back->epoch != start->epoch) {
+            std::cout << "Tracking: lost the parallel wheel reading" << std::endl;
+            return false;
+        }
+        const double endIn = (back->rad - start->rad) * PARALLEL_TRACKING_WHEEL_DIAMETER / 2.0;
+        std::cout << "Tracking: leg " << leg << " of " << TUNING_REPEATS << ", out " << outIn << " in and back, stopped "
+                  << endIn << " in from the start reading (- past it), heading " << turn.deg() - holdDeg
+                  << " deg off (+ clockwise)" << std::endl;
     }
 
     std::cout << "Tracking: done, measure how far the robot is from its start mark along the drive direction, "
               << "+ if it's ahead of the mark and - if it's behind, then run "
-              << "ekf_calib tracking_repeat <logDir> --closure-in <that distance>" << std::endl;
+              << "tune fit tracking_repeat <that distance>" << std::endl;
     std::cout << std::defaultfloat;
     return true;
 }
@@ -434,32 +704,29 @@ bool tuneSpin(TuningContext& ctx) {
     std::cout << std::fixed << std::setprecision(2);
 
     // start from rest at the start heading
-    if (!holdHeading(ctx, turn, 0.0, TUNING_SETTLE_SEC)) {
+    if (!brakeHold(ctx, turn, TUNING_SETTLE_SEC)) {
         return false;
     }
 
-    // clockwise to TUNING_SPIN_TURNS turns, then hold there by the IMU so the start mark can be checked
+    // clockwise to TUNING_SPIN_TURNS turns, then brake there so the start mark can be checked
     if (!spinTo(ctx, turn, turnsDeg)) {
         return false;
     }
-    std::cout << "Spin: clockwise done, the IMU turned " << turn.deg() << " deg of " << turnsDeg
-              << ", holding at " << turnsDeg << " deg for " << TUNING_SPIN_HOLD_SEC
-              << " s, check the robot against its start mark" << std::endl;
-    if (!holdHeading(ctx, turn, turnsDeg, TUNING_SPIN_HOLD_SEC)) {
+    if (!brakeHold(ctx, turn, TUNING_SPIN_HOLD_SEC)) {
         return false;
     }
-    std::cout << "Spin: hold done, the IMU says " << turn.deg() << " deg" << std::endl;
+    std::cout << "Spin: clockwise done, the IMU says " << turn.deg() << " deg, " << turn.deg() - turnsDeg
+              << " deg from the start mark (+ past it), check the robot against the mark" << std::endl;
 
-    // counterclockwise back to 0, then hold again
+    // counterclockwise back to 0, then brake again
     if (!spinTo(ctx, turn, 0.0)) {
         return false;
     }
-    std::cout << "Spin: counterclockwise done, the IMU is at " << turn.deg() << " deg from the start, holding at 0 deg for "
-              << TUNING_SPIN_HOLD_SEC << " s, check the robot against its start mark" << std::endl;
-    if (!holdHeading(ctx, turn, 0.0, TUNING_SPIN_HOLD_SEC)) {
+    if (!brakeHold(ctx, turn, TUNING_SPIN_HOLD_SEC)) {
         return false;
     }
-    std::cout << "Spin: hold done, the IMU says " << turn.deg() << " deg" << std::endl;
+    std::cout << "Spin: counterclockwise done, the IMU says " << turn.deg()
+              << " deg from the start mark (- past it), check the robot against the mark" << std::endl;
     stopDrive(ctx);
     std::cout << std::defaultfloat;
     return true;
@@ -467,27 +734,54 @@ bool tuneSpin(TuningContext& ctx) {
 
 bool tuneImeSlip(TuningContext& ctx) {
     // fit: IME travel against the tracking wheels and IMU per cycle -> ODOM_EKF_IME_SIGMA_PER_IN, _PER_OMEGA, _PER_ACCEL, _FLOOR
+    // every leg starts at full voltage and ramps down before it brakes, settles brake
+    // straight legs keep the heading from the start, each pair turns back to it first
+    ImuTurn turn(ctx.imu);
+    if (!driveImu(ctx, turn, 0, 0, TUNING_SETTLE_SEC)) {
+        return false;
+    }
+    const double holdDeg = turn.deg();
+
     for (const int mv : TUNING_SLIP_MV) {
-        // straight from rest out and back, then an arc with the right side at half voltage out and back
-        const int legs[4][2] = {{mv, mv}, {-mv, -mv}, {mv, mv / 2}, {-mv, -mv / 2}};
-        for (const auto& leg : legs) {
-            if (!driveFor(ctx, 0, 0, TUNING_SETTLE_SEC) ||
-                !driveFor(ctx, leg[0], leg[1], TUNING_SLIP_STEP_SEC)) {
+        // straight out and back, then an arc with the right side at half voltage out and back
+        const int pairs[2][2] = {{mv, mv}, {mv, mv / 2}};
+        for (const auto& pair : pairs) {
+            if (!faceHeading(ctx, turn, holdDeg, "IME slip") || !driveImu(ctx, turn, 0, 0, TUNING_SETTLE_SEC)) {
+                return false;
+            }
+
+            // the wheel reading this pair starts from
+            const std::optional<WheelReading> start = parWheel(ctx);
+            if (!start) {
+                std::cout << "IME slip: no parallel wheel reading" << std::endl;
+                return false;
+            }
+
+            // out until the wheel moved TUNING_SLIP_MAX_IN or TUNING_SLIP_STEP_SEC is up, then back to the start reading
+            if (!driveWheelTo(ctx, turn, pair[0], pair[1], TUNING_SLIP_STEP_SEC, holdDeg, *start, TUNING_SLIP_MAX_IN) ||
+                !driveImu(ctx, turn, 0, 0, TUNING_SETTLE_SEC) ||
+                !driveWheelTo(ctx, turn, -pair[0], -pair[1], 2.0 * TUNING_SLIP_STEP_SEC, holdDeg, *start, 0.0)) {
                 return false;
             }
         }
         std::cout << "IME slip: " << mv << " mV done" << std::endl;
     }
-    return driveFor(ctx, 0, 0, TUNING_SETTLE_SEC);
+    return driveImu(ctx, turn, 0, 0, TUNING_SETTLE_SEC);
 }
 
 bool tuneLatency(TuningContext& ctx) {
     // fit: gap from sending a voltage to the first sample that shows the wheels moving -> EKF_POSE_MAX_AGE_US, EKF_STALE_US
     std::vector<int64_t> gaps;
+    // every step keeps the heading the robot starts at
+    ImuTurn turn(ctx.imu);
+    std::optional<double> holdDeg;
     for (int step = 0; step < TUNING_LATENCY_STEPS; ++step) {
-        // start each step from rest
-        if (!driveFor(ctx, 0, 0, TUNING_SETTLE_SEC)) {
+        // start each step from rest, braked
+        if (!driveImu(ctx, turn, 0, 0, TUNING_SETTLE_SEC)) {
             return false;
+        }
+        if (!holdDeg) {
+            holdDeg = turn.deg();
         }
         const std::optional<SerialLink::Sample> before = ctx.link.latestSample();
         const DriveImes base = before ? driveImes(*before) : DriveImes{};
@@ -513,7 +807,12 @@ bool tuneLatency(TuningContext& ctx) {
                 stopDrive(ctx);
                 return false;
             }
-            driveTank(ctx, TUNING_LATENCY_MV, TUNING_LATENCY_MV);
+            if (!turn.update()) {
+                stopDrive(ctx);
+                std::cout << "Latency: the IMU had no heading for " << TUNING_SPIN_IMU_GAP_SEC << " s" << std::endl;
+                return false;
+            }
+            driveStraight(ctx, turn, *holdDeg, TUNING_LATENCY_MV);
             ticker.wait();
 
             const std::optional<SerialLink::Sample> s = ctx.link.latestSample();
@@ -523,8 +822,8 @@ bool tuneLatency(TuningContext& ctx) {
         }
 
         // drive a little further, then brake
-        if (!driveFor(ctx, TUNING_LATENCY_MV, TUNING_LATENCY_MV, TUNING_LATENCY_DRIVE_SEC) ||
-            !brakeFor(ctx, TUNING_LATENCY_BRAKE_SEC)) {
+        if (!driveImu(ctx, turn, TUNING_LATENCY_MV, TUNING_LATENCY_MV, TUNING_LATENCY_DRIVE_SEC, holdDeg, false) ||
+            !driveImu(ctx, turn, 0, 0, TUNING_LATENCY_BRAKE_SEC)) {
             return false;
         }
 
@@ -541,7 +840,7 @@ bool tuneLatency(TuningContext& ctx) {
         }
 
         // back until the parallel wheel reads what it did before the step
-        if (!driveBackTo(ctx, *home, "Latency")) {
+        if (!driveBackTo(ctx, turn, *holdDeg, *home, "Latency")) {
             return false;
         }
 

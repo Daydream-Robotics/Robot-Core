@@ -308,7 +308,7 @@ void OdomEkf::predict(double dt) {
     const double omega = m_s[5];
 
     // if no applied row observed omega last cycle, decay omega toward 0 so an unobserved spin doesn't coast forever
-    const double omegaDecay = m_omegaObserved ? 1.0 : std::exp(-dt / 0.1);
+    const double omegaDecay = m_omegaObserved ? 1.0 : std::exp(-dt / ODOM_EKF_OMEGA_DECAY_SEC);
     const double omegaEff = omega * omegaDecay;
 
     // heading halfway through the cycle, makes the straight step match the arc
@@ -475,9 +475,9 @@ void OdomEkf::update(const Measurement& m) {
         const double sII = hRow.dot(PHt.col(i)) + m.R(i, i);
         // innovation in its own standard deviations (squared)
         const double d2 = nuI * nuI / sII;
-        // PAR/PERP are exempt from the constant-velocity gate (already speed-checked) so sudden shoves aren't dropped
-        const bool isTracking = (m.src[i] == Measurement::PAR || m.src[i] == Measurement::PERP);
-        const bool kept = isTracking || d2 <= ODOM_EKF_ROW_GATE;
+        // every row is gated, tracking wheels too: a stale wheel reads 0 while moving, and the speed check can't catch
+        // that. a hard shove is covered by ODOM_EKF_ACCEL_SIGMA in the process noise
+        const bool kept = d2 <= ODOM_EKF_ROW_GATE;
 
         // offered and rejected counts for this row's source
         countRow(m.src[i], kept);
@@ -487,7 +487,8 @@ void OdomEkf::update(const Measurement& m) {
             if (m.src[i] == Measurement::PAR) {
                 parAccepted = true;
             }
-            if (m.src[i] == Measurement::IME_L || m.src[i] == Measurement::IME_R || m.src[i] == Measurement::IMU) {
+            // if the row depends on omega it observed omega, a tracking wheel does through its offset
+            if (m.H(i, 5) != 0.0) {
                 omegaObserved = true;
             }
         }

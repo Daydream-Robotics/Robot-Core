@@ -58,7 +58,10 @@ int main() {
     // runs autonRoutine() (src/autonomous/routine.cpp), reseeds main_ekf_ at the start pose when each auton starts,
     // or runs an armed tuning routine instead. the BNO085's heading change is only read by step::measureTrackWidth()
     Autonomous autonomous(pathFollower, mechanisms, link, paths, pathFlags, autonRoutine(), ekfLoop.resetCallback(),
-                          [&imu](int64_t t0Us, int64_t t1Us) { return imu.headingIncrement(t0Us, t1Us); }, &tuning);
+                          [&imu, chain = HeadingSource::Chain{}](int64_t t0Us, int64_t t1Us) mutable {
+                              return imu.headingIncrement(t0Us, t1Us, chain);
+                          },
+                          &tuning);
 
     installShutdownHandlers();
     if (!link.startWithRetry(shutdownRequested)) {

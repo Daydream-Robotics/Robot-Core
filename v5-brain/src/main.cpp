@@ -38,12 +38,16 @@ void competition_initialize() {}
 void autonomous() {
     // the Nano runs the paths: it reads STATE from the link and drives through COMMAND
     drivetrain.stop();
+    // the drive brakes when the Nano stops it, the same mode as the link config's drive groups
+    drivetrain.setBrakeMode(pros::E_MOTOR_BRAKE_BRAKE);
     nanoLink.setNanoControl(true);
 }
 
 void opcontrol() {
     // the brain drives in driver control, so the link stops applying the Nano's commands
     nanoLink.setNanoControl(false);
+    // the drive coasts
+    drivetrain.setBrakeMode(pros::E_MOTOR_BRAKE_COAST);
 
     // an auton that just ended ran the armed routine, so the next one runs the paths
     tuningMenu::disarm();

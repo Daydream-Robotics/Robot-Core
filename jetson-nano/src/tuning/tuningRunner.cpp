@@ -100,5 +100,18 @@ bool TuningRunner::run(TuningId id, std::function<bool()> over) {
     stopDrive(ctx);
 
     std::cout << "Tuning: " << name << (finished ? " done" : " stopped early") << std::endl;
+
+    // if it finished and ekf_calib fits it with only the log say how, tracking_repeat prints its own with the distance
+    if (finished && id != TuningId::TRACKING_REPEAT && id != TuningId::FWD_REV_STOP_GO) {
+        std::cout << "Tuning: stop MPCController (Ctrl+C) and run: tune fit " << name << std::endl;
+    }
+
+    // brake until the brain is disabled or the link drops
+    std::cout << "Tuning: braking until the robot is disabled" << std::endl;
+    Ticker ticker(MPC_SAMPLE_PERIOD);
+    while (!routineOver()) {
+        brakeDrive(ctx);
+        ticker.wait();
+    }
     return finished;
 }

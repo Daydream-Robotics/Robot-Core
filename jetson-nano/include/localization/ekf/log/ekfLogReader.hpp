@@ -106,6 +106,8 @@ public:
      * @return std::optional<double> Logged answer, nothing if it was nothing or the interval wasn't logged.
      */
     std::optional<double> headingIncrement(int64_t t0Us, int64_t t1Us) const override;
+    // logged answers don't change, so the chained overload just looks the interval up
+    using HeadingSource::headingIncrement;
 
     /**
      * @brief Intervals asked for that weren't in the log, a sign the replay diverged from the robot.

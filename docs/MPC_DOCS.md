@@ -2,7 +2,7 @@
 The MPC runs entirely on the Nano. The brain is only an I/O server on the serial link (see SERIAL_PROTOCOL.md): every 10 ms it sends `STATE` (drive group speeds, battery voltage, status bits) and applies the Nano's `COMMAND`.
 
 Each 20 ms (`MPC_SAMPLE_PERIOD`) during an enabled autonomous period, `Autonomous::run()` (jetson-nano/src/autonomous/autonomous.cpp) steps the `PathFollower`, which:
-1. reads the latest `SerialLink::Sample` and the robot pose from `latestPose()`
+1. reads the latest `SerialLink::Sample` and the robot pose from `EkfLoop::latestPose()` (passed in as `ekfLoop.poseSource()` in jetson-nano/src/main.cpp)
 2. converts the drive group speeds from motor output shaft to wheel (`× DRIVE_GEAR_RATIO`)
 3. predicts the wheel speeds and pose to when the command will apply (`MotionController::predict()`): the speeds are as old as the sample, the pose is as old as its `main_ekf_` stamp (`DriveState::poseAge`), and the command goes out with the brain's next state, `MPC_COMMAND_DELAY` later. The MPC does this with its motor model and the voltage it last sent
 4. finds the closest point on the path, searching at most `PATH_SEARCH_AHEAD` past the last progress
@@ -63,7 +63,7 @@ All MPC constants are in shared/include/config/constants.h: the `[MPC]` section 
 1. Get the motor model a and b (the old brain-side `MPCSerial::identifyMotorModel()` is in archive/v5-brain/src/motion/control/mpcSerial.cpp) and set MPC_MOTOR_A and MPC_MOTOR_B
 2. Check DRIVE_WHEEL_DIAMETER_INCHES, TRACK_WIDTH and DRIVE_GEAR_RATIO
 3. If wanted change MPC_P_X, MPC_P_Y, MPC_P_THETA, MPC_Q_U, MPC_Q_ZERO_MULT, MPC_Q_FINAL_MULT, MPC_P_FINAL_MULT, MPC_DELTA_U_MAX, MPC_DELTA_U_MIN, and the reference limits MPC_A_MAX, MPC_A_LAT_MAX, MPC_REF_MAX_LAG_IN, MPC_REF_REPLAN_DV (tuning steps below)
-4. Connect the pose source: make latestPose() in jetson-nano/src/main.cpp return the EKF's latest pose (frame above)
+4. Pose source: done (#191). jetson-nano/src/main.cpp passes `ekfLoop.poseSource()` to the `PathFollower`, which returns `main_ekf_`'s pose (frame above), see State input below
 5. read over jetson-nano/README.md to set up the Nano, copy over jetson-nano/ and shared/ (or clone the repo there) and build
 6. set the link and path file in the `[NANO]` section of shared/include/config/constants.h, then run `./build/MPCController` on the Nano
 7. the brain starts its SerialLink in `initialize()` and hands the drive to the Nano in `autonomous()`; the Nano drives during autonomous

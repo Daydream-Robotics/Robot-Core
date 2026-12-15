@@ -16,9 +16,9 @@
  * window of reports:
  * - the slope b is the period, a least-squares fit, so it follows the chip's oscillator. Reports read late, more than
  *   two poll periods above the earliest against the first fit, are left out of a second pass.
- * - the offset a is the median of the kept reports against that line. With a non-commensurate poll rate the guesses
- *   spread around the true time as the chip's reports drift through the poll period, so the median lands on it, and
- *   the few late reads left don't pull it. If the two clocks run in lockstep the guesses don't spread.
+ * - the offset a is the median of the kept reports against that line. The guesses spread evenly around the true time
+ *   while the chip's reports drift through the poll period, so the median lands on it, and the few late reads left
+ *   don't pull it. When the two clocks run in step the guesses don't spread, and no offset can do better than theirs.
  *
  * Each report's time is then the line at its n, never newer than the read that brought it.
  */
@@ -32,7 +32,7 @@ public:
      * @param halfPollUs Half the read thread's poll period (us), the most a guess can be early. Reports more than four
      *                   times this above the earliest are treated as read late.
      * @param window Reports kept for the fit, at least 2.
-     * @param minSamples Reports needed before the fit is used, until then the guess is returned as it is.
+     * @param minSamples Reports needed before the fit is used, until then the guess is returned, held to at most readUs.
      */
     ImuClockSync(double nominalPeriodUs, int64_t halfPollUs, std::size_t window, std::size_t minSamples);
 
@@ -53,7 +53,7 @@ public:
      *
      * @param seq The report's 8-bit sequence number.
      * @param guessUs The driver's own time for it, from the poll-period guess (us), not clamped to readUs.
-     * @param readUs When the read that brought it finished (us).
+     * @param readUs When the read that brought it started (us), taken before the I2C transfer.
      * @return int64_t The report's time (us), at most readUs.
      */
     int64_t stamp(uint8_t seq, int64_t guessUs, int64_t readUs);
@@ -64,7 +64,9 @@ public:
     double periodUs() const { return m_periodUs; }
 
     /**
-     * @brief Reports missing from the sequence numbers since construction, summed over every gap.
+     * @brief Reports missing from the sequence numbers since construction, summed over the gaps the fit continued
+     *        across. A gap that restarts the fit (repeated or backwards sequence number, a step of 128 or more, or a
+     *        pause long enough for the number to wrap) is not counted.
      */
     uint32_t skippedReports() const { return m_skipped; }
 

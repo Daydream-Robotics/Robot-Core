@@ -101,13 +101,13 @@ namespace packets {
     }
 
     /**
-     * @brief one blue-cartridge, coasting drive group
+     * @brief one blue-cartridge drive group that brakes when stopped, the brain sets it back to coast in driver control
      *
      * @param ports smart ports, negative = reversed. 1–MAX_MOTORS of them
      * @return GroupCfg the group, with nMotors set from the port count
      */
     inline GroupCfg driveGroup(std::initializer_list<int8_t> ports) {
-        return motorGroup(ports, Gearset::BLUE, BrakeMode::COAST);
+        return motorGroup(ports, Gearset::BLUE, BrakeMode::BRAKE);
     }
 
     /**
@@ -178,9 +178,10 @@ namespace packets {
             writer.put(group);
         }
 
-        // tracking wheels, in slot order
-        writer.put(RotationCfg{PARALLEL_TRACKING_WHEEL_PORT, 0});
-        writer.put(RotationCfg{PERPENDICULAR_TRACKING_WHEEL_PORT, 0});
+        // tracking wheels, in slot order, a negative port is sent as the port with the reversed bit
+        for (const int port : {PARALLEL_TRACKING_WHEEL_PORT, PERPENDICULAR_TRACKING_WHEEL_PORT}) {
+            writer.put(RotationCfg{static_cast<uint8_t>(port < 0 ? -port : port), port < 0 ? uint8_t{1} : uint8_t{0}});
+        }
 
         // configId (byte 0) = CRC of everything after it
         uint16_t crc = SerialProtocol::crc16(config.data() + 1, config.size() - 1);
@@ -385,9 +386,11 @@ private:
         std::unique_ptr<pros::MotorGroup> motors; ///< the group's motors
         std::vector<double> lastPos; ///< per motor: last good position, degrees
         std::vector<bool> lastValid; ///< per motor: whether the last read worked
+        std::vector<bool> present; ///< per motor: plugged in at the last check, a motor that comes back is set up again
         double accumRad = 0; ///< averaged IME position since config, radians
+        bool counted = false; ///< at least one motor's change went into accumRad this tick
         double positionDeg = 0; ///< averaged IME position on the motors' own zero this tick, degrees, NaN if none read
-        bool missing = false; ///< a port has no motor. checked at config and every state
+        bool missing = false; ///< no port has a motor. checked at config and every state
         pros::MotorGears gears = pros::MotorGears::green; ///< cartridge, resent when a motor comes back
         pros::MotorBrake brake = pros::MotorBrake::coast; ///< brake mode, resent when a motor comes back
     };
