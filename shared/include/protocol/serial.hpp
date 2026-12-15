@@ -234,6 +234,16 @@ public:
     #endif
 
     #ifdef __v5_brain__
+    /// @brief what the brain has heard from the Nano, for the status screen
+    struct NanoHealth {
+        bool heard = false; ///< a valid frame came from the Nano since start()
+        uint32_t frameAgeMs = 0; ///< ms since the last valid frame from the Nano. 0 if none yet
+        bool haveStatus = false; ///< a status came from the Nano since start()
+        uint32_t statusAgeMs = 0; ///< ms since the last status. 0 if none yet
+        packets::NanoStatus status{}; ///< the last status
+        bool quiet = false; ///< driver control with the robot enabled, no state goes out so the Nano doesn't reply
+    };
+
     /**
      * @brief creates the link with nothing open until start()
      *
@@ -310,9 +320,28 @@ public:
      * @param id TuningId value. 0 = none, the Nano runs the paths
      */
     void setTuningId(uint8_t id);
+
+    /**
+     * @brief what the brain has heard from the Nano: when the last frame and status came, and the last status
+     *
+     * safe to call from any task
+     *
+     * @return NanoHealth the link and status ages and the last status
+     */
+    NanoHealth nanoHealth() const;
     #endif
 
     #ifdef __jetson_nano__
+    /**
+     * @brief sets the function that builds the status sent to the brain every NANO_STATUS_PERIOD_MS
+     *
+     * it runs on the writer thread right after a command goes out, so keep it short. safe to call at any time,
+     * and once it returns the old function isn't running and doesn't run again
+     *
+     * @param source returns the Nano's current status. empty (nullptr) sends no status
+     */
+    void setStatusSource(std::function<packets::NanoStatus()> source);
+
     /**
      * @brief sets a group's command. sent in every command until changed
      *
@@ -423,7 +452,7 @@ private:
         char text[packets::MAX_LOG_TEXT + 1] = {}; ///< text, +1 for vsnprintf's terminator
     };
 
-    /// @brief reader task: applies every config and command as it arrives
+    /// @brief reader task: applies every config and command as it arrives and stores each status
     void readerLoop();
 
     /// @brief writer task: every tick, checks the watchdog, samples, sends one log if queued, then state. in driver control only the log
@@ -545,6 +574,13 @@ private:
     std::array<LogEntry, LOG_QUEUE_SIZE> m_logQueue; ///< ring buffer of queued lines
     size_t m_logHead = 0; ///< index of the oldest queued line
     size_t m_logCount = 0; ///< lines queued
+
+    std::atomic<bool> m_heardNano{false}; ///< a valid frame came from the Nano since start()
+    std::atomic<uint32_t> m_nanoRxMs{0}; ///< when the last valid frame from the Nano arrived, pros::millis()
+    std::atomic<bool> m_haveStatus{false}; ///< a status came from the Nano since start()
+    std::atomic<uint32_t> m_statusRxMs{0}; ///< when the last status arrived, pros::millis()
+    std::atomic<uint8_t> m_statusFlags{0}; ///< NanoStatus::flags of the last status
+    std::atomic<uint8_t> m_statusImuAccuracy{0}; ///< NanoStatus::imuAccuracy of the last status
     #endif
 
     #ifdef __jetson_nano__
@@ -572,7 +608,7 @@ private:
     /// @brief reader thread: takes state and log, wakes the writer on each state
     void readerLoop();
 
-    /// @brief writer thread: after each state, waits GUARD_US and sends config or the latest command
+    /// @brief writer thread: after each state, waits GUARD_US and sends config or the latest command, then a status every NANO_STATUS_PERIOD_MS
     void writerLoop();
 
     /**
@@ -657,5 +693,9 @@ private:
     static constexpr std::size_t SENT_COMMANDS_MAX = 64; ///< sent commands kept until takeSentCommands()
     std::mutex m_sentMutex; ///< guards m_sent
     std::deque<SentCommand> m_sent; ///< commands sent since the last takeSentCommands(), oldest first
+
+    std::mutex m_statusMutex; ///< guards m_statusSource, held while it runs
+    std::function<packets::NanoStatus()> m_statusSource; ///< builds each status, empty = no status sent. see setStatusSource()
+    Clock::time_point m_lastStatusSent{}; ///< when the last status went out. writer only
     #endif
 };

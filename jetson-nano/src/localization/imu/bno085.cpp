@@ -196,6 +196,8 @@ bool BNO085::start() {
     
     invalidate();
     m_calibrationSaved = false;
+    m_saveAttempts = 0;
+    m_nextSaveCheck = 0;
 
     m_running = true;
 
@@ -326,6 +328,11 @@ void BNO085::checkSyncFaults(double seconds, uint32_t skippedNow, uint32_t clamp
 bool BNO085::resetAndConfigure() {
     using namespace std::chrono_literals;
 
+    // drop what the chip queued before this reset, like the reset complete from its power-on boot
+    Packet stale;
+    for (int i = 0; i < NANO_IMU_DRAIN_MAX_PACKETS && m_running && readPacket(stale) && !stale.payload.empty(); ++i) {
+    }
+
     // soft reset, retried for about 1s in case the chip is still booting and NAKs the write
     bool sent = false;
     for (int i = 0; i < 10 && !sent && m_running; ++i) {
@@ -342,6 +349,9 @@ bool BNO085::resetAndConfigure() {
         std::fprintf(stderr, "[bno085] no answer at 0x%02X, check wiring and that PS0/PS1 are low (I2C mode)\n", m_cfg.address);
         return false;
     }
+
+    // give the reset time to run so the wait below sees this reset's reset complete
+    std::this_thread::sleep_for(std::chrono::milliseconds(NANO_IMU_RESET_SETTLE_MS));
 
     // after booting, the chip sends its advertisement and then reset complete on the executable channel
     Packet p;
@@ -504,9 +514,16 @@ void BNO085::run() {
             checkSyncFaults(seconds, skippedNow, clampedNow);
 
             // the chip keeps calibration in its own flash, so the next boot starts calibrated
-            if (valid && m_cfg.saveCalibration && !m_calibrationSaved) {
-                m_calibrationSaved = true;
-                sendCommand(CMD_SAVE_DCD, {});
+            // if a save fails try again NANO_IMU_SAVE_RETRY_S later, up to NANO_IMU_SAVE_ATTEMPTS times
+            if (valid && m_cfg.saveCalibration && !m_calibrationSaved && m_saveAttempts < NANO_IMU_SAVE_ATTEMPTS &&
+                m_healthChecks >= m_nextSaveCheck) {
+                ++m_saveAttempts;
+                m_nextSaveCheck = m_healthChecks + NANO_IMU_SAVE_RETRY_S;
+                m_calibrationSaved = sendCommand(CMD_SAVE_DCD, {});
+                if (!m_calibrationSaved) {
+                    std::fprintf(stderr, "[bno085] calibration save didn't send, attempt %d of %d\n", m_saveAttempts,
+                                 NANO_IMU_SAVE_ATTEMPTS);
+                }
             }
         }
     }
@@ -520,6 +537,8 @@ void BNO085::recover() {
     }
     // headingIncrement() can't span the reset gap
     invalidate();
+    // save the calibration again once the chip is trusted again, NANO_IMU_SAVE_ATTEMPTS still caps the run
+    m_calibrationSaved = false;
 
     // reset and reconfigure, retrying up to NANO_IMU_RESET_ATTEMPTS times
     bool configured = false;
@@ -542,6 +561,7 @@ void BNO085::handlePacket(const Packet& p) {
                     m_health.chipResets++;
                 }
                 invalidate();
+                m_calibrationSaved = false;
                 m_reconfigure = true;
                 std::fprintf(stderr, "[bno085] chip reset itself, reconfiguring\n");
             }
@@ -559,8 +579,16 @@ void BNO085::handlePacket(const Packet& p) {
             }
             // the only command run() sends is the calibration save, R0 (byte 5) is its status
             if (p.payload[0] == COMMAND_RESPONSE && p.payload.size() >= 6 && p.payload[2] == CMD_SAVE_DCD) {
-                if (p.payload[5] != 0) {
-                    std::fprintf(stderr, "[bno085] calibration save failed, status %u\n", p.payload[5]);
+                if (p.payload[5] == 0) {
+                    std::fprintf(stderr, "[bno085] calibration saved to flash, attempt %d of %d\n", m_saveAttempts,
+                                 NANO_IMU_SAVE_ATTEMPTS);
+                }
+                else {
+                    // if the chip refused the save let run() try again
+                    m_calibrationSaved = false;
+                    std::fprintf(stderr, "[bno085] calibration save failed, status %u, attempt %d of %d%s\n", p.payload[5],
+                                 m_saveAttempts, NANO_IMU_SAVE_ATTEMPTS,
+                                 m_saveAttempts < NANO_IMU_SAVE_ATTEMPTS ? ", trying again" : ", giving up");
                 }
             }
             break;

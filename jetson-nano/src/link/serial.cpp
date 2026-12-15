@@ -9,6 +9,8 @@
 #include <pthread.h>
 #include <sched.h>
 
+#include "config/constants.h"
+
 /**
  * @brief current steady_clock time
  *
@@ -197,6 +199,12 @@ void SerialLink::onSample(std::function<void(const Sample&)> callback) {
     m_callbacks.push_back(std::move(callback));
 }
 
+void SerialLink::setStatusSource(std::function<packets::NanoStatus()> source) {
+    // wait for the writer to finish the old source, then replace it
+    std::lock_guard<std::mutex> lock(m_statusMutex);
+    m_statusSource = std::move(source);
+}
+
 std::vector<SerialLink::SentCommand> SerialLink::takeSentCommands() {
     // lock and move out every command kept so far
     std::lock_guard<std::mutex> lock(m_sentMutex);
@@ -316,6 +324,18 @@ void SerialLink::writerLoop() {
         m_cmdSentUs[m_cmdSeq % CMD_TIMES_SIZE] = sent.tUs;
         // send the command
         m_serial.send(packets::COMMAND, out);
+
+        // if a status source is set and NANO_STATUS_PERIOD_MS passed send a status right after the command
+        const Clock::time_point now = Clock::now();
+        if (now - m_lastStatusSent >= std::chrono::milliseconds(NANO_STATUS_PERIOD_MS)) {
+            // hold the lock while the source runs
+            std::lock_guard<std::mutex> lock(m_statusMutex);
+            if (m_statusSource) {
+                const packets::NanoStatus status = m_statusSource();
+                m_serial.send(packets::STATUS, &status, static_cast<uint16_t>(sizeof(status)));
+                m_lastStatusSent = now;
+            }
+        }
 
         // keep it for takeSentCommands(), if nobody takes them drop the oldest
         {

@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -186,6 +187,13 @@ class PathFollower {
         ALS_Path m_straightPath; ///< path built by setStraightRelative() or setStraightAbsolute(), m_path points at it while it runs
 
         std::size_t m_currentSampleIdx = 0; /**< index of the current closest sample on the path */
+        double m_lastSearchX = 0.0; ///< x of the pose the last closest-sample search used (in)
+        double m_lastSearchY = 0.0; ///< y of the pose the last closest-sample search used (in)
+        bool m_haveLastSearch = false; ///< true once a search ran on the current path
+        double m_progressS = 0.0; ///< arc length of the closest sample when progress last grew by PATH_ABORT_PROGRESS_IN (in)
+        int64_t m_progressUs = 0; ///< when progress last grew by PATH_ABORT_PROGRESS_IN, 0 before the first step (us)
+        Pose m_kickPose{0.0, 0.0, 0.0}; ///< measured pose when the robot last moved PATH_KICK_MOVE_IN or turned PATH_KICK_TURN_RAD
+        int64_t m_kickUs = 0; ///< when m_kickPose was taken, 0 before the first step of a path (us)
         double m_distanceFromEnd = 999.0; /**< arc length to the end of the path in inches */
         bool m_isFinished = false; /**< Boolean true if end of path reached */
         bool m_settling = false; ///< true once the path reached its end and step() turns to the end heading
@@ -193,7 +201,19 @@ class PathFollower {
         int64_t m_settleStartUs = 0; ///< when the settle started (us)
         int64_t m_settlePushStartUs = 0; ///< when the settle's least push last started ramping from PATH_SETTLE_MIN_MV (us)
         double m_settlePushSign = 0.0; ///< turning direction of the settle's push, 1 clockwise, -1 counterclockwise, 0 before the first step
+        bool m_settleTurnFlipped = false; ///< true once the settle's turning direction flipped, PATH_SETTLE_FLIP_TOLERANCE_RAD then counts as on the end heading
         Pose m_measuredPose{0.0, 0.0, 0.0}; ///< pose from the pose source at the last readState(), before predict() moves it forward
+        int64_t m_lastAlongUs = 0; ///< when m_lastAlongLeft was measured, 0 before the settle's first step (us)
+        double m_lastAlongLeft = 0.0; ///< distance left to the end point along the end heading at the last settle step (in)
+        double m_alongSpeed = 0.0; ///< speed toward the end point along the end heading between the last two settle steps (in/s)
+        bool m_settleAlongDone = false; ///< true once the settle is within PATH_SETTLE_ALONG_TOLERANCE_IN of the end point along the end heading and stopped
+        double m_alongPushSign = 0.0; ///< direction of the settle's last push along the end heading, 1 forward, -1 back, 0 before the first push
+        int64_t m_alongPushStartUs = 0; ///< when the push along the end heading last started ramping from PATH_SETTLE_ALONG_FORWARD_MV or PATH_SETTLE_ALONG_REVERSE_MV (us)
+        int64_t m_stallStartUs = 0; ///< when the distance to the end last dropped by PATH_SETTLE_STALL_PROGRESS_IN within PATH_SETTLE_STALL_IN of the end, 0 before (us)
+        double m_stallDistance = 0.0; ///< distance to the end at m_stallStartUs (in)
+        std::array<double, 2> m_approachLeft{}; ///< distance left to the end point along the end heading on the last 2 steps within PATH_SETTLE_STALL_IN, newest first (in)
+        std::array<int64_t, 2> m_approachUs{}; ///< when each m_approachLeft was measured, 0 = not yet (us)
+        double m_approachSpeed = 0.0; ///< closing speed toward the end point along the end heading over the last 2 steps (in/s)
         double m_trackSqSum = 0.0; ///< sum of squared sideways distances from the path over the steps before the settle (in^2)
         double m_trackMax = 0.0; ///< largest sideways distance from the path before the settle (in)
         std::size_t m_trackCount = 0; ///< steps summed into m_trackSqSum

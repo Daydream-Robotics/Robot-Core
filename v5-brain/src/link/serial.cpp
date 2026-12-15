@@ -156,10 +156,42 @@ bool SerialLink::linkQuiet() const {
     return !m_nanoControl && !pros::competition::is_disabled();
 }
 
+SerialLink::NanoHealth SerialLink::nanoHealth() const {
+    NanoHealth health;
+    const uint32_t now = pros::millis();
+    // age of the last valid frame of any type
+    health.heard = m_heardNano;
+    if (health.heard) {
+        health.frameAgeMs = now - m_nanoRxMs;
+    }
+    // age and contents of the last status
+    health.haveStatus = m_haveStatus;
+    if (health.haveStatus) {
+        health.statusAgeMs = now - m_statusRxMs;
+        health.status.flags = m_statusFlags;
+        health.status.imuAccuracy = m_statusImuAccuracy;
+    }
+    health.quiet = linkQuiet();
+    return health;
+}
+
 void SerialLink::readerLoop() {
     while (true) {
         // handle frames that fully arrived
         while (std::optional<SerialProtocol::Frame> frame = m_serial.receive()) {
+            // store when the Nano was last heard from
+            m_nanoRxMs = pros::millis();
+            m_heardNano = true;
+            // if it's a status store it for the screen and go to the next frame
+            if (frame->type == packets::STATUS) {
+                packets::NanoStatus status;
+                std::memcpy(&status, frame->payload, sizeof(status));
+                m_statusFlags = status.flags;
+                m_statusImuAccuracy = status.imuAccuracy;
+                m_statusRxMs = pros::millis();
+                m_haveStatus = true;
+                continue;
+            }
             std::lock_guard<pros::Mutex> lock(m_mutex);
             // applies config or command based on frame type, or returns error if neither
             packets::Error error = frame->type == packets::CONFIG

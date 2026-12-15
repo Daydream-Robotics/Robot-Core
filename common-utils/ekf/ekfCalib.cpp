@@ -595,13 +595,15 @@ struct MotorLeg {
  * @brief Speeds the model gives for a leg with b = 1, the voltage held between commands and delayed by deadSec.
  *
  * Exact for a piecewise constant input: w <- e^(-a h) w + (1 - e^(-a h)) u / a over each stretch of length h.
+ * Friction takes frictionVolts off each command's size, a command smaller than that gives 0.
  *
  * @param leg Leg to simulate from rest.
  * @param a Motor time constant (1/s).
  * @param deadSec Delay from sending a command to the motor acting on it (s).
+ * @param frictionVolts Voltage the friction cancels while the wheels turn (V).
  * @return std::vector<double> Model speed at each of the leg's speeds.
  */
-std::vector<double> simulateLeg(const MotorLeg& leg, double a, double deadSec) {
+std::vector<double> simulateLeg(const MotorLeg& leg, double a, double deadSec, double frictionVolts) {
     std::vector<double> out;
     double w = 0.0;
     double u = 0.0;
@@ -614,7 +616,8 @@ std::vector<double> simulateLeg(const MotorLeg& leg, double a, double deadSec) {
             const double e = std::exp(-a * h);
             w = e * w + (1.0 - e) * u / a;
             t = leg.cmds[k].t + deadSec;
-            u = leg.cmds[k].volts.value_or(0.0);
+            const double volts = leg.cmds[k].volts.value_or(0.0);
+            u = std::copysign(std::max(std::abs(volts) - frictionVolts, 0.0), volts);
             ++k;
         }
         const double e = std::exp(-a * (s.t - t));
@@ -624,9 +627,10 @@ std::vector<double> simulateLeg(const MotorLeg& leg, double a, double deadSec) {
 }
 
 /**
- * @brief Fits MPC_MOTOR_A and MPC_MOTOR_B to the motor_step legs, w' = -a w + b u, against command.csv.
+ * @brief Fits MPC_MOTOR_A, MPC_MOTOR_B and MPC_MOTOR_FRICTION_V to the motor_step legs, w' = -a w + b (u - f sign(u)),
+ * against command.csv.
  *
- * Searches a and the dead time on a grid, b is the least squares fit for each pair. The first
+ * Searches a, the dead time and f on a grid, b is the least squares fit for each set. The first
  * EKF_CALIB_MOTOR_SKIP_SEC of each leg is left out, the drive's slack makes the wheels jump there first.
  *
  * @param dir Run folder, for command.csv.
@@ -690,36 +694,43 @@ bool fitMotorStep(const std::string& dir, const EkfLog& log) {
         return false;
     }
 
-    // grid over a and the dead time, b by least squares, keep the smallest squared error
+    // grid over a, the dead time and the friction, b by least squares, keep the smallest squared error
     double bestSse = -1.0;
     double bestA = 0.0;
     double bestB = 0.0;
     double bestDead = 0.0;
-    for (double a = 1.0; a <= 25.0; a += 0.1) {
-        for (double dead = 0.0; dead <= 0.05; dead += 0.002) {
-            double num = 0.0;
-            double den = 0.0;
-            std::vector<std::vector<double>> sims;
-            for (const MotorLeg& leg : fitLegs) {
-                sims.push_back(simulateLeg(leg, a, dead));
-                for (std::size_t i = 0; i < leg.speeds.size(); ++i) {
-                    num += sims.back()[i] * leg.speeds[i].w;
-                    den += sims.back()[i] * sims.back()[i];
+    double bestFriction = 0.0;
+    for (double friction = 0.0; friction <= EKF_CALIB_MOTOR_FRICTION_MAX_V + 1e-9; friction += 0.05) {
+        for (double a = 1.0; a <= 25.0; a += 0.2) {
+            for (double dead = 0.0; dead <= 0.05; dead += 0.004) {
+                double num = 0.0;
+                double den = 0.0;
+                std::vector<std::vector<double>> sims;
+                for (const MotorLeg& leg : fitLegs) {
+                    sims.push_back(simulateLeg(leg, a, dead, friction));
+                    for (std::size_t i = 0; i < leg.speeds.size(); ++i) {
+                        num += sims.back()[i] * leg.speeds[i].w;
+                        den += sims.back()[i] * sims.back()[i];
+                    }
                 }
-            }
-            const double b = num / den;
-            double sse = 0.0;
-            for (std::size_t k = 0; k < fitLegs.size(); ++k) {
-                for (std::size_t i = 0; i < fitLegs[k].speeds.size(); ++i) {
-                    const double e = fitLegs[k].speeds[i].w - b * sims[k][i];
-                    sse += e * e;
+                if (den <= 0.0) {
+                    continue;
                 }
-            }
-            if (bestSse < 0.0 || sse < bestSse) {
-                bestSse = sse;
-                bestA = a;
-                bestB = b;
-                bestDead = dead;
+                const double b = num / den;
+                double sse = 0.0;
+                for (std::size_t k = 0; k < fitLegs.size(); ++k) {
+                    for (std::size_t i = 0; i < fitLegs[k].speeds.size(); ++i) {
+                        const double e = fitLegs[k].speeds[i].w - b * sims[k][i];
+                        sse += e * e;
+                    }
+                }
+                if (bestSse < 0.0 || sse < bestSse) {
+                    bestSse = sse;
+                    bestA = a;
+                    bestB = b;
+                    bestDead = dead;
+                    bestFriction = friction;
+                }
             }
         }
     }
@@ -729,7 +740,7 @@ bool fitMotorStep(const std::string& dir, const EkfLog& log) {
     std::printf("motor_step: %zu legs\n", fitLegs.size());
     std::printf("   volts   top w   model top w   mean err   rms (rad/s)\n");
     for (const MotorLeg& leg : fitLegs) {
-        const std::vector<double> sim = simulateLeg(leg, bestA, bestDead);
+        const std::vector<double> sim = simulateLeg(leg, bestA, bestDead, bestFriction);
         double sum = 0.0;
         double sq = 0.0;
         std::size_t top = 0;
@@ -746,10 +757,11 @@ bool fitMotorStep(const std::string& dir, const EkfLog& log) {
         std::printf("  %+6.1f  %+7.2f      %+7.2f     %+6.2f     %5.2f\n", leg.peakVolts, leg.speeds[top].w,
                     bestB * sim[top], sum / n, std::sqrt(sq / n));
     }
-    std::printf("time constant %.0f ms, %.2f rad/s per V at steady speed, dead time %.0f ms from sending, rms %.2f rad/s\n",
-                1000.0 / bestA, bestB / bestA, bestDead * 1000.0, std::sqrt(bestSse / static_cast<double>(points)));
+    std::printf("time constant %.0f ms, %.2f rad/s per V at steady speed, dead time %.0f ms from sending, friction %.2f V, rms %.2f rad/s\n",
+                1000.0 / bestA, bestB / bestA, bestDead * 1000.0, bestFriction, std::sqrt(bestSse / static_cast<double>(points)));
     suggest("MPC_MOTOR_A", bestA, MPC_MOTOR_A, "1/s");
     suggest("MPC_MOTOR_B", bestB, MPC_MOTOR_B, "rad/s^2 per V");
+    suggest("MPC_MOTOR_FRICTION_V", bestFriction, MPC_MOTOR_FRICTION_V, "V");
     return true;
 }
 

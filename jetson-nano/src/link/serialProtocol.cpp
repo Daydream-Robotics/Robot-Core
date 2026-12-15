@@ -1,11 +1,18 @@
 /** Nano-side serial transport. */
 #include "protocol/serialProtocol.hpp"
 
+#include <cerrno>
 #include <chrono>
+#include <cstdio>
+#include <cstring>
 #include <string>
 #include <thread>
+#include <dirent.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <unistd.h>
+
+#include "config/constants.h"
 
 /**
  * @brief writes a short string to a sysfs file
@@ -38,23 +45,22 @@ SerialProtocol::~SerialProtocol() {
     }
 }
 
-bool SerialProtocol::setUpMicrocontrollerSerial(const char* port, speed_t baud, int deGpio) {
+int SerialProtocol::openPort(const std::string& path) {
     // open serial device (read/write, no controlling terminal)
-    m_fd = open(port, O_RDWR | O_NOCTTY);
+    int fd = open(path.c_str(), O_RDWR | O_NOCTTY);
     // failed to open port
-    if (m_fd < 0) {
-        return false;
+    if (fd < 0) {
+        return -1;
     }
     struct termios tty;
     // retrieve current terminal attributes
-    if (tcgetattr(m_fd, &tty) != 0) {
-        close(m_fd);
-        m_fd = -1;
-        return false;
+    if (tcgetattr(fd, &tty) != 0) {
+        close(fd);
+        return -1;
     }
     // set input/output baud rate
-    cfsetospeed(&tty, baud);
-    cfsetispeed(&tty, baud);
+    cfsetospeed(&tty, m_baud);
+    cfsetispeed(&tty, m_baud);
     // configure 8 data bits, enable receiver, ignore modem control lines
     tty.c_cflag = (tty.c_cflag & ~CSIZE) | CS8 | CLOCAL | CREAD;
     // no parity, 1 stop bit, no hardware flow control
@@ -69,13 +75,65 @@ bool SerialProtocol::setUpMicrocontrollerSerial(const char* port, speed_t baud, 
     tty.c_cc[VMIN] = 0;
     tty.c_cc[VTIME] = 1;
     // apply configuration immediately
-    if (tcsetattr(m_fd, TCSANOW, &tty) != 0) {
-        close(m_fd);
-        m_fd = -1;
-        return false;
+    if (tcsetattr(fd, TCSANOW, &tty) != 0) {
+        close(fd);
+        return -1;
     }
     // throw away anything received before now
-    tcflush(m_fd, TCIOFLUSH);
+    tcflush(fd, TCIOFLUSH);
+    return fd;
+}
+
+void SerialProtocol::closePort() {
+    std::lock_guard<std::mutex> lock(m_fdMutex);
+    if (m_fd >= 0) {
+        close(m_fd);
+        m_fd = -1;
+    }
+    // drop the partial frame from the lost port
+    m_rxBufferPos = 0;
+    m_inFrame = false;
+    m_nextOpenTry = std::chrono::steady_clock::now() + std::chrono::milliseconds(NANO_LINK_REOPEN_MS);
+    std::fprintf(stderr, "[LINK] lost %s, reopening every %d ms\n", m_port.c_str(), NANO_LINK_REOPEN_MS);
+}
+
+void SerialProtocol::reopenPort() {
+    m_nextOpenTry = std::chrono::steady_clock::now() + std::chrono::milliseconds(NANO_LINK_REOPEN_MS);
+    std::string path = m_port;
+    int fd = openPort(path);
+    // if the set path doesn't open look for the brain's user port by name
+    if (fd < 0) {
+        const std::string dir = "/dev/serial/by-id/";
+        if (DIR* list = opendir(dir.c_str())) {
+            while (dirent* entry = readdir(list)) {
+                const std::string name = entry->d_name;
+                const std::string suffix = "-if02";
+                if (name.find(NANO_LINK_BY_ID_MATCH) != std::string::npos && name.size() > suffix.size() &&
+                    name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0) {
+                    path = dir + name;
+                    fd = openPort(path);
+                    break;
+                }
+            }
+            closedir(list);
+        }
+    }
+    if (fd < 0) {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(m_fdMutex);
+    m_fd = fd;
+    std::fprintf(stderr, "[LINK] reopened the brain link on %s\n", path.c_str());
+}
+
+bool SerialProtocol::setUpMicrocontrollerSerial(const char* port, speed_t baud, int deGpio) {
+    m_port = port;
+    m_baud = baud;
+    m_fd = openPort(m_port);
+    // failed to open port
+    if (m_fd < 0) {
+        return false;
+    }
 
     // transceiver direction pin through sysfs
     if (deGpio >= 0) {
@@ -114,14 +172,41 @@ bool SerialProtocol::isValidPacketType(uint16_t type) {
 int SerialProtocol::readBytes() {
     // free space left in m_rxBuffer
     size_t space = m_rxBuffer.size() - m_rxBufferPos;
-    // port not opened yet, or no room
-    if (m_fd < 0 || space == 0) {
+    // no room
+    if (space == 0) {
         return 0;
     }
-    // append to the end of the buffered data. waits up to 0.1s if nothing is there
+    // if the port was lost try to reopen it every NANO_LINK_REOPEN_MS and wait 0.1 s between checks
+    if (m_fd < 0) {
+        if (!m_port.empty() && std::chrono::steady_clock::now() >= m_nextOpenTry) {
+            reopenPort();
+        }
+        if (m_fd < 0) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            return 0;
+        }
+    }
+    // wait up to 0.1 s for bytes or a hangup
+    pollfd ready{m_fd, POLLIN, 0};
+    int events = poll(&ready, 1, 100);
+    // timed out with nothing, or interrupted
+    if (events <= 0) {
+        return 0;
+    }
+    // if the device went away close the port so it can be reopened
+    if (ready.revents & (POLLERR | POLLHUP | POLLNVAL)) {
+        closePort();
+        return 0;
+    }
+    // append to the end of the buffered data
     ssize_t n = read(m_fd, m_rxBuffer.data() + m_rxBufferPos, space);
-    // timed out with nothing, or read failed
+    // if interrupted try again on the next call
+    if (n < 0 && (errno == EINTR || errno == EAGAIN)) {
+        return 0;
+    }
+    // if the read failed or found nothing after poll said there was data the device went away
     if (n <= 0) {
+        closePort();
         return 0;
     }
     // count the new bytes as buffered
@@ -130,7 +215,9 @@ int SerialProtocol::readBytes() {
 }
 
 bool SerialProtocol::writeBytes(const uint8_t* data, size_t n) {
-    // port not opened yet
+    // keep the reader from closing or reopening the port mid-frame
+    std::lock_guard<std::mutex> lock(m_fdMutex);
+    // port not opened yet, or lost
     if (m_fd < 0) {
         return false;
     }
