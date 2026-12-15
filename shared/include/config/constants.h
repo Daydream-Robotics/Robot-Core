@@ -230,9 +230,10 @@ constexpr double MPC_OMEGA_WHEEL_MAX = 45.0; // max wheel speed (rad/s), hard co
 
 /* - - - - - - - - - - - - - - [AUTON] - - - - - - - - - - - - - - */
 // turns in place (PathFollower::setTurn) and straights (PathFollower::setStraight) on the Nano
-constexpr double AUTON_TURN_OMEGA_MAX = 8.0; // fastest turn rate of the turn profile (rad/s)
-constexpr double AUTON_TURN_ALPHA_MAX = 16.0; // turn accel and decel of the profile (rad/s^2), about MPC_A_MAX at the wheels
-constexpr double AUTON_TURN_TOLERANCE_RAD = 0.02; // heading within this of the target counts as there (rad, about 1.1 deg)
+constexpr double AUTON_TURN_OMEGA_MAX = 7.5; // fastest turn rate of the turn profile (rad/s)
+constexpr double AUTON_TURN_ALPHA_MAX = 14.0; // turn accel and decel of the profile (rad/s^2)
+constexpr double AUTON_TURN_FRICTION_V = 1.4; // friction voltage for turning in place (V), higher than MPC_MOTOR_FRICTION_V because all wheels scrub laterally
+constexpr double AUTON_TURN_TOLERANCE_RAD = 0.0175; // heading within this of the target counts as there (rad, about 1.0 deg)
 constexpr double AUTON_TURN_SETTLE_RAD_S = 0.2; // turn rate under this counts as stopped (rad/s)
 constexpr double AUTON_TURN_TIMEOUT_S = 1.0; // a turn ends this long after its profile does even if it isn't there (s)
 constexpr double PATH_SETTLE_TOLERANCE_RAD = 0.014; // a path ends once its measured heading is within this of the end heading (rad, about 0.8 deg), until then the MPC turns in place to it

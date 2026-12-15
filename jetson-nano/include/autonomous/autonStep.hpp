@@ -16,6 +16,7 @@ struct AutonStep {
         STRAIGHT_RELATIVE, ///< drives straight the way the robot faces, inches in value, negative backwards
         STRAIGHT_ABSOLUTE, ///< drives straight from where the robot is to a field point, targetX and targetY, forward picks the way
         TURN, ///< turns in place to a heading, degrees in value
+        TURN_BY, ///< turns in place by an angle from the robot's heading, degrees in value, clockwise positive
         CASCADE, ///< moves the cascade, height in motor degrees in value
         TOGGLE, ///< turns the toggle mech to its next end angle, forward picks the way
         CLAW, ///< spins or stops the claw, claw picks the way
@@ -105,6 +106,22 @@ inline AutonStep straightAbsolute(double x, double y, bool forwards = true, bool
 inline AutonStep turnTo(double degrees, bool async = false) {
     AutonStep s;
     s.type = AutonStep::Type::TURN;
+    s.value = degrees;
+    s.async = async;
+    return s;
+}
+
+/**
+ * @brief Turns in place by an angle from the robot's heading with the MPC, the way its sign gives, past 180 deg too. If
+ * a move is still running it waits for it first.
+ *
+ * @param degrees Angle to turn (deg), clockwise positive.
+ * @param async true starts the turn and goes on to the next steps while it runs, false waits until it's done.
+ * @return AutonStep The step.
+ */
+inline AutonStep turnBy(double degrees, bool async = false) {
+    AutonStep s;
+    s.type = AutonStep::Type::TURN_BY;
     s.value = degrees;
     s.async = async;
     return s;

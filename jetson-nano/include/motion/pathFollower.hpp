@@ -67,8 +67,8 @@ class PathFollower {
         bool setTurn(double targetTheta);
 
         /**
-         * @brief setTurn() to the robot's heading plus an angle
-         * @param deltaTheta Angle to turn (rad), clockwise positive. the turn takes the shorter way round to the heading
+         * @brief Starts a turn in place by an angle from the robot's heading, the way its sign gives, past 180 deg too
+         * @param deltaTheta Angle to turn (rad), clockwise positive
          * @returns false if there's no pose, so the turn didn't start
          */
         bool setTurnBy(double deltaTheta);
@@ -149,10 +149,34 @@ class PathFollower {
         void sendCommand(const DriveCommand& command);
 
         /**
+         * @brief Starts a turn in place from a pose by an angle, for setTurn() and setTurnBy()
+         * @param pose the robot's pose, the turn holds its x and y
+         * @param angle angle to turn (rad), clockwise positive
+         */
+        void startTurn(const Pose& pose, double angle);
+
+        /**
          * @brief step() for a turn
          * @returns true once the turn is done
          */
         bool stepTurn();
+
+        /**
+         * @brief Prints the finished turn's size, how far it ended from its target, how far it went past it, how many
+         * times it crossed it and how long it took
+         * @param error target minus the robot's heading (rad)
+         * @param elapsed time since the turn started (s)
+         * @param timedOut true if AUTON_TURN_TIMEOUT_S ran out
+         */
+        void printTurnResult(double error, double elapsed, bool timedOut) const;
+
+        /**
+         * @brief Starts the settle on a pose, for a path that reached its end or a turn whose profile ended short
+         * @param target position to hold and heading to turn to
+         * @param nowUs the current time (us)
+         * @param alongDone true skips driving to the position along the heading
+         */
+        void startSettle(const Pose& target, int64_t nowUs, bool alongDone);
 
         /**
          * @brief step() once a path reaches its end: holds the position it reached the end at and turns to the end heading until the heading is within
@@ -235,4 +259,8 @@ class PathFollower {
         double m_lastTurnTheta = 0.0; ///< heading at the last turn or settle step (rad)
         int64_t m_lastTurnUs = 0; ///< time of the last turn or settle step (us), 0 before the first
         double m_turnRate = 0.0; ///< turn rate between the last two turn or settle steps (rad/s)
+        double m_turnSign = 0.0; ///< direction of the turn, 1 clockwise, -1 counterclockwise
+        double m_turnOvershoot = 0.0; ///< farthest the turn went past its target (rad)
+        int m_turnCrossings = 0; ///< times the heading crossed the target
+        double m_lastTurnError = 0.0; ///< target minus the heading at the last turn step (rad)
 };

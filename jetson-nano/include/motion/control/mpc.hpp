@@ -94,6 +94,11 @@ class MPCController : public MotionController {
         //reset() for a new path that keeps u_prev, so the delta-u limit starts from the voltage the drive is still applying
         void startPath() override;
 
+        /// @brief sets the motor model's friction voltage (V)
+        void setFrictionVolts(double volts) override {
+            m_params.friction_volts = volts;
+        }
+
         //builds the reference from the path and solves. returns INPUT_VOLTAGE in mV per group (0 mV if the solve fails)
         //drive.omega and the command use Drive's group order
         DriveCommand compute(const Pose& currentPose, const DriveState& drive, const ALS_Path& als_path, std::size_t& closestSampleIdx, PathFlag flag) override;

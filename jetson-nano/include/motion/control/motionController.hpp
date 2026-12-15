@@ -103,4 +103,12 @@ class MotionController {
         virtual void startPath() {
             reset();
         }
+
+        /**
+         * @brief sets the Coulomb/kinetic friction voltage used by the motor model (V)
+         * @param volts friction voltage (V)
+         */
+        virtual void setFrictionVolts(double volts) {
+            (void)volts;
+        }
 };

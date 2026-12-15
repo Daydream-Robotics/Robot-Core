@@ -41,6 +41,7 @@ void PathFollower::setPath(const ALS_Path& path, PathFlag flag) {
     if (m_path->isValid()) {
         m_distanceFromEnd = m_path->getTotalLength();
     }
+    m_controller.setFrictionVolts(MPC_MOTOR_FRICTION_V);
     startMove();
 }
 
@@ -94,21 +95,7 @@ bool PathFollower::setTurn(double targetTheta) {
     if (!pose) {
         return false;
     }
-    m_mode = Mode::TURN;
-    m_isFinished = false;
-    m_settling = false;
-    m_turnStart = *pose;
-    m_turnTarget = targetTheta;
-    const double angle = utils::wrapAngle(targetTheta - pose->theta);
-    m_turnTotal = std::abs(angle);
-    m_turnProfile = TurnProfile(angle, AUTON_TURN_OMEGA_MAX, AUTON_TURN_ALPHA_MAX);
-    m_lastTurnTheta = pose->theta;
-    m_turnStartUs = std::chrono::duration_cast<std::chrono::microseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count();
-    m_lastTurnUs = 0;
-    m_turnRate = 0.0;
-    m_turnPausedAtUs = 0;
-    startMove();
+    startTurn(*pose, utils::wrapAngle(targetTheta - pose->theta));
     return true;
 }
 
@@ -117,7 +104,35 @@ bool PathFollower::setTurnBy(double deltaTheta) {
     if (!pose) {
         return false;
     }
-    return setTurn(pose->theta + deltaTheta);
+    startTurn(*pose, deltaTheta);
+    return true;
+}
+
+void PathFollower::startTurn(const Pose& pose, double angle) {
+    // if the last move was a finished turn print how far the robot drifted from its target since
+    if (m_mode == Mode::TURN && m_isFinished) {
+        std::fprintf(stderr, "[TURN] next turn starts %.1f deg from the last turn's target\n",
+                     utils::wrapAngle(m_turnTarget - pose.theta) * 180.0 / M_PI);
+    }
+    m_mode = Mode::TURN;
+    m_isFinished = false;
+    m_settling = false;
+    m_turnStart = pose;
+    m_turnTarget = utils::wrapAngle(pose.theta + angle);
+    m_turnTotal = std::abs(angle);
+    m_turnProfile = TurnProfile(angle, AUTON_TURN_OMEGA_MAX, AUTON_TURN_ALPHA_MAX);
+    m_lastTurnTheta = pose.theta;
+    m_turnStartUs = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    m_lastTurnUs = 0;
+    m_turnRate = 0.0;
+    m_turnPausedAtUs = 0;
+    m_turnSign = angle >= 0.0 ? 1.0 : -1.0;
+    m_turnOvershoot = 0.0;
+    m_turnCrossings = 0;
+    m_lastTurnError = angle;
+    m_controller.setFrictionVolts(AUTON_TURN_FRICTION_V);
+    startMove();
 }
 
 void PathFollower::stop() {
@@ -300,31 +315,17 @@ bool PathFollower::step() {
         m_approachUs[0] = nowUs;
     }
     if ((m_distanceFromEnd < END_TOLERANCE || stalledNearEnd || slowNearEnd) && !m_settling) {
-        m_settling = true;
         // aim at the end point along the end heading and keep the robot's sideways offset
         const double crossX = std::cos(endTheta);
         const double crossY = -std::sin(endTheta);
         const double cross = (m_measuredPose.x - end.x) * crossX + (m_measuredPose.y - end.y) * crossY;
-        m_settleTarget = Pose{end.x + cross * crossX, end.y + cross * crossY, endTheta};
-        m_settleStartUs = nowUs;
+        startSettle(Pose{end.x + cross * crossX, end.y + cross * crossY, endTheta}, nowUs,
+                    RobotDrive::MODE != kinematics::DriveMode::DIFF);
         // start the along speed from the closing speed so the first settle step can already roll in
         const bool haveApproach = m_approachUs[1] != 0;
         m_lastAlongUs = haveApproach ? nowUs : 0;
         m_lastAlongLeft = approachLeft;
         m_alongSpeed = haveApproach ? m_approachSpeed : 0.0;
-        m_settleAlongDone = RobotDrive::MODE != kinematics::DriveMode::DIFF;
-        m_alongPushSign = 0.0;
-        m_alongPushStartUs = nowUs;
-        m_settlePushStartUs = nowUs;
-        m_settlePushSign = 0.0;
-        m_settleTurnFlipped = false;
-        m_settleCoasting = false;
-        m_settlePulses = 0;
-        m_settlePulsed = false;
-        m_settleCoastUs = 0;
-        m_lastTurnUs = 0;
-        m_turnRate = 0.0;
-        m_controller.startPath();
     }
     if (m_settling) {
         return stepSettle(currentPose, drive, nowUs);
@@ -354,6 +355,28 @@ bool PathFollower::step() {
     }
     sendCommand(command);
     return false;
+}
+
+void PathFollower::startSettle(const Pose& target, int64_t nowUs, bool alongDone) {
+    m_settling = true;
+    m_settleTarget = target;
+    m_settleStartUs = nowUs;
+    m_lastAlongUs = 0;
+    m_lastAlongLeft = 0.0;
+    m_alongSpeed = 0.0;
+    m_settleAlongDone = alongDone;
+    m_alongPushSign = 0.0;
+    m_alongPushStartUs = nowUs;
+    m_settlePushStartUs = nowUs;
+    m_settlePushSign = 0.0;
+    m_settleTurnFlipped = false;
+    m_settleCoasting = false;
+    m_settlePulses = 0;
+    m_settlePulsed = false;
+    m_settleCoastUs = 0;
+    m_lastTurnUs = 0;
+    m_turnRate = 0.0;
+    m_controller.startPath();
 }
 
 void PathFollower::updateTurnRate(double theta, int64_t nowUs) {
@@ -407,19 +430,30 @@ bool PathFollower::stepSettle(const Pose& pose, const DriveState& drive, int64_t
     const double headingTolerance = m_settleTurnFlipped ? PATH_SETTLE_FLIP_TOLERANCE_RAD : PATH_SETTLE_TOLERANCE_RAD;
     if (m_settleAlongDone && haveTurnRate && std::abs(error) <= headingTolerance &&
         std::abs(m_turnRate) <= PATH_SETTLE_RATE_RAD_S) {
-        printPathResult(measured, error, nowUs);
+        if (m_mode == Mode::TURN) {
+            printTurnResult(error, (nowUs - m_turnStartUs) / 1e6, false);
+        }
+        else {
+            printPathResult(measured, error, nowUs);
+        }
         m_isFinished = true;
         return true;
     }
     if ((nowUs - m_settleStartUs) / 1e6 >= PATH_SETTLE_TIMEOUT_S) {
-        std::fprintf(stderr, "Path end settle timed out %.1f deg from the end heading, going on\n", error * 180.0 / M_PI);
-        printPathResult(measured, error, nowUs);
+        if (m_mode == Mode::TURN) {
+            printTurnResult(error, (nowUs - m_turnStartUs) / 1e6, true);
+        }
+        else {
+            std::fprintf(stderr, "Path end settle timed out %.1f deg from the end heading, going on\n", error * 180.0 / M_PI);
+            printPathResult(measured, error, nowUs);
+        }
         m_isFinished = true;
         return true;
     }
 
     // drive to the end point along the end heading, then turn to the end heading
-    const Pose target = m_settleTarget;
+    // for a turn-only settle, hold the current x and y so XY scrub doesn't produce lopsided voltages
+    const Pose target = m_mode == Mode::TURN ? Pose{pose.x, pose.y, m_settleTarget.theta} : m_settleTarget;
     DriveCommand command = m_controller.computeTrajectory(pose, drive, [target](double) { return target; });
 
     // the MPC sends too little to move the last inch, so a tank drive gets the least push forward or back until it's on the end point
@@ -559,33 +593,81 @@ bool PathFollower::stepTurn() {
         m_lastTurnUs = 0;
     }
 
-    updateTurnRate(currentPose.theta, nowUs);
+    // if the measured heading crossed the target count it, and keep the farthest it went past
+    const double measuredError = utils::wrapAngle(m_turnTarget - m_measuredPose.theta);
+    if (std::abs(measuredError) < M_PI / 2.0) {
+        if (measuredError * m_lastTurnError < 0.0) {
+            ++m_turnCrossings;
+        }
+        m_turnOvershoot = std::max(m_turnOvershoot, -measuredError * m_turnSign);
+    }
+    m_lastTurnError = measuredError;
+
+    // if the settle started it finishes the turn
+    if (m_settling) {
+        return stepSettle(currentPose, drive, nowUs);
+    }
+
+    updateTurnRate(m_measuredPose.theta, nowUs);
+    const double error = measuredError;
 
     // if the profile is over and the robot is on the heading and stopped, or the timeout ran out, finish without stopping
     const double elapsed = (nowUs - m_turnStartUs) / 1e6;
     const double duration = m_turnProfile.duration();
     if (elapsed >= duration) {
-        const double error = utils::wrapAngle(m_turnTarget - currentPose.theta);
         const bool there = std::abs(error) <= AUTON_TURN_TOLERANCE_RAD;
         const bool settled = std::abs(m_turnRate) <= AUTON_TURN_SETTLE_RAD_S;
         if (there && settled) {
+            printTurnResult(error, elapsed, false);
             m_isFinished = true;
             return true;
         }
+        // if a tank drive still isn't done 0.25 s after the profile ends, hand over to settle
+        if (RobotDrive::MODE == kinematics::DriveMode::DIFF && elapsed >= duration + 0.25) {
+            startSettle(Pose{currentPose.x, currentPose.y, m_turnTarget}, nowUs, true);
+            return stepSettle(currentPose, drive, nowUs);
+        }
         if (elapsed >= duration + AUTON_TURN_TIMEOUT_S) {
-            std::fprintf(stderr, "Turn timed out %.1f deg from its target, turning %.2f rad/s, going on\n",
-                         error * 180.0 / M_PI, m_turnRate);
+            printTurnResult(error, elapsed, true);
             m_isFinished = true;
             return true;
         }
     }
 
-    // hold the start x and y and follow the profile's heading from this step on
-    const Pose start = m_turnStart;
+    // hold the current x and y (avoiding common-mode voltage fighting XY scrub) and follow the profile's heading
+    const double targetX = currentPose.x;
+    const double targetY = currentPose.y;
+    const double startTheta = m_turnStart.theta;
     const TurnProfile& profile = m_turnProfile;
-    const auto referenceAt = [start, &profile, elapsed](double t) {
-        return Pose{start.x, start.y, start.theta + profile.angleAt(elapsed + t)};
+    const auto referenceAt = [targetX, targetY, startTheta, &profile, elapsed](double t) {
+        return Pose{targetX, targetY, startTheta + profile.angleAt(elapsed + t)};
     };
-    sendCommand(m_controller.computeTrajectory(currentPose, drive, referenceAt));
+    DriveCommand command = m_controller.computeTrajectory(currentPose, drive, referenceAt);
+    // keep differential voltage above turning breakaway near the end while outside tolerance and not coasting in
+    if constexpr (RobotDrive::MODE == kinematics::DriveMode::DIFF) {
+        if (command.input == ControlMode::INPUT_VOLTAGE && std::abs(error) > AUTON_TURN_TOLERANCE_RAD && std::abs(error) < 0.5) {
+            const double turnSign = error > 0.0 ? 1.0 : -1.0;
+            constexpr double TURN_COAST_LEAD_S = 0.065;
+            const bool coastsIn = m_turnRate * turnSign > 0.0 && std::abs(error) <= std::abs(m_turnRate) * TURN_COAST_LEAD_S;
+            if (!coastsIn) {
+                const std::array<double, 2> sideSign{turnSign, -turnSign};
+                for (std::size_t j = 0; j < 2; j++) {
+                    if (command.value[j] * sideSign[j] < PATH_SETTLE_MIN_MV) {
+                        command.value[j] = sideSign[j] * PATH_SETTLE_MIN_MV;
+                    }
+                }
+            }
+        }
+    }
+    sendCommand(command);
     return false;
+}
+
+void PathFollower::printTurnResult(double error, double elapsed, bool timedOut) const {
+    std::fprintf(stderr,
+                 "[TURN] %+.0f deg turn %s %.1f deg from its target, went %.1f deg past it, crossed it %d times, "
+                 "turning %.2f rad/s, took %.2f s (profile %.2f s)%s\n",
+                 m_turnSign * m_turnTotal * 180.0 / M_PI, timedOut ? "timed out" : "ends", error * 180.0 / M_PI,
+                 m_turnOvershoot * 180.0 / M_PI, m_turnCrossings, m_turnRate, elapsed, m_turnProfile.duration(),
+                 m_settling ? ", settled" : "");
 }
