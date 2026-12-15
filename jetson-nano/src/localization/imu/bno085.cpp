@@ -959,8 +959,9 @@ bool BNO085::readPacket(Packet& out) {
     if (read(m_fd, buf.data(), len) != static_cast<ssize_t>(len)) {
         return false;
     }
-    // reject header mismatch or unexpected continuation so mid-transfer truncations aren't parsed as fresh reports
-    if (buf[0] != header[0] || buf[1] != header[1] || buf[2] != header[2] || continuation) {
+    // if the first header was a continuation or the channel changed this isn't the start of a fresh packet, so drop it
+    // the second read's header has the continuation bit set by the chip, so its length bytes aren't compared
+    if (buf[2] != header[2] || continuation) {
         return false;
     }
     out.channel = buf[2];
