@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include "localization/ekf/se2.hpp"
 #include "motion/pathing/arclengthSplining.hpp"
 #include "motion/control/motionController.hpp"
 #include "motion/control/turnProfile.hpp"
@@ -15,8 +16,9 @@
  */
 class PathFollower {
     public:
-        /// @brief returns the robot's latest pose, or nothing if there isn't a good one
-        using PoseSource = std::function<std::optional<Pose>()>;
+        /// @brief returns the robot's latest pose with its time on the Nano's steady_clock (us), or nothing if there
+        /// isn't a good one. the time lets the controller move the pose forward over its age
+        using PoseSource = std::function<std::optional<StampedPose>()>;
 
         /**
          * @brief Initializes the tracker with a motion controller
@@ -141,6 +143,12 @@ class PathFollower {
          * @returns false if the link, the state or the pose is missing. the drive is then stopped and the controller reset
          */
         bool readState(Pose& pose, DriveState& drive, int64_t& nowUs);
+
+        /**
+         * @brief The pose source's pose without its time, for starting a straight or a turn
+         * @returns the pose, or nothing if there isn't a good one
+         */
+        std::optional<Pose> currentPose() const;
 
         /**
          * @brief Sends a drive command to every drive group and marks the drive as running

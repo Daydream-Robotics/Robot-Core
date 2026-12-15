@@ -6,7 +6,7 @@
 #include <mutex>
 
 #include "config/constants.h"
-#include "localization/ekf/odomInputs.hpp"
+#include "localization/ekf/odomInputsData.hpp"
 #include "utils/mathHelpers.hpp"
 
 void OdomEkf::step(const OdomInputs& in) {
@@ -30,8 +30,9 @@ void OdomEkf::step(const OdomInputs& in) {
         // start of this cycle, Nano steady_clock (us)
         const int64_t t0Us = in.tUs - std::llround(in.dt * 1e6);
 
-        // link stall: the velocity may have changed arbitrarily, reopen its uncertainty
-        if (in.dt > ODOM_EKF_MAX_DT) {
+        // link stall or adapter restart: the velocity may have changed arbitrarily, reopen its uncertainty
+        if (in.dt > ODOM_EKF_MAX_DT ||
+            (m_tUs != 0 && t0Us - m_tUs > std::llround(ODOM_EKF_MAX_DT * 1e6))) {
             m_P.bottomRightCorner<3, 3>() = initialP.bottomRightCorner<3, 3>();
             m_P.topRightCorner<3, 3>().setZero();
             m_P.bottomLeftCorner<3, 3>().setZero();
@@ -53,6 +54,7 @@ void OdomEkf::step(const OdomInputs& in) {
         else {
             // nothing applied this cycle
             m_health.predictOnly = true;
+            m_omegaObserved = false;
         }
 
         // forward acceleration over this cycle, for next cycle's IME noise
@@ -131,6 +133,7 @@ void OdomEkf::reset(const Pose& pose) {
     // velocity restarts at zero
     m_prevVy = 0.0;
     m_accelY = 0.0;
+    m_omegaObserved = true;
 }
 
 void OdomEkf::onPose(PoseCallback cb) {
@@ -169,6 +172,7 @@ std::optional<PoseIncrement> OdomEkf::increment(int64_t t0Us, int64_t t1Us) cons
     // span actually covered
     int64_t firstUs = 0;
     int64_t lastUs = 0;
+    int64_t prevT1Us = 0;
     bool any = false;
 
     for (int k = 0; k < m_incrementCount; ++k) {
@@ -177,6 +181,10 @@ std::optional<PoseIncrement> OdomEkf::increment(int64_t t0Us, int64_t t1Us) cons
         // skip cycles fully outside [t0Us, t1Us]
         if (inc.t1Us <= t0Us || inc.t0Us >= t1Us) {
             continue;
+        }
+        // stop at a restart hole so we never compose across missing motion
+        if (any && inc.t0Us != prevT1Us) {
+            break;
         }
 
         // both Jacobians at the old delta, before it's overwritten
@@ -192,6 +200,7 @@ std::optional<PoseIncrement> OdomEkf::increment(int64_t t0Us, int64_t t1Us) cons
             any = true;
         }
         lastUs = inc.t1Us;
+        prevT1Us = inc.t1Us;
     }
 
     if (!any) {
@@ -272,11 +281,21 @@ void OdomEkf::storeIncrement(const PoseIncrement& inc) {
 }
 
 void OdomEkf::publish(const StampedPose& pose, const PoseIncrement& inc) {
-    for (const PoseCallback& cb : m_poseCallbacks) {
+    // copy the lists under the lock so a subscriber added from another thread can't reallocate them mid-loop,
+    // then call them with the lock released
+    std::vector<PoseCallback> poseCallbacks;
+    std::vector<IncrementCallback> incrementCallbacks;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        poseCallbacks = m_poseCallbacks;
+        incrementCallbacks = m_incrementCallbacks;
+    }
+
+    for (const PoseCallback& cb : poseCallbacks) {
         cb(pose);
     }
 
-    for (const IncrementCallback& cb : m_incrementCallbacks) {
+    for (const IncrementCallback& cb : incrementCallbacks) {
         cb(inc);
     }
 }
@@ -288,8 +307,12 @@ void OdomEkf::predict(double dt) {
     const double vY = m_s[4];
     const double omega = m_s[5];
 
+    // if no applied row observed omega last cycle, decay omega toward 0 so an unobserved spin doesn't coast forever
+    const double omegaDecay = m_omegaObserved ? 1.0 : std::exp(-dt / ODOM_EKF_OMEGA_DECAY_SEC);
+    const double omegaEff = omega * omegaDecay;
+
     // heading halfway through the cycle, makes the straight step match the arc
-    const double thetaMid = theta + omega * dt / 2.0;
+    const double thetaMid = theta + omegaEff * dt / 2.0;
     const double cosThetaMid = std::cos(thetaMid);
     const double sinThetaMid = std::sin(thetaMid);
 
@@ -305,9 +328,10 @@ void OdomEkf::predict(double dt) {
     F(1, 3) = -dt * sinThetaMid; // dy/dvX
     F(0, 4) = dt * sinThetaMid; // dx/dvY, forward speed moves along the heading
     F(1, 4) = dt * cosThetaMid; // dy/dvY
-    F(0, 5) = dy * dt / 2.0; // dx/domega
-    F(1, 5) = -dx * dt / 2.0; // dy/domega
-    F(2, 5) = dt; // dtheta/domega
+    F(0, 5) = dy * omegaDecay * dt / 2.0; // dx/domega
+    F(1, 5) = -dx * omegaDecay * dt / 2.0; // dy/domega
+    F(2, 5) = omegaDecay * dt; // dtheta/domega
+    F(5, 5) = omegaDecay;
 
     // process noise is a change in velocity this cycle
     const double accelStep = ODOM_EKF_ACCEL_SIGMA * dt; // in/s the speed may change this cycle
@@ -329,10 +353,11 @@ void OdomEkf::predict(double dt) {
     G(4, 1) = 1.0;
     G(5, 2) = 1.0;
 
-    // new state, velocities stay constant
+    // new state, linear velocities stay constant, omega decays if unobserved
     m_s[0] += dx;
     m_s[1] += dy;
-    m_s[2] = utils::wrapAngle(theta + omega * dt);
+    m_s[2] = utils::wrapAngle(theta + omegaEff * dt);
+    m_s[5] = omegaEff;
 
     // propagate the uncertainty and add this cycle's process noise, in both velocity and pose
     m_P = F * m_P * F.transpose() + G * Qv * G.transpose();
@@ -346,7 +371,7 @@ void OdomEkf::predict(double dt) {
 
 OdomEkf::Measurement OdomEkf::buildMeasurement(const OdomInputs& in) const {
     // one row per valid source
-    const int n = in.parValid + in.perpValid + 2 * in.imeValid + in.imuValid;
+    const int n = in.parValid + in.perpValid + in.imeLeftValid + in.imeRightValid + in.imuValid;
     if (n == 0) {
         return Measurement{};
     }
@@ -388,17 +413,21 @@ OdomEkf::Measurement OdomEkf::buildMeasurement(const OdomInputs& in) const {
         addRow(in.dsPerp, Measurement::PERP, dt, 0.0, hOmega, sigma);
     }
 
-    // drive IMEs: dt * (vY +/- omega * track / 2), noisier and worse in turns
-    if (in.imeValid) {
+    // drive IMEs: dt * (vY +/- omega * track / 2), noisier and worse in turns, validated per side
+    if (in.imeLeftValid || in.imeRightValid) {
         const double hOmega = dt * TRACK_WIDTH / 2.0;
         // error shared by both sides: turn scrub, acceleration, and the floor
         const double turnSigma = ODOM_EKF_IME_SIGMA_PER_OMEGA * absOmega
                                + ODOM_EKF_IME_SIGMA_PER_ACCEL * m_accelY
                                + ODOM_EKF_IME_SIGMA_FLOOR;
-        const double sigmaLeft = ODOM_EKF_IME_SIGMA_PER_IN * std::abs(in.dsLeft) + turnSigma;
-        const double sigmaRight = ODOM_EKF_IME_SIGMA_PER_IN * std::abs(in.dsRight) + turnSigma;
-        addRow(in.dsLeft, Measurement::IME_L, 0.0, dt, hOmega, sigmaLeft);
-        addRow(in.dsRight, Measurement::IME_R, 0.0, dt, -hOmega, sigmaRight);
+        if (in.imeLeftValid) {
+            const double sigmaLeft = ODOM_EKF_IME_SIGMA_PER_IN * std::abs(in.dsLeft) + turnSigma;
+            addRow(in.dsLeft, Measurement::IME_L, 0.0, dt, hOmega, sigmaLeft);
+        }
+        if (in.imeRightValid) {
+            const double sigmaRight = ODOM_EKF_IME_SIGMA_PER_IN * std::abs(in.dsRight) + turnSigma;
+            addRow(in.dsRight, Measurement::IME_R, 0.0, dt, -hOmega, sigmaRight);
+        }
     }
 
     // IMU: dt * omega, heading jitter plus drift times dt
@@ -430,10 +459,11 @@ void OdomEkf::update(const Measurement& m) {
     // column i is P * H_i^T
     const Gain PHt = m_P * m.H.transpose();
 
-    // gate results for the slip check
+    // gate results for the slip check and omega observation tracking
     bool imeLRejected = false;
     bool imeRRejected = false;
     bool parAccepted = false;
+    bool omegaObserved = false;
 
     // drop any row whose disagreement with the prediction is too big to be noise
     for (int i = 0; i < rows; ++i) {
@@ -445,6 +475,8 @@ void OdomEkf::update(const Measurement& m) {
         const double sII = hRow.dot(PHt.col(i)) + m.R(i, i);
         // innovation in its own standard deviations (squared)
         const double d2 = nuI * nuI / sII;
+        // every row is gated, tracking wheels too: a stale wheel reads 0 while moving, and the speed check can't catch
+        // that. a hard shove is covered by ODOM_EKF_ACCEL_SIGMA in the process noise
         const bool kept = d2 <= ODOM_EKF_ROW_GATE;
 
         // offered and rejected counts for this row's source
@@ -452,9 +484,12 @@ void OdomEkf::update(const Measurement& m) {
 
         if (kept) {
             keptRows[keptCount++] = i;
-            // parallel wheel passed the gate
             if (m.src[i] == Measurement::PAR) {
                 parAccepted = true;
+            }
+            // if the row depends on omega it observed omega, a tracking wheel does through its offset
+            if (m.H(i, 5) != 0.0) {
+                omegaObserved = true;
             }
         }
         else {
@@ -470,6 +505,7 @@ void OdomEkf::update(const Measurement& m) {
 
     // drive wheels slipped: both IMEs rejected, parallel wheel kept
     m_health.slipThisCycle = imeLRejected && imeRRejected && parAccepted;
+    m_omegaObserved = omegaObserved;
 
     // every source disagreed, so coast on the prediction
     if (keptCount == 0) {

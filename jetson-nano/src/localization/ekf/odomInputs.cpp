@@ -1,8 +1,10 @@
 #include "localization/ekf/odomInputs.hpp"
 
 #include <cmath>
+#include <type_traits>
 
 #include "config/constants.h"
+#include "config/robotDrive.hpp"
 #include "protocol/packets.hpp"
 
 std::optional<OdomInputs> OdomInputAdapter::convert(const SerialLink::Sample& sample, const HeadingSource& imu) {
@@ -39,7 +41,8 @@ std::optional<OdomInputs> OdomInputAdapter::convert(const SerialLink::Sample& sa
         return std::nullopt;
     }
 
-    // gap past the IMU history, start over from this sample
+    // a gap up to ODOM_INPUT_STALL_DT is bridged with the travel since the previous sample. past it the speed check
+    // allows too much travel and the IMU history is gone, so start over from this sample
     if (dt > ODOM_INPUT_STALL_DT) {
         rememberSample(sample);
         return std::nullopt;
@@ -54,10 +57,9 @@ std::optional<OdomInputs> OdomInputAdapter::convert(const SerialLink::Sample& sa
     const double maxDs = ODOM_INPUT_MAX_SPEED * dt;
 
     // one tracking wheel: rad -> in, valid if present, not missing, finite, and possible
-    const auto wheel = [&](int slot, double forwardDiameter, double backDiameter, double& ds, bool& valid) {
+    const auto wheel = [&](std::size_t slot, double forwardDiameter, double backDiameter, double& ds, bool& valid) {
         // no reading for this slot yet
-        if (slot >= static_cast<int>(sample.wheelRad.size()) ||
-            slot >= static_cast<int>(sample.wheelFlags.size())) {
+        if (slot >= sample.wheelRad.size() || slot >= sample.wheelFlags.size()) {
             return;
         }
         // arc length since the previous converted sample, angle change times the radius for the way it rolled
@@ -65,31 +67,30 @@ std::optional<OdomInputs> OdomInputAdapter::convert(const SerialLink::Sample& sa
         ds = dRad * ((dRad >= 0.0 ? forwardDiameter : backDiameter) / 2.0);
         valid = !(sample.wheelFlags[slot] & packets::fault::MISSING) && std::isfinite(ds) && std::abs(ds) <= maxDs;
     };
-    wheel(ODOM_PAR_WHEEL, PARALLEL_TRACKING_WHEEL_DIAMETER, PARALLEL_TRACKING_WHEEL_DIAMETER_BACK, in.dsPar, in.parValid);
-    wheel(ODOM_PERP_WHEEL, PERPENDICULAR_TRACKING_WHEEL_DIAMETER, PERPENDICULAR_TRACKING_WHEEL_DIAMETER, in.dsPerp,
-          in.perpValid);
+    wheel(packets::PARALLEL_WHEEL_SLOT, PARALLEL_TRACKING_WHEEL_DIAMETER, PARALLEL_TRACKING_WHEEL_DIAMETER_BACK, in.dsPar,
+          in.parValid);
+    wheel(packets::PERPENDICULAR_WHEEL_SLOT, PERPENDICULAR_TRACKING_WHEEL_DIAMETER, PERPENDICULAR_TRACKING_WHEEL_DIAMETER,
+          in.dsPerp, in.perpValid);
 
-    // drive IMEs: output shaft rad -> wheel in, one value per group
-    if (ODOM_LEFT_GROUP < static_cast<int>(sample.imeRad.size()) &&
-        ODOM_RIGHT_GROUP < static_cast<int>(sample.imeRad.size()) &&
-        ODOM_LEFT_GROUP < static_cast<int>(sample.groupFlags.size()) &&
-        ODOM_RIGHT_GROUP < static_cast<int>(sample.groupFlags.size())) {
-        // inches of wheel travel per radian of output shaft
-        const double inPerRad = DRIVE_GEAR_RATIO * (DRIVE_WHEEL_DIAMETER_INCHES / 2.0);
-        // travel since the previous converted sample, each side
-        in.dsLeft = (sample.imeRad[ODOM_LEFT_GROUP] - m_lastImeRad[ODOM_LEFT_GROUP]) * inPerRad;
-        in.dsRight = (sample.imeRad[ODOM_RIGHT_GROUP] - m_lastImeRad[ODOM_RIGHT_GROUP]) * inPerRad;
-        // each side present, finite, and possible
-        const bool leftOk = !(sample.groupFlags[ODOM_LEFT_GROUP] & packets::fault::MISSING) &&
-                            std::isfinite(in.dsLeft) && std::abs(in.dsLeft) <= maxDs;
-        const bool rightOk = !(sample.groupFlags[ODOM_RIGHT_GROUP] & packets::fault::MISSING) &&
-                             std::isfinite(in.dsRight) && std::abs(in.dsRight) <= maxDs;
-        // the EKF uses both sides together
-        in.imeValid = leftOk && rightOk;
+    // drive IMEs: output shaft rad -> wheel in, DiffDrive / HDrive left & right slots (XDrive slots are 45-deg pods)
+    if constexpr (RobotDrive::MODE != kinematics::DriveMode::X) {
+        const std::size_t leftSlot = packets::driveSlot(0);
+        const std::size_t rightSlot = packets::driveSlot(1);
+        if (leftSlot < sample.imeRad.size() && rightSlot < sample.imeRad.size() &&
+            leftSlot < sample.groupFlags.size() && rightSlot < sample.groupFlags.size()) {
+            const double leftInPerRad = driveGearRatio(0) * (DRIVE_WHEEL_DIAMETER_INCHES / 2.0);
+            const double rightInPerRad = driveGearRatio(1) * (DRIVE_WHEEL_DIAMETER_INCHES / 2.0);
+            in.dsLeft = (sample.imeRad[leftSlot] - m_lastImeRad[leftSlot]) * leftInPerRad;
+            in.dsRight = (sample.imeRad[rightSlot] - m_lastImeRad[rightSlot]) * rightInPerRad;
+            in.imeLeftValid = !(sample.groupFlags[leftSlot] & packets::fault::MISSING) &&
+                              std::isfinite(in.dsLeft) && std::abs(in.dsLeft) <= maxDs;
+            in.imeRightValid = !(sample.groupFlags[rightSlot] & packets::fault::MISSING) &&
+                               std::isfinite(in.dsRight) && std::abs(in.dsRight) <= maxDs;
+        }
     }
 
     // IMU heading change over exactly the same interval as the wheels
-    const std::optional<double> dTheta = imu.headingIncrement(t0Us, t1Us);
+    const std::optional<double> dTheta = imu.headingIncrement(t0Us, t1Us, m_headingChain);
     if (dTheta && std::isfinite(*dTheta) && std::abs(*dTheta) <= ODOM_INPUT_MAX_OMEGA * dt) {
         in.dTheta = *dTheta;
         in.imuValid = true;

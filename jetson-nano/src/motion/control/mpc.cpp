@@ -738,11 +738,12 @@ void MPCController<Drive, V, F>::predict(Pose& pose, DriveState& drive) {
             m_have_slide = true;
         }
     }
-    predictState(pose, omega, drive.age, drive.batteryVolts);
+    predictState(pose, omega, drive.age, drive.batteryVolts, drive.poseAge);
     for (std::size_t j = 0; j < m_inputs; j++) {
         drive.omega[j] = omega(j);
     }
     drive.age = 0.0;
+    drive.poseAge = 0.0;
 }
 
 template<class Drive, std::size_t V, std::size_t F>
@@ -777,7 +778,7 @@ typename MPCController<Drive, V, F>::VecM MPCController<Drive, V, F>::observeOme
 
 //delay compensation for any drive: omega is age old and the command applies command_delay after the solve
 template<class Drive, std::size_t V, std::size_t F>
-void MPCController<Drive, V, F>::predictState(Pose& pose, VecM& omega, double age, double batteryVolts) {
+void MPCController<Drive, V, F>::predictState(Pose& pose, VecM& omega, double age, double batteryVolts, double poseAge) {
     //longest measurement age to predict over (s)
     constexpr double MAX_AGE = 0.05;
     //voltage the brain is applying: the last one sent, which the battery caps
@@ -789,28 +790,48 @@ void MPCController<Drive, V, F>::predictState(Pose& pose, VecM& omega, double ag
         const VecM u_net = u - frictionVolts(w);
         return (decay.array() * w.array() + (1.0 - decay.array()) * (m_b_vec.array() / m_a_vec.array()) * u_net.array()).matrix();
     };
+    //moves the pose over span at group speeds w plus a sideways slide (in/s, left positive), heading at the midpoint
+    auto advance = [this, &pose](const VecM& w, double span, double slide) {
+        const Eigen::Vector3d xi = m_K_kin * w;
+        const double vx = xi(0);
+        const double vy = xi(1) + slide;
+        //pose theta turns clockwise, the K rotation row is counterclockwise
+        const double theta_dot = -xi(2);
+        pose.theta += theta_dot * span / 2.0;
+        pose.x += (vx * std::sin(pose.theta) - vy * std::cos(pose.theta)) * span;
+        pose.y += (vx * std::cos(pose.theta) + vy * std::sin(pose.theta)) * span;
+        pose.theta += theta_dot * span / 2.0;
+    };
     //group speeds now, then when the command applies
     const double dt = m_params.command_delay;
-    const VecM w_now = motor(omega, std::clamp(age, 0.0, MAX_AGE));
+    const double speedAge = std::clamp(age, 0.0, MAX_AGE);
+    const VecM w_now = motor(omega, speedAge);
     const VecM w_end = motor(w_now, dt);
-    //pose over the command delay at the average of the two speeds, heading at the midpoint
-    const Eigen::Vector3d xi = m_K_kin * (0.5 * (w_now + w_end));
-    const double vx = xi(0);
-    double vy = xi(1);
-    // tank drive sideways slide, outward in turns, from m_slide_now toward the slide at these speeds
-    // the slide when the command applies is kept for the solve
+    //the pose is poseAge old: move it up to now first. the speeds when it was estimated are the measured ones moved
+    //forward if the pose is newer than them, or the measured ones if it's older (nothing earlier is known)
+    //a tank drive's slide over that span is the slide now
+    const double poseDt = std::clamp(poseAge, 0.0, MAX_AGE);
+    if (poseDt > 0.0) {
+        const VecM w_pose = motor(omega, std::max(0.0, speedAge - poseDt));
+        double slide = 0.0;
+        if constexpr (!Drive::HOLONOMIC) {
+            slide = m_have_slide ? m_slide_now : slideTarget(m_K_kin * w_now);
+        }
+        advance(0.5 * (w_pose + w_now), poseDt, slide);
+    }
+    //then over the command delay at the average of the two speeds
+    //a tank drive's slide moves from m_slide_now toward the slide at these speeds, the slide when the command applies is
+    //kept for the solve
+    const VecM w_mid = 0.5 * (w_now + w_end);
+    double slide = 0.0;
     if constexpr (!Drive::HOLONOMIC) {
+        const Eigen::Vector3d xi = m_K_kin * w_mid;
         const double target = slideTarget(xi);
-        const auto [average, end] = slideStep(m_have_slide ? m_slide_now : target, target, slideLag(vx), dt);
-        vy += average;
+        const auto [average, end] = slideStep(m_have_slide ? m_slide_now : target, target, slideLag(xi(0)), dt);
+        slide = average;
         m_slide_start = end;
     }
-    //pose theta turns clockwise, the K rotation row is counterclockwise
-    const double theta_dot = -xi(2);
-    pose.theta += theta_dot * dt / 2.0;
-    pose.x += (vx * std::sin(pose.theta) - vy * std::cos(pose.theta)) * dt;
-    pose.y += (vx * std::cos(pose.theta) + vy * std::sin(pose.theta)) * dt;
-    pose.theta += theta_dot * dt / 2.0;
+    advance(w_mid, dt, slide);
     omega = w_end;
 }
 

@@ -55,9 +55,10 @@ struct SourceConfig {
  */
 struct SourceStats {
     uint32_t accepted = 0; ///< passed the gate and were applied
-    uint32_t rejected = 0; ///< disabled, invalid, or above the gate
+    uint32_t rejected = 0; ///< disabled, invalid (non-finite, a negative variance, or not positive definite after the floor), or above the gate
     int rejectStreak = 0; ///< consecutive gate rejections
     uint32_t tooOld = 0; ///< older than the history, dropped before update()
+    uint32_t queueDropped = 0; ///< dropped from the queue because more than FULL_EKF_PENDING_MAX were waiting
     double lastNis = 0.0; ///< d² of the most recent gated measurement
 };
 
@@ -105,6 +106,8 @@ struct FullEkfNoise {
  *
  * State is (x, y, theta) in the field frame. predict() runs in the EKF's thread, submit() and
  * latest() may be called from any thread.
+ *
+ * Lock order: m_stateMutex, then m_pendingMutex. m_callbackMutex isn't held with either.
  */
 class FullEkf {
 public:
@@ -114,7 +117,7 @@ public:
     /**
      * @brief Constructs the filter at the field origin. Call setPose() with the start pose before use.
      *
-     * @param noise Process inflation, gate, and recovery settings.
+     * @param noise Process inflation and recovery settings (the gate is per source, see setSourceConfig()).
      */
     explicit FullEkf(const FullEkfNoise& noise);
 
@@ -124,7 +127,7 @@ public:
      * Call with the known start position for the match or auton, with a small covariance
      * (FULL_EKF_INIT_XY_SIGMA, FULL_EKF_INIT_THETA_SIGMA). odom_ekf_ is not reset, only its
      * increments are used. Ignored if the pose or covariance has a NaN or infinity, or the
-     * covariance is not positive definite.
+     * covariance is not positive definite (checked after it is made symmetric, the matrix that gets stored).
      *
      * @param p Field pose, its time on the Nano's steady_clock (us), and covariance (x, y, θ order, in² and rad²).
      */
@@ -150,16 +153,22 @@ public:
     void onUpdate(UpdateCallback cb);
 
     /**
-     * @brief Applies queued measurements, then predicts forward by one odometry increment.
+     * @brief Predicts forward by one odometry increment, then applies the queued measurements stamped at or before
+     * the new state's time.
      *
-     * Increments that start before the last setPose() are dropped.
+     * Each one is applied at its own stamp, with the cycles since replayed. Ones newer than the state stay queued for
+     * a later predict(). Increments that start before the last setPose(), or have a NaN or infinity, are dropped, and
+     * the queue is still drained.
      *
      * @param inc One cycle's motion in the previous pose's frame, from OdomEkf::onIncrement().
      */
     void predict(const PoseIncrement& inc);
 
     /**
-     * @brief Queues an absolute measurement (thread-safe). Applied on the next predict().
+     * @brief Queues an absolute measurement (thread-safe). Applied by the first predict() that reaches its stamp.
+     *
+     * At most FULL_EKF_PENDING_MAX wait. If more are queued the longest waiting is dropped and counted in
+     * SourceStats::queueDropped.
      *
      * @param m Field-frame pose measurement.
      */
@@ -215,16 +224,17 @@ public:
 
 private:
     /**
-     * @brief One cycle of filter history.
-     */
-    /**
      * @brief An accepted measurement, kept with the history entry it was applied at so a replay can apply it again.
      */
     struct AppliedMeasurement {
         PoseMeasurement m; ///< the measurement as submitted, its tUs places it within the entry's cycle
         bool raisedP = false; ///< true if P was raised to recoveryP just before it was applied
+        bool accepted = true; ///< false for a rejected one, kept only because it raised P
     };
 
+    /**
+     * @brief One cycle of filter history.
+     */
     struct HistoryEntry {
         int64_t tUs = 0; ///< time of this state, Nano steady_clock (us)
         Pose x{0.0, 0.0, 0.0}; ///< field pose after this cycle, and after the measurements in applied
@@ -263,25 +273,19 @@ private:
      * stamp, applies it there, then finishes the cycle. The replay applies each entry's accepted measurements again at
      * their own times, so corrections already made aren't lost.
      *
-     * @param m Measurement with tUs older than m_tUs.
+     * @param m Measurement with tUs at or before m_tUs.
      * @return UpdateResult Whether it was accepted, and its NIS.
      */
     UpdateResult applyLate(const PoseMeasurement& m);
 
     /**
-     * @brief Applies a measurement at or after the newest history entry and saves the result into that entry.
-     * Caller holds m_stateMutex.
-     *
-     * @param m Measurement with tUs newer than m_tUs.
-     * @return UpdateResult Whether it was accepted, and its NIS.
-     */
-    UpdateResult applyLive(const PoseMeasurement& m);
-
-    /**
      * @brief Corrects the state with one absolute measurement, if it passes the gate. Caller holds m_stateMutex.
      *
+     * The covariance is made symmetric and its diagonal floored at the source's minCov, then rejected if it isn't
+     * positive definite. A negative variance is rejected, 0 is floored.
+     *
      * @param m Measurement to apply.
-     * @param raisedP Set to true if P was raised to recoveryP before the gate, false otherwise.
+     * @param raisedP Set to true if P was raised before the gate (raiseP()), false otherwise.
      * @return UpdateResult Whether it was accepted, and its NIS.
      */
     UpdateResult update(const PoseMeasurement& m, bool& raisedP);
@@ -325,8 +329,14 @@ private:
     static void insertApplied(HistoryEntry& e, const AppliedMeasurement& applied);
 
     /**
-     * @brief Applies an already accepted measurement again during a replay, with no gate and no counters.
-     * Caller holds m_stateMutex.
+     * @brief Raises P to at least recoveryP, or sets it to recoveryP if it is no longer positive definite. Caller
+     * holds m_stateMutex.
+     */
+    void raiseP();
+
+    /**
+     * @brief Applies a kept measurement again during a replay, with no gate and no counters: raises P if it did the
+     * first time, then corrects with it if it was accepted. Caller holds m_stateMutex.
      *
      * @param applied The measurement and whether P was raised before it.
      */
@@ -350,7 +360,8 @@ private:
     Eigen::Vector3d innovation(const PoseMeasurement& m) const;
 
     /**
-     * @brief Measurement covariance with its diagonal floored at the source's minCov. Caller holds m_stateMutex.
+     * @brief Measurement covariance made symmetric, with its diagonal floored at the source's minCov. Caller holds
+     * m_stateMutex.
      *
      * @param m Measurement.
      * @return Eigen::Matrix3d Floored covariance.
@@ -358,12 +369,20 @@ private:
     Eigen::Matrix3d flooredCov(const PoseMeasurement& m) const;
 
     /**
-     * @brief Takes every queued measurement and applies it with applyLate() or applyLive(), oldest first, then
-     * gives each one's UpdateRecord to the onUpdate() subscribers.
+     * @brief Takes every queued measurement and applies the ones at or before m_tUs with applyLate(), oldest first,
+     * puts the newer ones back on the queue, then gives each applied one's UpdateRecord to the onUpdate() subscribers.
      *
-     * @param cycleUs t1Us of the increment about to be predicted, stamped on each UpdateRecord.
+     * Takes m_stateMutex, then m_pendingMutex.
+     *
+     * @param cycleUs t1Us of the increment just predicted, stamped on each UpdateRecord.
      */
     void drainQueue(int64_t cycleUs);
+
+    /**
+     * @brief Drops the longest waiting measurements past FULL_EKF_PENDING_MAX, counted in m_queueDropped. Caller holds
+     * m_pendingMutex.
+     */
+    void trimPending();
 
     /**
      * @brief Array slot for a source.
@@ -378,6 +397,8 @@ private:
     Eigen::Matrix3d m_P = Eigen::Matrix3d::Identity(); ///< covariance of m_x (x, y, θ order, in² and rad²)
     int64_t m_tUs = 0; ///< time of the latest predict, Nano steady_clock (us)
     int64_t m_resetUs = 0; ///< time of the last setPose(), increments starting before it are dropped (us)
+    double m_lastSpeed = 0.0; ///< speed over the last applied increment, sizes the inflation over a hole (in/s)
+    double m_lastTurnRate = 0.0; ///< |turn rate| over the last applied increment, sizes the inflation over a hole (rad/s)
     FullEkfNoise m_noise; ///< process inflation and recovery
     UpdateResult m_lastUpdate; ///< most recent update, for lastUpdate()
     std::array<HistoryEntry, FULL_EKF_HISTORY_SIZE> m_history{}; ///< ring buffer of past cycles
@@ -386,8 +407,9 @@ private:
     std::array<SourceConfig, MEASUREMENT_SOURCE_COUNT> m_sourceConfig{}; ///< per-source settings
     std::array<SourceStats, MEASUREMENT_SOURCE_COUNT> m_sourceStats{}; ///< per-source counters
     mutable std::mutex m_stateMutex; ///< guards m_x, m_P, m_tUs, m_resetUs, m_lastUpdate, history, source settings and counters
-    std::vector<PoseMeasurement> m_pending; ///< measurements waiting for the next predict()
-    std::mutex m_pendingMutex; ///< guards m_pending, submit() runs on other threads
+    std::vector<PoseMeasurement> m_pending; ///< measurements waiting for a predict() that reaches their stamp
+    std::array<uint32_t, MEASUREMENT_SOURCE_COUNT> m_queueDropped{}; ///< per-source drops by trimPending()
+    mutable std::mutex m_pendingMutex; ///< guards m_pending and m_queueDropped, submit() runs on other threads. taken after m_stateMutex
     std::vector<PoseCallback> m_resetCallbacks; ///< onPoseReset() subscribers
     std::vector<UpdateCallback> m_updateCallbacks; ///< onUpdate() subscribers
     std::mutex m_callbackMutex; ///< guards m_resetCallbacks and m_updateCallbacks

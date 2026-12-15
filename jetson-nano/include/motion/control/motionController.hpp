@@ -40,6 +40,7 @@ struct DriveState {
     std::array<double, kinematics::MAX_MOTOR_GROUPS> omega{}; /**< wheel speed per motor group in rad/s (wheel side, after external gearing), drivetrain group order */
     double batteryVolts = 0.0; /**< battery voltage measured under load in volts */
     double age = 0.0; /**< seconds since the brain measured the wheel speeds */
+    double poseAge = 0.0; /**< seconds since the pose was estimated, 0 if the pose is current */
 };
 
 /**
@@ -81,7 +82,7 @@ class MotionController {
         /**
          * @brief moves the measured pose and wheel speeds forward to when the next command will apply
          * @param pose robot pose, advanced in place
-         * @param drive drivetrain measurements, advanced in place (age becomes 0)
+         * @param drive drivetrain measurements, advanced in place (age and poseAge become 0)
          * @note optional for child classes: by default the measurements are used as they are.
          * call it once per control step, a child class can keep an estimate across calls
          */

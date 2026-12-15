@@ -32,7 +32,7 @@ public:
      * @param halfPollUs Half the read thread's poll period (us), the most a guess can be early. Reports more than four
      *                   times this above the earliest are treated as read late.
      * @param window Reports kept for the fit, at least 2.
-     * @param minSamples Reports needed before the fit is used, until then the guess is returned as it is.
+     * @param minSamples Reports needed before the fit is used, until then the guess is returned, held to at most readUs.
      */
     ImuClockSync(double nominalPeriodUs, int64_t halfPollUs, std::size_t window, std::size_t minSamples);
 
@@ -53,7 +53,7 @@ public:
      *
      * @param seq The report's 8-bit sequence number.
      * @param guessUs The driver's own time for it, from the poll-period guess (us), not clamped to readUs.
-     * @param readUs When the read that brought it finished (us).
+     * @param readUs When the read that brought it started (us), taken before the I2C transfer.
      * @return int64_t The report's time (us), at most readUs.
      */
     int64_t stamp(uint8_t seq, int64_t guessUs, int64_t readUs);
@@ -64,7 +64,9 @@ public:
     double periodUs() const { return m_periodUs; }
 
     /**
-     * @brief Reports missing from the sequence numbers since construction, summed over every gap.
+     * @brief Reports missing from the sequence numbers since construction, summed over the gaps the fit continued
+     *        across. A gap that restarts the fit (repeated or backwards sequence number, a step of 128 or more, or a
+     *        pause long enough for the number to wrap) is not counted.
      */
     uint32_t skippedReports() const { return m_skipped; }
 

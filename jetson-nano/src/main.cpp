@@ -12,6 +12,7 @@
 #include "motion/control/mpc.hpp"
 #include "motion/pathFollower.hpp"
 #include "motion/pathing/paths.hpp"
+#include "perception/lidar/lidarLocalization.hpp"
 #include "protocol/serial.hpp"
 #include "tuning/tuningRunner.hpp"
 #include "utils/helpers.hpp"
@@ -49,7 +50,6 @@ int main() {
 
     const SerialProtocol::Transport transport = NANO_LINK_USE_USB ? SerialProtocol::Transport::USB : SerialProtocol::Transport::RS485;
     SerialLink link(NANO_LINK_DEVICE, NANO_LINK_BAUD, NANO_DE_GPIO, packets::buildLinkConfig(), transport);
-
     BNO085 imu(BNO085::Config{});
 
     // a folder for this run's EKF log, if it can't be opened warn and run without logging
@@ -57,12 +57,15 @@ int main() {
     if (!ekfLog.open(EkfLogger::runDir(EKF_LOG_ROOT))) {
         std::cerr << "Could not open the EKF log under " << EKF_LOG_ROOT << ", running without logging\n";
     }
+
+    // loads the static map, declared before ekfLoop so its pose buffer outlives the EKF's callbacks
+    LidarLocalization lidar;
     EkfLoop ekfLoop(link, imu, &ekfLog);
+    // subscribes the pose buffer and builds the pipeline, before ekfLoop.start() so it sees every pose and the start reset
+    lidar.attach(ekfLoop.dualEkf());
 
-    // motion controllers (tuning in config/constants.h).
+    // main_ekf_'s pose drives the MPC, each auton start reseeds main_ekf_ at the start pose
     MPC mpc;
-
-    // main_ekf_'s pose in the field frame for the MPC
     PathFollower pathFollower(mpc, link, ekfLoop.poseSource());
 
     // the cascade, toggle and claw through their link groups
@@ -74,7 +77,10 @@ int main() {
     // runs autonRoutine() (src/autonomous/routine.cpp), reseeds main_ekf_ at the start pose when each auton starts,
     // or runs an armed tuning routine instead. the BNO085's heading change is only read by step::measureTrackWidth()
     Autonomous autonomous(pathFollower, mechanisms, link, paths, pathFlags, autonRoutine(), ekfLoop.resetCallback(),
-                          [&imu](int64_t t0Us, int64_t t1Us) { return imu.headingIncrement(t0Us, t1Us); }, &tuning);
+                          [&imu, chain = HeadingSource::Chain{}](int64_t t0Us, int64_t t1Us) mutable {
+                              return imu.headingIncrement(t0Us, t1Us, chain);
+                          },
+                          &tuning);
 
     installShutdownHandlers();
 
@@ -106,43 +112,31 @@ int main() {
     // clears the status source on every return, before imu and ekfLoop go away
     StatusSourceGuard statusGuard{link};
 
-    // keep trying until the brain link opens
-    while (!link.start()) {
-        if (shutdownRequested()) {
-            return 0;
-        }
-        std::cerr << "Could not start the brain link, retrying\n";
-        std::this_thread::sleep_for(std::chrono::milliseconds(NANO_START_RETRY_MS));
+    if (!link.startWithRetry(shutdownRequested)) {
+        return 0;
     }
 
-    // heading for odom_ekf_, tried NANO_IMU_START_TRIES times. if it never starts, run without it, odom_ekf_ marks
-    // the IMU invalid every cycle and uses the wheels, so a loose IMU cable doesn't stop the auton
-    for (int attempt = 1; attempt <= NANO_IMU_START_TRIES && !imuStarted; ++attempt) {
-        if (shutdownRequested()) {
-            return 0;
-        }
-        imuStarted = imu.start();
-        if (!imuStarted && attempt < NANO_IMU_START_TRIES) {
-            std::cerr << "Could not start the BNO085 (try " << attempt << " of " << NANO_IMU_START_TRIES << "), retrying\n";
-            std::this_thread::sleep_for(std::chrono::milliseconds(NANO_START_RETRY_MS));
-        }
-    }
-    if (!imuStarted) {
-        imuFailed = true;
-        std::cerr << "WARNING: the BNO085 didn't start after " << NANO_IMU_START_TRIES
-                  << " tries, running without the IMU (odometry heading from the wheels only)\n";
-    }
+    // the IMU starts on its own thread, so a missing or slow IMU (1-2 s per try) doesn't hold up the EKF and autons.
+    // until it's up odom_ekf_ runs on the wheels only, then picks up the IMU's heading. BNO085::start() is safe while
+    // the EKF thread calls headingIncrement()
+    // when the tries are over the brain's screen shows the IMU started if it reports, failed if it doesn't
+    std::thread imuStarter([&imu, &imuStarted, &imuFailed] {
+        imu.startWithRetry(shutdownRequested);
+        imuStarted = true;
+        imuFailed = imu.health().lastRateHz <= 0.0 && !imu.health().valid;
+    });
 
-    // start main_ekf_ at the auton's first pose
-    ekfLoop.start(startPose);
+    ekfLoop.start(startPose); // main_ekf_ at the auton's first pose
+    lidar.start();            // drivers and registration thread, prints whether it's on and why not
 
     autonomous.run();
 
-    // stop the loop before the IMU it reads
+    // feeders before what they feed: LiDAR before the EKF, the EKF before the IMU, then flush the log. the IMU's
+    // start thread is joined first so stop() can't run while a start() is still going (at most one try, 1-2 s)
+    lidar.stop();
     ekfLoop.stop();
+    imuStarter.join();
     imu.stop();
-
-    // write what's still queued now that the loop has stopped
     ekfLog.close();
 
     // give the link a few ticks to send the final stop

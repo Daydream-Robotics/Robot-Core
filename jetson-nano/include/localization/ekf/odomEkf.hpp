@@ -16,17 +16,17 @@
 struct OdomInputs;
 
 /**
- * @brief Velocity output for the full EKF and the MPC.
+ * @brief Velocity estimate, for logging and comparing against the brain's omegaRadS. Not used by FullEkf or the MPC.
  */
 struct Twist {
     int64_t tUs = 0; ///< Nano steady_clock time (us)
     double v = 0.0; ///< forward speed (in/s)
-    double omega = 0.0; ///< turn rate (rad/s)
+    double omega = 0.0; ///< turn rate (rad/s), clockwise positive like Pose::theta (the MPC's w is counterclockwise positive)
     Eigen::Matrix2d cov = Eigen::Matrix2d::Zero(); ///< covariance of (v, omega), in²/s² and rad²/s²
 };
 
 /**
- * @brief Gate rejections and health flags for logging and the MPC.
+ * @brief Gate rejections and health flags, for logging and health checks.
  */
 struct OdomHealth {
     uint32_t rejectedPar = 0; ///< parallel wheel rows rejected, since startup
@@ -82,7 +82,7 @@ public:
     Cov covariance() const;
 
     /**
-     * @brief Sets the pose and zeroes the velocity (link reconnect). The odometry-frame origin is arbitrary.
+     * @brief Resets the pose and zeroes the velocity. The odometry-frame origin is arbitrary.
      *
      * @param pose New pose in the odometry frame.
      */
@@ -129,7 +129,8 @@ public:
      * @brief Motion between two times, composed from the per-cycle increments (for KISS-ICP).
      *
      * Treats cycles as independent when combining covariance, which is an approximation.
-     * Uses whole cycles, so the returned t0Us, t1Us are the span covered
+     * Uses whole cycles and truncates at any gap where consecutive increments are not contiguous,
+     * so the returned t0Us, t1Us are the contiguous span actually covered.
      *
      * @param t0Us Start time, Nano steady_clock (us).
      * @param t1Us End time, Nano steady_clock (us).
@@ -213,6 +214,9 @@ private:
     /**
      * @brief Sends the pose and the increment to every subscriber. Caller does not hold m_mutex.
      *
+     * Copies the subscriber lists under m_mutex and calls them after releasing it, so onPose() and
+     * onIncrement() are safe from another thread while the EKF runs.
+     *
      * @param pose This cycle's odometry-frame pose.
      * @param inc This cycle's increment from stepIncrement().
      */
@@ -244,8 +248,8 @@ private:
 
     int64_t m_tUs = 0; ///< time of the latest step, Nano steady_clock (us)
 
-    std::vector<PoseCallback> m_poseCallbacks; ///< onPose() subscribers
-    std::vector<IncrementCallback> m_incrementCallbacks; ///< onIncrement() subscribers
+    std::vector<PoseCallback> m_poseCallbacks; ///< onPose() subscribers, guarded by m_mutex
+    std::vector<IncrementCallback> m_incrementCallbacks; ///< onIncrement() subscribers, guarded by m_mutex
 
     std::array<PoseIncrement, INCREMENT_HISTORY> m_increments{}; ///< ring buffer, oldest overwritten first
     int m_incrementHead = 0; ///< index the next increment is written to
@@ -254,4 +258,5 @@ private:
     OdomHealth m_health; ///< returned by health()
     double m_prevVy = 0.0; ///< v_y at the end of the previous step (in/s)
     double m_accelY = 0.0; ///< |forward acceleration| over the previous step (in/s^2), used in the IME noise
+    bool m_omegaObserved = true; ///< whether an accepted row that depends on omega was applied in the last step
 };

@@ -51,6 +51,7 @@ int main() {
     // add up the heading increments, keeping the last time when the IMU has no answer so the next one covers the gap
     double turnedRad = 0.0;
     std::optional<int64_t> lastUs;
+    HeadingSource::Chain chain; // last heading answer, so the increments add up exactly
     Ticker ticker(IMU_TURNS_PRINT_PERIOD_SEC);
     while (!shutdownRequested()) {
         ticker.wait();
@@ -59,7 +60,7 @@ int main() {
         // if counting hasn't started start once the IMU answers for the last tick
         if (!lastUs) {
             const int64_t tickUs = static_cast<int64_t>(IMU_TURNS_PRINT_PERIOD_SEC * 1e6);
-            if (imu.headingIncrement(now - tickUs, now)) {
+            if (imu.headingIncrement(now - tickUs, now, chain)) {
                 lastUs = now;
                 std::printf("\rcounting from here, start turning now                \n");
             }
@@ -70,7 +71,7 @@ int main() {
             continue;
         }
 
-        const std::optional<double> step = imu.headingIncrement(*lastUs, now);
+        const std::optional<double> step = imu.headingIncrement(*lastUs, now, chain);
         if (step) {
             turnedRad += *step;
             lastUs = now;

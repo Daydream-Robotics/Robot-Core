@@ -105,6 +105,15 @@ public:
     bool start();
 
     /**
+     * @brief Tries to start the BNO085 NANO_IMU_START_TRIES times. If it never starts the robot runs without it:
+     * odom_ekf_ marks the IMU invalid every cycle and uses the wheels, so a loose IMU cable doesn't stop the auton.
+     *
+     * @param stopRequested Optional predicate checked between retries; returning true aborts startup.
+     * @return bool False if stopRequested returned true first, true otherwise (started or not).
+     */
+    bool startWithRetry(const std::function<bool()>& stopRequested = {});
+
+    /**
      * @brief Stops the read thread.
      */
     void stop();
@@ -121,6 +130,18 @@ public:
      * window) or the IMU is invalid.
      */
     std::optional<double> headingIncrement(int64_t t0Us, int64_t t1Us) const override;
+
+    /**
+     * @brief Same, but if t0Us is chain's last t1Us its heading is reused, so a chain of extrapolated increments adds
+     * up exactly. chain is skipped if the history was reset since it was stored.
+     *
+     * @param t0Us Start time on the Nano's steady_clock.
+     * @param t1Us End time on the Nano's steady_clock.
+     * @param chain This caller's last answer, updated with this one.
+     * @return std::optional<double> Nothing if either time is outside the history (plus the extrapolation
+     * window) or the IMU is invalid.
+     */
+    std::optional<double> headingIncrement(int64_t t0Us, int64_t t1Us, Chain& chain) const override;
 
     /**
      * @brief Thread-safe copy of the health counters.
@@ -301,5 +322,6 @@ private:
     std::vector<ThetaSample> m_history; // ring buffer of the last historySec
     size_t m_historyHead{0}; // next slot to write
     size_t m_historyCount{0};
+    uint64_t m_historyGeneration{0}; // goes up each time the history is cleared, so callers' Chain entries go stale
     Health m_health;
 };

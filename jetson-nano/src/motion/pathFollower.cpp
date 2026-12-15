@@ -67,7 +67,7 @@ PathFollower::StraightStart PathFollower::setStraightRelative(double distanceIn)
     if (distanceIn == 0.0) {
         return StraightStart::BAD_DISTANCE;
     }
-    const std::optional<Pose> pose = m_poseSource();
+    const std::optional<Pose> pose = currentPose();
     if (!pose) {
         return StraightStart::NO_POSE;
     }
@@ -82,7 +82,7 @@ PathFollower::StraightStart PathFollower::setStraightAbsolute(double xIn, double
     if (!std::isfinite(xIn) || !std::isfinite(yIn)) {
         return StraightStart::BAD_TARGET;
     }
-    const std::optional<Pose> pose = m_poseSource();
+    const std::optional<Pose> pose = currentPose();
     if (!pose) {
         return StraightStart::NO_POSE;
     }
@@ -91,7 +91,7 @@ PathFollower::StraightStart PathFollower::setStraightAbsolute(double xIn, double
 }
 
 bool PathFollower::setTurn(double targetTheta) {
-    const std::optional<Pose> pose = m_poseSource();
+    const std::optional<Pose> pose = currentPose();
     if (!pose) {
         return false;
     }
@@ -100,7 +100,7 @@ bool PathFollower::setTurn(double targetTheta) {
 }
 
 bool PathFollower::setTurnBy(double deltaTheta) {
-    const std::optional<Pose> pose = m_poseSource();
+    const std::optional<Pose> pose = currentPose();
     if (!pose) {
         return false;
     }
@@ -189,7 +189,7 @@ bool PathFollower::readState(Pose& pose, DriveState& drive, int64_t& nowUs) {
         m_controller.reset();
     }
 
-    const std::optional<Pose> latest = m_poseSource();
+    const std::optional<StampedPose> latest = m_poseSource();
     if (!latest) {
         stopAndReset();
         return false;
@@ -202,12 +202,21 @@ bool PathFollower::readState(Pose& pose, DriveState& drive, int64_t& nowUs) {
     }
     drive.batteryVolts = sample->batteryMv / 1000.0;
     drive.age = (nowUs - sample->tNanoUs) / 1e6;
-    // the wheel speeds are from the brain's last state and the command applies a little after this step,
+    drive.poseAge = (nowUs - latest->tUs) / 1e6;
+    // the pose and wheel speeds are from a little while ago and the command applies a little after this step,
     // so the controller works from where the robot will be then
-    pose = *latest;
-    m_measuredPose = *latest;
+    pose = latest->pose;
+    m_measuredPose = latest->pose;
     m_controller.predict(pose, drive);
     return true;
+}
+
+std::optional<Pose> PathFollower::currentPose() const {
+    const std::optional<StampedPose> latest = m_poseSource();
+    if (!latest) {
+        return std::nullopt;
+    }
+    return latest->pose;
 }
 
 void PathFollower::sendCommand(const DriveCommand& command) {

@@ -17,7 +17,9 @@
 #include <utility>
 #include <vector>
 
+#ifndef EIGEN_STACK_ALLOCATION_LIMIT
 #define EIGEN_STACK_ALLOCATION_LIMIT 1048576
+#endif
 #include <Eigen/Dense>
 #include <Eigen/Sparse>
 
@@ -116,14 +118,15 @@ class MPCController : public MotionController {
          */
         DriveCommand computeTrajectory(const Pose& currentPose, const DriveState& drive, const std::function<Pose(double)>& referenceAt) override;
 
-        //moves the wheel speeds forward by their age plus command_delay, and the pose by command_delay,
+        //moves the wheel speeds forward by their age plus command_delay, and the pose by its own age plus command_delay,
         //with the motor model and the voltage this controller last sent (what the brain is applying)
         //the wheel speeds go through observeOmega() first, so call it once per control step
         void predict(Pose& pose, DriveState& drive) override;
 
-        //per-group version of predict(): omega is advanced in place, age is how old omega is (s)
+        //per-group version of predict(): omega is advanced in place, age is how old omega is (s), poseAge is how old
+        //the pose is (s), 0 for a pose that is already current
         //a tank drive's slide starts from m_slide_now and is left in m_slide_start for the next solve
-        void predictState(Pose& pose, VecM& omega, double age, double batteryVolts);
+        void predictState(Pose& pose, VecM& omega, double age, double batteryVolts, double poseAge = 0.0);
 
         /**
          * @brief tank drive slip growth per rad/s of turn rate, slip_rate_forward_* or slip_rate_reverse_* by the forward speed's sign and *_left or *_right by the turn's

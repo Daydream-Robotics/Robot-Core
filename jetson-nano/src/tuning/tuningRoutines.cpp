@@ -108,11 +108,12 @@ public:
      */
     bool update() {
         const int64_t now = readUs();
-        const std::optional<double> step = m_imu.headingIncrement(m_lastUs, now);
+        const std::optional<double> step = m_imu.headingIncrement(m_lastUs, now, m_chain);
 
         // if there's no increment keep the last time so the next update covers the gap
         if (!step) {
             m_fresh = false;
+            m_rateDegS = 0.0;
             return static_cast<double>(now - m_lastUs) * 1e-6 < TUNING_SPIN_IMU_GAP_SEC;
         }
 
@@ -130,11 +131,14 @@ public:
     }
 
     /**
-     * @brief Heading now, deg() carried forward over TUNING_IMU_READ_LAG_SEC at the smoothed turn rate.
+     * @brief Heading now, deg() carried forward over TUNING_IMU_READ_LAG_SEC at the smoothed turn rate when fresh.
      *
-     * @return double Predicted heading turned since this was made, CW+ (deg).
+     * @return double Predicted heading turned since this was made, CW+ (deg), or deg() during an IMU gap.
      */
     double nowDeg() const {
+        if (!m_fresh) {
+            return deg();
+        }
         return deg() + m_rateDegS * TUNING_IMU_READ_LAG_SEC;
     }
 
@@ -162,6 +166,7 @@ private:
     double m_turnedRad = 0.0; ///< heading turned so far, CW+ (rad)
     bool m_fresh = false; ///< the last update() added an increment
     double m_rateDegS = 0.0; ///< smoothed turn rate, CW+ (deg/s)
+    HeadingSource::Chain m_chain; ///< this turn's last heading answer, so its increments add up exactly
 };
 
 /**
@@ -493,8 +498,8 @@ bool faceHeading(TuningContext& ctx, ImuTurn& turn, double targetDeg, const char
     }
 
     brakeDrive(ctx);
-    std::cout << routine << ": didn't turn back to " << targetDeg << " deg in " << TUNING_FACE_TIMEOUT_SEC << " s"
-              << std::endl;
+    std::cerr << routine << ": WARNING - didn't turn back to " << targetDeg << " deg in " << TUNING_FACE_TIMEOUT_SEC
+              << " s, continuing" << std::endl;
     return true;
 }
 

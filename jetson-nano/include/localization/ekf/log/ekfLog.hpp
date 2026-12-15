@@ -300,6 +300,16 @@ public:
      */
     std::optional<double> headingIncrement(int64_t t0Us, int64_t t1Us) const override;
 
+    /**
+     * @brief Asks the inner source with the caller's chain and logs the answer.
+     *
+     * @param t0Us Start time (us).
+     * @param t1Us End time (us).
+     * @param chain The caller's last answer, passed on to the inner source.
+     * @return std::optional<double> The inner source's answer, unchanged.
+     */
+    std::optional<double> headingIncrement(int64_t t0Us, int64_t t1Us, Chain& chain) const override;
+
 private:
     const HeadingSource& m_inner; ///< source that answers
     EkfLogger* m_log; ///< where answers are logged, nullptr for none

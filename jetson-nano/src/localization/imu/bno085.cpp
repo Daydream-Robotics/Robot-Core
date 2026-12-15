@@ -3,10 +3,15 @@
 #include "config/constants.h"
 #include "utils/mathHelpers.hpp"
 
+#include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <functional>
+#include <iostream>
+#include <thread>
 #include <utility>
 
 #include <fcntl.h>
@@ -46,6 +51,7 @@ constexpr uint8_t GAME_ROTATION_VECTOR = 0x08; // gyro + accel quaternion, no ma
 constexpr uint8_t STABILITY_CLASSIFIER = 0x13;
 
 constexpr int STABILITY_RATE_HZ = 10;
+constexpr int MAX_CALIBRATION_SAVE_ATTEMPTS = 3; // cap retries on CMD_SAVE_DCD if the chip rejects it
 
 // clock sync fault checks, run once a second in the health check
 constexpr int SYNC_FAULT_HOLD_CHECKS = 3; // seconds a fault must be seen in a row before it's raised, and absent to clear
@@ -166,19 +172,30 @@ bool BNO085::start() {
     // open the I2C bus
     m_fd = open(m_cfg.device.c_str(), O_RDWR);
     if (m_fd < 0) {
-        std::fprintf(stderr, "[bno085] can't open %s\n", m_cfg.device.c_str());
+        const int err = errno;
+        std::fprintf(stderr, "[bno085] can't open %s: %s\n", m_cfg.device.c_str(), std::strerror(err));
         return false;
     }
     // point later reads/writes on this handle at the BNO085's address
     if (ioctl(m_fd, I2C_SLAVE, m_cfg.address) < 0) {
-        std::fprintf(stderr, "[bno085] no device at 0x%02X\n", m_cfg.address);
+        const int err = errno;
+        const char* hint = (err == EBUSY) ? " (claimed by a kernel driver? check i2cdetect -l / unbind it)" : "";
+        std::fprintf(stderr, "[bno085] can't select address 0x%02X on %s: %s%s\n", m_cfg.address, m_cfg.device.c_str(), std::strerror(err), hint);
         close(m_fd);
         m_fd = -1;
         return false;
     }
 
-    // one slot per sample over historySec, allocated now so the read thread doesn't resize it
-    m_history.assign(static_cast<size_t>(m_cfg.historySec * m_cfg.rateHz), ThetaSample{});
+    // reset history and validity under m_mutex so concurrent headingIncrement() calls cannot race
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_health.valid = false;
+        m_health.accuracy = 0;
+        ++m_historyGeneration;
+        m_history.assign(static_cast<size_t>(m_cfg.historySec * m_cfg.rateHz), ThetaSample{});
+        m_historyHead = 0;
+        m_historyCount = 0;
+    }
 
     // report times from this Config's rate and poll period, the period is updated once the chip confirms it
     m_clockSync = ImuClockSync(1'000'000.0 / m_cfg.rateHz, 500'000 / m_cfg.pollHz, NANO_IMU_SYNC_WINDOW, NANO_IMU_SYNC_MIN_SAMPLES);
@@ -193,8 +210,9 @@ bool BNO085::start() {
         m_faultClear[i] = 0;
         m_faultLogAge[i] = 0;
     }
-    
-    invalidate();
+
+    m_haveYaw = false;
+    m_errorStreak = 0;
     m_calibrationSaved = false;
     m_saveAttempts = 0;
     m_nextSaveCheck = 0;
@@ -214,6 +232,24 @@ bool BNO085::start() {
     return true;
 }
 
+bool BNO085::startWithRetry(const std::function<bool()>& stopRequested) {
+    for (int attempt = 1; attempt <= NANO_IMU_START_TRIES; ++attempt) {
+        if (stopRequested && stopRequested()) {
+            return false;
+        }
+        if (start()) {
+            return true;
+        }
+        if (attempt < NANO_IMU_START_TRIES) {
+            std::cerr << "Could not start the BNO085 (try " << attempt << " of " << NANO_IMU_START_TRIES << "), retrying\n";
+            std::this_thread::sleep_for(std::chrono::milliseconds(NANO_START_RETRY_MS));
+        }
+    }
+    std::cerr << "WARNING: the BNO085 didn't start after " << NANO_IMU_START_TRIES
+              << " tries, running without the IMU (odometry heading from the wheels only)\n";
+    return true;
+}
+
 void BNO085::stop() {
     // tell run() to exit its loop
     m_running = false;
@@ -226,6 +262,7 @@ void BNO085::stop() {
         close(m_fd);
         m_fd = -1;
     }
+    invalidate();
 }
 
 std::optional<double> BNO085::headingIncrement(int64_t t0Us, int64_t t1Us) const {
@@ -236,11 +273,41 @@ std::optional<double> BNO085::headingIncrement(int64_t t0Us, int64_t t1Us) const
     }
 
     // heading at both times, nothing if either is outside the history
-    std::optional<double> theta0 = thetaAt(t0Us);
-    std::optional<double> theta1 = thetaAt(t1Us);
+    const std::optional<double> theta0 = thetaAt(t0Us);
+    const std::optional<double> theta1 = thetaAt(t1Us);
     if (!theta0 || !theta1) {
         return std::nullopt;
     }
+
+    // change in heading between the two times, CW+
+    return *theta1 - *theta0;
+}
+
+std::optional<double> BNO085::headingIncrement(int64_t t0Us, int64_t t1Us, Chain& chain) const {
+    // one lock for the validity check and both lookups
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!m_health.valid) {
+        return std::nullopt;
+    }
+
+    // if this continues the caller's chain reuse the heading it was given at t0, so extrapolated increments add up
+    std::optional<double> theta0;
+    if (chain.valid && chain.tUs == t0Us && chain.generation == m_historyGeneration) {
+        theta0 = chain.theta;
+    }
+    else {
+        theta0 = thetaAt(t0Us);
+    }
+    const std::optional<double> theta1 = thetaAt(t1Us);
+    if (!theta0 || !theta1) {
+        return std::nullopt;
+    }
+
+    // the next call from this caller starts where this one ends
+    chain.valid = true;
+    chain.tUs = t1Us;
+    chain.theta = *theta1;
+    chain.generation = m_historyGeneration;
 
     // change in heading between the two times, CW+
     return *theta1 - *theta0;
@@ -354,10 +421,10 @@ bool BNO085::resetAndConfigure() {
     std::this_thread::sleep_for(std::chrono::milliseconds(NANO_IMU_RESET_SETTLE_MS));
 
     // after booting, the chip sends its advertisement and then reset complete on the executable channel
-    Packet p;
     auto resetComplete = [](const Packet& q) {
         return q.channel == CH_EXECUTABLE && q.payload[0] == EXEC_RESET_COMPLETE;
     };
+    Packet p;
     if (!waitFor(1000, resetComplete, p)) {
         std::fprintf(stderr, "[bno085] chip didn't finish booting after reset\n");
         return false;
@@ -420,7 +487,7 @@ void BNO085::run() {
     // monotonic clock for scheduling
     using clock = std::chrono::steady_clock;
 
-    // time between polls: 1 s / 400 Hz = 2.5 ms
+    // time between polls: 1 s / pollHz
     const auto period = std::chrono::microseconds(1'000'000 / m_cfg.pollHz);
     // when the next poll is due
     auto nextTick = clock::now();
@@ -460,6 +527,10 @@ void BNO085::run() {
             m_reconfigure = false;
             if (!configure()) {
                 recover();
+            }
+            else {
+                // ask for the product ID so resetCause reflects the unsolicited reset
+                writePacket(CH_CONTROL, {PRODUCT_ID_REQUEST, 0x00});
             }
             m_lastReportUs = nowUs();
             nextTick = clock::now();
@@ -535,7 +606,7 @@ void BNO085::recover() {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_health.resets++;
     }
-    // headingIncrement() can't span the reset gap
+    // headingIncrement() can't span the reset gap; re-arm calibration save after recovery
     invalidate();
     // save the calibration again once the chip is trusted again, NANO_IMU_SAVE_ATTEMPTS still caps the run
     m_calibrationSaved = false;
@@ -567,6 +638,14 @@ void BNO085::handlePacket(const Packet& p) {
             }
             break;
         case CH_CONTROL:
+            if (p.payload[0] == PRODUCT_ID_RESPONSE && p.payload.size() >= 16) {
+                {
+                    std::lock_guard<std::mutex> lock(m_mutex);
+                    m_health.resetCause = p.payload[1];
+                }
+                std::fprintf(stderr, "[bno085] firmware %u.%u.%u, reset cause %u\n", p.payload[2], p.payload[3],
+                             static_cast<unsigned>(le16(&p.payload[12])), p.payload[1]);
+            }
             // the chip sends a Get Feature Response on its own when a sensor's rate changes (SH-2 manual 6.5.5), so
             // keep the clock sync on the heading report's new period
             if (p.payload[0] == GET_FEATURE_RESPONSE && p.payload.size() >= 9 && p.payload[1] == GAME_ROTATION_VECTOR) {
@@ -704,6 +783,7 @@ void BNO085::invalidate() {
     m_health.accuracy = 0;
     m_historyHead = 0;
     m_historyCount = 0;
+    ++m_historyGeneration;
 }
 
 
@@ -718,8 +798,11 @@ std::optional<double> BNO085::thetaAt(int64_t tUs) const {
     const size_t newestIdx = (m_historyHead + size - 1) % size;
     const size_t oldestIdx = (m_historyHead + size - m_historyCount) % size;
 
+    const int64_t maxExtrapolateUs = std::max<int64_t>(
+        NANO_IMU_MAX_EXTRAPOLATE_US, (1'000'000 / m_cfg.rateHz) + (1'000'000 / m_cfg.pollHz) + 2500);
+
     // older than the history, or too far past the newest sample
-    if (tUs < m_history[oldestIdx].tUs || tUs > m_history[newestIdx].tUs + NANO_IMU_MAX_EXTRAPOLATE_US) {
+    if (tUs < m_history[oldestIdx].tUs || tUs > m_history[newestIdx].tUs + maxExtrapolateUs) {
         return std::nullopt;
     }
 
@@ -861,6 +944,7 @@ bool BNO085::readPacket(Packet& out) {
         return false;
     }
     // bit 15 is the continuation flag, not part of the length
+    const bool continuation = (header[1] & 0x80) != 0;
     const size_t len = (header[0] | (header[1] << 8)) & 0x7FFF;
     out.channel = header[2];
     if (len <= sizeof(header)) {
@@ -873,6 +957,10 @@ bool BNO085::readPacket(Packet& out) {
     // every I2C read starts at the header again, so read the whole packet and skip it
     std::vector<uint8_t> buf(len);
     if (read(m_fd, buf.data(), len) != static_cast<ssize_t>(len)) {
+        return false;
+    }
+    // reject header mismatch or unexpected continuation so mid-transfer truncations aren't parsed as fresh reports
+    if (buf[0] != header[0] || buf[1] != header[1] || buf[2] != header[2] || continuation) {
         return false;
     }
     out.channel = buf[2];

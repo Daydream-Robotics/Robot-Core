@@ -4,8 +4,8 @@
 //
 // Reads a run folder from one of the Nano's tuning routines (jetson-nano/src/tuning/) and prints the
 // constants.h values it fits. routine is the TUNING_ROUTINES name: imu_still, tracking_repeat, spin,
-// ime_slip, latency or motor_step. fwd_rev_stop_go logs are fit with ekf_sweep instead. Without logDir it reads the
-// newest run under EKF_LOG_ROOT that had that routine armed on the brain.
+// ime_slip, latency or motor_step. fwd_rev_stop_go logs are fit with ekf_sweep instead. Without logDir it searches the
+// newest EKF_CALIB_SEARCH_RUNS runs under EKF_LOG_ROOT for one that had that routine armed on the brain.
 //
 // The closure is for tracking_repeat: the robot's signed distance from its start mark along the
 // drive direction (in), positive if the robot ended ahead of the mark (forward) and negative if behind.
@@ -14,6 +14,7 @@
 #include <Eigen/Dense>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -184,7 +185,7 @@ bool fitTrackingRepeat(const EkfLog& log, std::optional<double> closureIn) {
         }
 
         // if the drive wheels aren't turning this cycle the wheel's reading is jitter
-        if (in.imeValid && std::abs(in.dsLeft) < 1e-3 && std::abs(in.dsRight) < 1e-3) {
+        if (in.imeLeftValid && in.imeRightValid && std::abs(in.dsLeft) < 1e-3 && std::abs(in.dsRight) < 1e-3) {
             still.push_back(in.dsPar);
         }
 
@@ -308,7 +309,7 @@ bool fitSpin(const EkfLog& log) {
         const double t = in.dTheta;
         for (const int d : {t >= 0.0 ? 0 : 1, 2}) {
             dir[d].turned += t;
-            if (in.imeValid) {
+            if (in.imeLeftValid && in.imeRightValid) {
                 dir[d].track += (in.dsLeft - in.dsRight) * t;
                 ttIme[d] += t * t;
             }
@@ -370,7 +371,7 @@ bool fitImeSlip(const EkfLog& log) {
     std::vector<double> misses;
     for (std::size_t i = 1; i + 1 < in.size(); ++i) {
         const OdomInputs& c = in[i];
-        if (!c.imeValid || !vY[i] || !vY[i - 1] || !vY[i + 1]) {
+        if (!c.imeLeftValid || !c.imeRightValid || !vY[i] || !vY[i - 1] || !vY[i + 1]) {
             continue;
         }
         const double span = static_cast<double>(in[i + 1].tUs - in[i - 1].tUs) * 1e-6;
@@ -766,6 +767,53 @@ bool fitMotorStep(const std::string& dir, const EkfLog& log) {
 }
 
 /**
+ * @brief Natural-order comparison so numeric suffixes (e.g. _10 vs _2) sort numerically.
+ *
+ * @param a First run folder path.
+ * @param b Second run folder path.
+ * @return bool true if a's folder name sorts before b's (newest first).
+ */
+bool newerRunPath(const std::string& a, const std::string& b) {
+    const std::string fa = std::filesystem::path(a).filename().string();
+    const std::string fb = std::filesystem::path(b).filename().string();
+    std::size_t ia = 0;
+    std::size_t ib = 0;
+    while (ia < fa.size() && ib < fb.size()) {
+        const bool da = std::isdigit(static_cast<unsigned char>(fa[ia])) != 0;
+        const bool db = std::isdigit(static_cast<unsigned char>(fb[ib])) != 0;
+        if (da && db) {
+            std::size_t ja = ia;
+            std::size_t jb = ib;
+            while (ja < fa.size() && std::isdigit(static_cast<unsigned char>(fa[ja]))) {
+                ++ja;
+            }
+            while (jb < fb.size() && std::isdigit(static_cast<unsigned char>(fb[jb]))) {
+                ++jb;
+            }
+            const std::size_t la = ja - ia;
+            const std::size_t lb = jb - ib;
+            if (la != lb) {
+                return la > lb;
+            }
+            const int cmp = fa.compare(ia, la, fb, ib, lb);
+            if (cmp != 0) {
+                return cmp > 0;
+            }
+            ia = ja;
+            ib = jb;
+        }
+        else {
+            if (fa[ia] != fb[ib]) {
+                return fa[ia] > fb[ib];
+            }
+            ++ia;
+            ++ib;
+        }
+    }
+    return fa.size() > fb.size();
+}
+
+/**
  * @brief Run folders under root, newest first, the run names sort by their date and time.
  *
  * @param root Folder the runs are in, normally EKF_LOG_ROOT.
@@ -779,7 +827,7 @@ std::vector<std::string> runsNewestFirst(const std::string& root) {
             runs.push_back(entry.path().string());
         }
     }
-    std::sort(runs.rbegin(), runs.rend());
+    std::sort(runs.begin(), runs.end(), newerRunPath);
     return runs;
 }
 
@@ -846,13 +894,24 @@ int main(int argc, char** argv) {
     std::optional<double> closureIn;
     std::string logDir;
     for (int i = 2; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--closure-in") == 0 && i + 1 < argc) {
-            closureIn = std::atof(argv[++i]);
+        if (std::strcmp(argv[i], "--closure-in") == 0) {
+            if (i + 1 >= argc) {
+                std::fprintf(stderr, "missing value for --closure-in\n");
+                return 2;
+            }
+            const char* arg = argv[++i];
+            char* end = nullptr;
+            const double value = std::strtod(arg, &end);
+            if (end == arg || *end != '\0' || !std::isfinite(value)) {
+                std::fprintf(stderr, "invalid --closure-in value: %s\n", arg);
+                return 2;
+            }
+            closureIn = value;
             continue;
         }
         char* end = nullptr;
         const double value = std::strtod(argv[i], &end);
-        if (end != argv[i] && *end == '\0') {
+        if (end != argv[i] && *end == '\0' && std::isfinite(value)) {
             closureIn = value;
         }
         else {
