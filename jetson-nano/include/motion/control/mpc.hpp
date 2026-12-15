@@ -69,6 +69,10 @@ class MPCController : public MotionController {
             double slip_forward_right = 0.0; ///< tank drive sideways slide driving forward in a right turn (s), like slip_forward_left
             double slip_reverse_left = 0.0; ///< tank drive sideways slide driving backward in a left turn (counterclockwise) (s), like slip_forward_left
             double slip_reverse_right = 0.0; ///< tank drive sideways slide driving backward in a right turn (clockwise) (s), like slip_forward_left
+            double slip_rate_forward_left = 0.0; ///< tank drive slide added per rad/s of turn rate driving forward in a left turn (s per rad/s), slip is slip_forward_left + this * |turn rate|
+            double slip_rate_forward_right = 0.0; ///< like slip_rate_forward_left in a right turn (s per rad/s)
+            double slip_rate_reverse_left = 0.0; ///< like slip_rate_forward_left driving backward in a left turn (s per rad/s)
+            double slip_rate_reverse_right = 0.0; ///< like slip_rate_forward_left driving backward in a right turn (s per rad/s)
             double slide_lag_forward = 0.0; ///< time constant the tank drive's sideways slide follows the slip term with driving forward (s), 0 follows it at once
             double slide_lag_reverse = 0.0; ///< like slide_lag_forward driving backward (s)
             double friction_volts = 0.0; ///< voltage the drive's friction cancels while a group turns (V)
@@ -117,17 +121,35 @@ class MPCController : public MotionController {
         void predictState(Pose& pose, VecM& omega, double age, double batteryVolts);
 
         /**
-         * @brief tank drive slide for a body twist, slip_forward_* or slip_reverse_* by the forward speed's sign and *_left or *_right by the turn's
+         * @brief tank drive slip growth per rad/s of turn rate, slip_rate_forward_* or slip_rate_reverse_* by the forward speed's sign and *_left or *_right by the turn's
+         *
+         * @param vx forward speed (in/s)
+         * @param omega turn rate, counterclockwise positive (rad/s)
+         * @return double slip growth (s per rad/s)
+         */
+        double slipRateFor(double vx, double omega) const {
+            if (vx >= 0.0) {
+                return omega >= 0.0 ? m_params.slip_rate_forward_left : m_params.slip_rate_forward_right;
+            }
+            return omega >= 0.0 ? m_params.slip_rate_reverse_left : m_params.slip_rate_reverse_right;
+        }
+
+        /**
+         * @brief tank drive slide for a body twist, slip_forward_* or slip_reverse_* by the forward speed's sign and *_left or *_right by the turn's, plus slipRateFor * |turn rate|
          *
          * @param vx forward speed (in/s)
          * @param omega turn rate, counterclockwise positive (rad/s)
          * @return double slip (s)
          */
         double slipFor(double vx, double omega) const {
+            double base = 0.0;
             if (vx >= 0.0) {
-                return omega >= 0.0 ? m_params.slip_forward_left : m_params.slip_forward_right;
+                base = omega >= 0.0 ? m_params.slip_forward_left : m_params.slip_forward_right;
             }
-            return omega >= 0.0 ? m_params.slip_reverse_left : m_params.slip_reverse_right;
+            else {
+                base = omega >= 0.0 ? m_params.slip_reverse_left : m_params.slip_reverse_right;
+            }
+            return base + slipRateFor(vx, omega) * std::abs(omega);
         }
 
         /**

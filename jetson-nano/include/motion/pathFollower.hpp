@@ -202,6 +202,9 @@ class PathFollower {
         int64_t m_settlePushStartUs = 0; ///< when the settle's least push last started ramping from PATH_SETTLE_MIN_MV (us)
         double m_settlePushSign = 0.0; ///< turning direction of the settle's push, 1 clockwise, -1 counterclockwise, 0 before the first step
         bool m_settleTurnFlipped = false; ///< true once the settle's turning direction flipped, PATH_SETTLE_FLIP_TOLERANCE_RAD then counts as on the end heading
+        int m_settlePulses = 0; ///< pulses in the current turning direction that stopped short of the end heading
+        bool m_settlePulsed = false; ///< true while the settle coasts after a pulse under PATH_SETTLE_PULSE_RAD
+        int64_t m_settleCoastUs = 0; ///< when the settle's current coast started (us)
         Pose m_measuredPose{0.0, 0.0, 0.0}; ///< pose from the pose source at the last readState(), before predict() moves it forward
         int64_t m_lastAlongUs = 0; ///< when m_lastAlongLeft was measured, 0 before the settle's first step (us)
         double m_lastAlongLeft = 0.0; ///< distance left to the end point along the end heading at the last settle step (in)

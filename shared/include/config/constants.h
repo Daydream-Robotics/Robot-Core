@@ -192,17 +192,22 @@ constexpr double MPC_MOTOR_B = 29.1; // motor gain constant (rad/s^2 per V), 4.3
 
 // reference generation
 constexpr double MPC_A_MAX = 80.0; // max accel/decel of the reference (in/s^2)
-constexpr double MPC_REF_WHEEL_FRAC = 0.76; // the reference plans each group up to this fraction of its 12 V model top speed, the rest is left for steering
+constexpr double MPC_REF_WHEEL_FRAC = 0.76; // the reference plans each group up to this fraction of MPC_REF_WHEEL_TOP_RAD_S, the rest is left for steering
+constexpr double MPC_REF_WHEEL_TOP_RAD_S = 41.0; // top speed a drive group reaches on the ground at 12 V (rad/s), the motor model fits up to about 8.5 V then flattens to 40-43, the model's 51 made the reference plan 39 and the outer group sat at 11.3 V and 30 rad/s on a curve exit (15 in bot 2026-12-15)
 constexpr double MPC_REF_MAX_LAG_IN = 1.5; // robot more than this far behind the reference: move the trajectory clock back so the plan is only this far ahead (in), at 1.0 the 15 in bot froze 3 in off a reverse 2.6 in hook with heading and position pulling against each other, sim at 2.0 made reverse ends worse (2026-12-15)
 constexpr double MPC_REF_REPLAN_DV = 15.0; // planned speed this far above the measured speed: replan from the robot's speed (in/s)
 // the 15 in bot slides about 5x as far in forward left turns as in forward right turns whichever curve comes first, backward the two sides are closer and right turns slid more at higher turn rates (2026-12-15)
 constexpr double MPC_SLIP_FORWARD_LEFT = 0.10; // tank drive sideways slide the MPC predicts driving forward in a left turn (s): outward speed (in/s) per in/s^2 of sideways accel, omni wheels, tight S and mirror fit 0.104-0.109 (15 in bot 2026-12-15)
 constexpr double MPC_SLIP_FORWARD_RIGHT = 0.04; // tank drive sideways slide the MPC predicts driving forward in a right turn (s), first curves fit 0.005-0.027 but the mirrored S's last curve fit 0.021-0.055 over 5 runs and at 0.02 it ended 0.7-1.5 in outward (15 in bot 2026-12-15)
 constexpr double MPC_SLIP_REVERSE_LEFT = 0.18; // tank drive sideways slide the MPC predicts driving backward in a left turn (counterclockwise) (s), 13 tight S runs fit 0.190 +- 0.019, the last 4 0.176 (15 in bot 2026-12-15)
+constexpr double MPC_SLIP_RATE_FORWARD_LEFT = 0.0; // tank drive slip the MPC adds per rad/s of turn rate driving forward in a left turn (s per rad/s), each MPC_SLIP_* plus this * |turn rate| is the slip, at 0.065 with no constant part it predicted half the slide at the slow end of the tight S's last curve and ended 1.1-1.7 in outward (15 in bot 2026-12-15)
+constexpr double MPC_SLIP_RATE_FORWARD_RIGHT = 0.0; // like MPC_SLIP_RATE_FORWARD_LEFT in a right turn (s per rad/s)
+constexpr double MPC_SLIP_RATE_REVERSE_LEFT = 0.0; // like MPC_SLIP_RATE_FORWARD_LEFT driving backward in a left turn (s per rad/s), slip growing with turn rate didn't fit backward better than MPC_SLIP_REVERSE_LEFT alone (2026-12-15)
+constexpr double MPC_SLIP_RATE_REVERSE_RIGHT = 0.0; // like MPC_SLIP_RATE_REVERSE_LEFT in a right turn (s per rad/s)
 constexpr double MPC_SLIDE_LAG_FORWARD_S = 0.0; // time constant the MPC's predicted slide follows the slip term with driving forward (s), 17 tight S runs fit 0.08-0.13 but at 0.07 the 15 in bot turned 4-6 deg past the path heading in the last curve and ended 0.9-1.5 in outward (2026-12-15)
 constexpr double MPC_SLIDE_LAG_REVERSE_S = 0.05; // time constant the MPC's predicted slide follows the slip term with driving backward (s), fits 0.07-0.10 and cut the reverse slide's rms 26-35 percent against no lag, at 0.08 sim ended 1.1 in off if the robot's lag was half (15 in bot 2026-12-15)
 constexpr double MPC_SLIP_REVERSE_RIGHT = 0.14; // tank drive sideways slide the MPC predicts driving backward in a right turn (clockwise) (s), 13 tight S runs fit 0.098 +- 0.036 but 0.138 and 0.203 at 2.2-2.5 rad/s, the last 4 0.139 (15 in bot 2026-12-15)
-constexpr double MPC_A_LAT_MAX = 40.0; // max sideways accel in corners (in/s^2), every drive and heading mode: caps corner speed at sqrt(a_lat / curvature). at 80 the 15 in bot slid about 4 in wide on a 20 in radius at 39 in/s (2026-12-14)
+constexpr double MPC_A_LAT_MAX = 34.0; // max sideways accel in corners (in/s^2), every drive and heading mode: caps corner speed at sqrt(a_lat / curvature). at 80 the 15 in bot slid about 4 in wide on a 20 in radius at 39 in/s (2026-12-14), at 40 it pulled 47-64 in/s^2 while tracking and lost grip above about 50 on a 15 in radius, 34 costs about 0.1 s per path in sim (2026-12-15)
 
 // cost weights
 constexpr double MPC_P_X = 150.0; // output weight for x, field frame so keep it equal to MPC_P_Y
@@ -240,6 +245,10 @@ constexpr double PATH_SETTLE_MIN_MV = 1850.0; // least voltage each tank drive s
 constexpr double PATH_SETTLE_RAMP_MV_PER_S = 6000.0; // how fast the settle's least voltage grows while the heading isn't there (mV/s), reaches 3000 after 0.25 s
 constexpr double PATH_SETTLE_LEAD_S = 0.12; // the settle stops pushing once the turn rate reaches the end heading within this (s), at 0.1 it rocked 1.5 deg each way for 0.8 s (2026-12-14), with the friction model it coasts 0.6-1.1 deg from 20 deg/s and at 0.2 stopped 1 deg short and needed a second push (2026-12-15)
 constexpr double PATH_SETTLE_LEAD_SLOW_S = 0.1; // the settle's turn lead when it turns slower than PATH_SETTLE_LEAD_SLOW_RAD_S (s), the 15 in bot coasted 0.4-1.0 deg from 10-17 deg/s and stopped 1 deg short at 0.2 (2026-12-14)
+constexpr double PATH_SETTLE_PULSE_RAD = 0.052; // under this heading error the settle stops its push once the turn rate passes PATH_SETTLE_PULSE_RATE_RAD_S (rad, about 3 deg), the 15 in bot's least push reached 31-42 deg/s and coasted 1.7-2.6 deg past a 1.2 deg error 6 times in 1.1 s (2026-12-15)
+constexpr double PATH_SETTLE_PULSE_RATE_RAD_S = 0.15; // turn rate toward the end heading that ends a push under PATH_SETTLE_PULSE_RAD (rad/s, about 9 deg/s)
+constexpr double PATH_SETTLE_PULSE_S = 0.06; // longest push under PATH_SETTLE_PULSE_RAD (s), 3 steps, the 15 in bot only started turning at the third step and pushes cut by PATH_SETTLE_PULSE_RATE_RAD_S still coasted 2.3-3 deg (2026-12-15)
+constexpr double PATH_SETTLE_PULSE_WAIT_S = 0.12; // least coast after a pulse before the next push (s), about the command delay so the pulse acts first
 constexpr double PATH_SETTLE_LEAD_SLOW_RAD_S = 0.15; // turn rate under this uses PATH_SETTLE_LEAD_SLOW_S (rad/s, about 9 deg/s), at 0.35 the 15 in bot broke free at 2.2-2.4 V and coasted 1-2.4 deg past the end heading (2026-12-15)
 constexpr double PATH_SETTLE_TIMEOUT_S = 1.2; // a path ends this long after reaching its end even if the robot isn't on the end point and heading (s), long enough to drive the last inch, turn about 25 deg in place and settle under 1 deg
 constexpr double PATH_SETTLE_ALONG_TOLERANCE_IN = 0.5; // the settle drives forward or back until the robot is within this of the end point along the end heading (in), the 15 in bot stopped 0.8-1.2 in short without it and rocked 0.6-0.9 in each way at 0.25 (2026-12-14)

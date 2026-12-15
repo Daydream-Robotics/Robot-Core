@@ -56,6 +56,10 @@ MPCController<Drive, V, F>::Params::Params() {
     slip_forward_right = MPC_SLIP_FORWARD_RIGHT; //tank drive sideways slide per sideways accel driving forward in a right turn (s)
     slip_reverse_left = MPC_SLIP_REVERSE_LEFT; //tank drive sideways slide per sideways accel driving backward in a left turn (s)
     slip_reverse_right = MPC_SLIP_REVERSE_RIGHT; //tank drive sideways slide per sideways accel driving backward in a right turn (s)
+    slip_rate_forward_left = MPC_SLIP_RATE_FORWARD_LEFT; //tank drive slip added per rad/s of turn rate driving forward in a left turn (s per rad/s)
+    slip_rate_forward_right = MPC_SLIP_RATE_FORWARD_RIGHT; //like slip_rate_forward_left in a right turn
+    slip_rate_reverse_left = MPC_SLIP_RATE_REVERSE_LEFT; //like slip_rate_forward_left driving backward in a left turn
+    slip_rate_reverse_right = MPC_SLIP_RATE_REVERSE_RIGHT; //like slip_rate_forward_left driving backward in a right turn
     slide_lag_forward = MPC_SLIDE_LAG_FORWARD_S; //time constant of the tank drive's slide driving forward (s)
     slide_lag_reverse = MPC_SLIDE_LAG_REVERSE_S; //time constant of the tank drive's slide driving backward (s)
     friction_volts = MPC_MOTOR_FRICTION_V; //voltage the drive's friction cancels while the wheels turn
@@ -252,7 +256,9 @@ void MPCController<Drive, V, F>::buildStageModels() {
             haveSlideCarry = true;
             vySlip = average;
             const double share = tau > 0.0 ? 1.0 - tau / m_params.h * (1.0 - std::exp(-m_params.h / tau)) : 1.0;
-            dVySlip = -slip * share * (xi(2) * m_K_kin.row(0) + vx * m_K_kin.row(2));
+            // slip grows with |w| so the slide's change per turn rate is slip + slipRateFor * |w|
+            const double slipPerTurn = slip + slipRateFor(vx, xi(2)) * std::abs(xi(2));
+            dVySlip = -share * (slip * xi(2) * m_K_kin.row(0) + slipPerTurn * vx * m_K_kin.row(2));
         }
         vy += vySlip;
         //diff drive only: floor vx so the theta col remains nonzero (same as flooring omega_L + omega_R at 2 rad/s)

@@ -319,6 +319,9 @@ bool PathFollower::step() {
         m_settlePushSign = 0.0;
         m_settleTurnFlipped = false;
         m_settleCoasting = false;
+        m_settlePulses = 0;
+        m_settlePulsed = false;
+        m_settleCoastUs = 0;
         m_lastTurnUs = 0;
         m_turnRate = 0.0;
         m_controller.startPath();
@@ -469,6 +472,7 @@ bool PathFollower::stepSettle(const Pose& pose, const DriveState& drive, int64_t
     // once the robot turns toward the end heading fast enough to reach it within PATH_SETTLE_LEAD_S send the MPC's command
     // if it turns slower than PATH_SETTLE_LEAD_SLOW_RAD_S the lead is PATH_SETTLE_LEAD_SLOW_S
     // and keep coasting until the turning direction flips or the robot stops turning
+    // under PATH_SETTLE_PULSE_RAD each push is a pulse of at most PATH_SETTLE_PULSE_S followed by a coast of at least PATH_SETTLE_PULSE_WAIT_S
     // if the heading is within PATH_SETTLE_TOLERANCE_RAD send the MPC's command and wait for the turn to stop
     // if there's no turn rate yet send the MPC's command, the robot can already be turning toward the end heading
     if constexpr (RobotDrive::MODE == kinematics::DriveMode::DIFF) {
@@ -489,18 +493,36 @@ bool PathFollower::stepSettle(const Pose& pose, const DriveState& drive, int64_t
             m_settlePushSign = turnSign;
             m_settlePushStartUs = nowUs;
             m_settleCoasting = false;
+            m_settlePulses = 0;
+            m_settlePulsed = false;
         }
-        if (m_settleCoasting && std::abs(m_turnRate) < PATH_SETTLE_RATE_RAD_S) {
+        // a coast ends once the turn stops, after a pulse it also waits PATH_SETTLE_PULSE_WAIT_S for the pulse to act
+        const bool waited = !m_settlePulsed || (nowUs - m_settleCoastUs) / 1e6 >= PATH_SETTLE_PULSE_WAIT_S;
+        if (m_settleCoasting && std::abs(m_turnRate) < PATH_SETTLE_RATE_RAD_S && waited) {
             m_settleCoasting = false;
             m_settlePushStartUs = nowUs;
+            // if a pulse didn't reach the end heading the next pulse in the same direction starts higher
+            if (m_settlePulsed) {
+                ++m_settlePulses;
+            }
+            m_settlePulsed = false;
         }
         const double lead = std::abs(m_turnRate) < PATH_SETTLE_LEAD_SLOW_RAD_S ? PATH_SETTLE_LEAD_SLOW_S : PATH_SETTLE_LEAD_S;
-        if (m_turnRate * turnSign > 0.0 && std::abs(error) <= std::abs(m_turnRate) * lead) {
+        // if the heading error is under PATH_SETTLE_PULSE_RAD stop pushing once the robot turns toward it faster than PATH_SETTLE_PULSE_RATE_RAD_S
+        // or once the push has lasted PATH_SETTLE_PULSE_S
+        const bool small = std::abs(error) <= PATH_SETTLE_PULSE_RAD;
+        const bool pulseDone = small && std::abs(m_turnRate) >= PATH_SETTLE_PULSE_RATE_RAD_S;
+        const bool pulseTimeUp = small && (nowUs - m_settlePushStartUs) / 1e6 >= PATH_SETTLE_PULSE_S;
+        if (!m_settleCoasting && (pulseTimeUp || (m_turnRate * turnSign > 0.0 && (std::abs(error) <= std::abs(m_turnRate) * lead || pulseDone)))) {
             m_settleCoasting = true;
+            m_settleCoastUs = nowUs;
+            m_settlePulsed = small;
         }
         if (command.input == ControlMode::INPUT_VOLTAGE && !m_settleCoasting) {
             // a clockwise turn (heading increasing) drives the left side forward and the right side back
-            const double push = PATH_SETTLE_MIN_MV + PATH_SETTLE_RAMP_MV_PER_S * (nowUs - m_settlePushStartUs) / 1e6;
+            // each pulse that stopped short in the same direction adds PATH_SETTLE_PULSE_S of ramp
+            const double pushS = (nowUs - m_settlePushStartUs) / 1e6 + m_settlePulses * PATH_SETTLE_PULSE_S;
+            const double push = PATH_SETTLE_MIN_MV + PATH_SETTLE_RAMP_MV_PER_S * pushS;
             const std::array<double, 2> sideSign{turnSign, -turnSign};
             for (std::size_t j = 0; j < 2; j++) {
                 if (command.value[j] * sideSign[j] < push) {
