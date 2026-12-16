@@ -3,7 +3,7 @@
 //   ekf_calib <routine> [logDir] [closure in]
 //
 // Reads a run folder from one of the Nano's tuning routines (jetson-nano/src/tuning/) and prints the
-// constants.h values it fits. routine is the TUNING_ROUTINES name: imu_still, tracking_repeat, spin,
+// constants/ values it fits. routine is the TUNING_ROUTINES name: imu_still, tracking_repeat, spin,
 // ime_slip, latency or motor_step. fwd_rev_stop_go logs are fit with ekf_sweep instead. Without logDir it searches the
 // newest EKF_CALIB_SEARCH_RUNS runs under EKF_LOG_ROOT for one that had that routine armed on the brain.
 //
@@ -26,7 +26,11 @@
 #include <string>
 #include <vector>
 
-#include "config/constants.h"
+#include "config/constants/driveConstants.hpp"
+#include "config/constants/odomConstants.hpp"
+#include "config/constants/mpcConstants.hpp"
+#include "config/constants/ekfConstants.hpp"
+#include "config/constants/tuningConstants.hpp"
 #include "localization/ekf/log/ekfLogReader.hpp"
 #include "tuning/tuningIds.hpp"
 #include "utils/mathHelpers.hpp"
@@ -37,11 +41,11 @@ namespace {
 constexpr double HALF_NORMAL_TO_SIGMA = 1.2533141373155003;
 
 /**
- * @brief Prints one fitted value next to the constants.h value it would replace.
+ * @brief Prints one fitted value next to the constants/ value it would replace.
  *
  * @param name Constant name.
  * @param fitted Fitted value.
- * @param now Value in constants.h now.
+ * @param now Value in constants/ now.
  * @param unit Unit to print after both.
  */
 void suggest(const char* name, double fitted, double now, const char* unit) {
@@ -429,7 +433,7 @@ bool fitImeSlip(const EkfLog& log) {
         coef[j] = use[j] ? coef[j] : 0.0;
     }
 
-    std::printf("ime_slip: %zu cycles, uses TRACK_WIDTH %.3f and PARALLEL_TRACKING_WHEEL_OFFSET %.3f from constants.h, fit spin first\n\n",
+    std::printf("ime_slip: %zu cycles, uses TRACK_WIDTH %.3f and PARALLEL_TRACKING_WHEEL_OFFSET %.3f from constants/, fit spin first\n\n",
                 rows.size() / 2, TRACK_WIDTH, PARALLEL_TRACKING_WHEEL_OFFSET);
     suggest("ODOM_EKF_IME_SIGMA_PER_IN", coef[0], ODOM_EKF_IME_SIGMA_PER_IN, "");
     suggest("ODOM_EKF_IME_SIGMA_PER_OMEGA", coef[1], ODOM_EKF_IME_SIGMA_PER_OMEGA, "in per rad/s");

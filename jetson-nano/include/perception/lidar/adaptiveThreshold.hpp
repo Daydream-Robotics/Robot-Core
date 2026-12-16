@@ -1,7 +1,7 @@
 #pragma once
 
 #include "localization/odometry.hpp"
-#include "config/constants.h"
+#include "config/constants/lidarConstants.hpp"
 
 /**
  * @brief Adaptive ICP correspondence threshold.

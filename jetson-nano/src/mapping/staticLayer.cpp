@@ -11,7 +11,7 @@
 #include <yaml-cpp/yaml.h>
 #include <utility>
 
-#include "config/constants.h"
+#include "config/constants/lidarConstants.hpp"
 
 namespace {
 
@@ -20,7 +20,7 @@ constexpr double TWO_PI = 2.0 * M_PI;
 /**
  * @brief Finds a relative data file from where the program runs, then from the program's folder and each folder above it.
  *
- * @param path File path from constants.h, "" for none.
+ * @param path File path from constants/, "" for none.
  * @return std::string The first path that exists, or path unchanged if it's empty, absolute, found from where the
  * program runs or not found anywhere.
  */

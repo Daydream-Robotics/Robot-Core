@@ -31,7 +31,7 @@ using TuningFn = bool (*)(TuningContext& ctx);
  */
 struct TuningRoutine {
     TuningId id; ///< id the brain's screen arms it with, its name is tuningName(id)
-    const char* tunes; ///< constants.h values the run's log is fit for
+    const char* tunes; ///< constants/ values the run's log is fit for
     TuningFn run; ///< the routine
 };
 
@@ -105,7 +105,7 @@ bool tuneLatency(TuningContext& ctx);
  *
  * The log is replayed with ekf_sweep, which sweeps only FULL_EKF_Q_EXTRA_* and needs LiDAR (ICP) updates in the
  * log, which main.cpp doesn't feed yet. ODOM_EKF_ACCEL_SIGMA and ODOM_EKF_ANG_ACCEL_SIGMA are set by editing
- * constants.h and rerunning ekf_sweep.
+ * constants/ and rerunning ekf_sweep.
  *
  * @param ctx What the routine drives and watches.
  * @return bool false if it stopped early.

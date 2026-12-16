@@ -6,7 +6,8 @@
 
 #include <cstddef>
 
-#include "config/constants.h"
+#include "config/constants/driveConstants.hpp"
+#include "config/constants/mpcConstants.hpp"
 #include "mpc/drivetrain.hpp"
 
 //the robot's drivetrain: kinematics::DiffDrive, kinematics::XDrive or kinematics::HDrive

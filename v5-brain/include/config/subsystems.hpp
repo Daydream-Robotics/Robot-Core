@@ -3,7 +3,10 @@
 
 #include "main.h"
 #include "localization/odometry.hpp"
-#include "config/constants.h"
+#include "config/constants/driveConstants.hpp"
+#include "config/constants/mechanismConstants.hpp"
+#include "config/constants/nanoConstants.hpp"
+#include "config/constants/odomConstants.hpp"
 #include "subsystems/drivetrain.hpp"
 #include "subsystems/cascade.hpp"
 #include "subsystems/toggle.hpp"
@@ -41,6 +44,6 @@ inline daydream::Toggle toggle(
 inline daydream::Claw claw(
     controller, clawMotor, pros::E_CONTROLLER_DIGITAL_R1, pros::E_CONTROLLER_DIGITAL_R2);
 
-// link to the Nano, which drives during autonomous. settings in config/constants.h ([NANO])
+// link to the Nano, which drives during autonomous. settings in config/constants/ ([NANO])
 inline SerialLink nanoLink(BRAIN_LINK_PORT, NANO_LINK_BAUD, packets::buildLinkConfig(),
                            NANO_LINK_USE_USB ? SerialProtocol::Transport::USB : SerialProtocol::Transport::RS485);

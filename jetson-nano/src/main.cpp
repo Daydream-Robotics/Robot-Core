@@ -5,7 +5,8 @@
 #include <vector>
 
 #include "autonomous/autonomous.hpp"
-#include "config/constants.h"
+#include "config/constants/nanoConstants.hpp"
+#include "config/constants/ekfConstants.hpp"
 #include "localization/ekf/ekfLoop.hpp"
 #include "localization/imu/bno085.hpp"
 #include "localization/odometry.hpp"
@@ -21,7 +22,7 @@
 // following controller and sends drive commands back in COMMAND. the brain only does I/O.
 
 int main() {
-    // link and path file settings are in config/constants.h ([NANO])
+    // link and path file settings are in config/constants/ ([NANO])
     Pose startPose{0.0, 0.0, 0.0};
     std::vector<PathFlag> pathFlags;
     const std::vector<ALS_Path> paths = Path::buildAllPathsFromJerryIO(NANO_PATH_FILE, startPose, pathFlags);

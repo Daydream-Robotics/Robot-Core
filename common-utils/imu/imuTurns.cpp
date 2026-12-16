@@ -13,7 +13,8 @@
 #include <cstdio>
 #include <optional>
 
-#include "config/constants.h"
+#include "config/constants/odomConstants.hpp"
+#include "config/constants/tuningConstants.hpp"
 #include "localization/imu/bno085.hpp"
 #include "utils/helpers.hpp"
 

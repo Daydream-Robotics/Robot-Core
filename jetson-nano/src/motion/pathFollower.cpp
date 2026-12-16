@@ -1,5 +1,8 @@
 #include "motion/pathFollower.hpp"
-#include "config/constants.h"
+#include "config/constants/driveConstants.hpp"
+#include "config/constants/pidConstants.hpp"
+#include "config/constants/mpcConstants.hpp"
+#include "config/constants/autonConstants.hpp"
 #include "config/robotDrive.hpp"
 #include "utils/mathHelpers.hpp"
 #include <algorithm>

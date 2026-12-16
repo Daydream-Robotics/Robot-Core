@@ -7,7 +7,7 @@
 #include <ctime>
 #include <utility>
 
-#include "config/constants.h"
+#include "config/constants/lidarConstants.hpp"
 #include "utils/mathHelpers.hpp"
 
 #ifdef __jetson_nano__

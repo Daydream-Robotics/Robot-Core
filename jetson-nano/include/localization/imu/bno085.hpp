@@ -10,7 +10,7 @@
 #include <thread>
 #include <vector>
 
-#include "config/constants.h"
+#include "config/constants/odomConstants.hpp"
 #include "localization/imu/headingSource.hpp"
 #include "localization/imu/imuClockSync.hpp"
 

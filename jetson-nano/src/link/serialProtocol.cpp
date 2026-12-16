@@ -12,7 +12,7 @@
 #include <poll.h>
 #include <unistd.h>
 
-#include "config/constants.h"
+#include "config/constants/nanoConstants.hpp"
 
 /**
  * @brief writes a short string to a sysfs file

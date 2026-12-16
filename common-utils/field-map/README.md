@@ -2,7 +2,7 @@
 
 How to make the LiDAR static field map from the field CAD. All of this runs on a laptop, not the Nano.
 The robot loads the 3D file, `jetson-nano/config/field_3d_<season>.yaml` (`LIDAR_STATIC_MAP_FILE` in
-`constants.h`), and picks the slice at the LiDAR height itself at startup. The 2D file from step 3 is
+`constants/`), and picks the slice at the LiDAR height itself at startup. The 2D file from step 3 is
 only for viewing and for checking the slice warnings.
 
 ## Steps
@@ -98,7 +98,7 @@ and see the warnings below.
 field_map_tool slice field_3d_<season>.yaml -o field_map_<season>.yaml
 ```
 
-With no `--height` it uses `LIDAR_0_HEIGHT_IN` from `constants.h`. Pass `--height <in>` for any other
+With no `--height` it uses `LIDAR_0_HEIGHT_IN` from `constants/`. Pass `--height <in>` for any other
 height (the second-LiDAR check is skipped then).
 
 It warns:

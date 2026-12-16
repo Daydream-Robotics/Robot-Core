@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-#include "config/constants.h"
+#include "config/constants/nanoConstants.hpp"
 #include "pros/llemu.hpp"
 #include "pros/rtos.hpp"
 

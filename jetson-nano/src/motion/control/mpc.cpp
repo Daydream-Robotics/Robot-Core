@@ -2,7 +2,8 @@
 #include <iostream>
 #include "motion/control/mpc.hpp"
 #include "utils/mathHelpers.hpp"
-#include "config/constants.h"
+#include "config/constants/driveConstants.hpp"
+#include "config/constants/mpcConstants.hpp"
 #include <unsupported/Eigen/MatrixFunctions>
 #include <cmath>
 #include <algorithm>
@@ -13,7 +14,7 @@
 
 template<class Drive, std::size_t V, std::size_t F>
 MPCController<Drive, V, F>::Params::Params() {
-    //geometry and motor model from the drive's own block in config/constants.h
+    //geometry and motor model from the drive's own block in config/constants/
     if constexpr (Drive::MODE == kinematics::DriveMode::DIFF) {
         geom.wheelRadius = DRIVE_WHEEL_DIAMETER_INCHES / 2.0; //wheel radius (in)
         geom.trackWidth = TRACK_WIDTH; //track width (in)
@@ -894,7 +895,7 @@ MPCController<Drive, V, F>::~MPCController() {
     }
 }
 
-//explicit instantiation for every drive at the horizons in config/constants.h
+//explicit instantiation for every drive at the horizons in config/constants/
 template class MPCController<kinematics::DiffDrive, MPC_CONTROL_HORIZON, MPC_PREDICTION_HORIZON>;
 template class MPCController<kinematics::XDrive, MPC_CONTROL_HORIZON, MPC_PREDICTION_HORIZON>;
 template class MPCController<kinematics::HDrive, MPC_CONTROL_HORIZON, MPC_PREDICTION_HORIZON>;

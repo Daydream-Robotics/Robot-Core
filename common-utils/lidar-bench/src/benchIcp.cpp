@@ -543,7 +543,7 @@ int cmdVoxel(const Options& opts) {
         const bool current = r.v == LIDAR_VOXEL_IN && r.alpha == LIDAR_VOXEL_ALPHA && r.beta == LIDAR_VOXEL_BETA;
         if (i < 12 || current) {
             std::printf("%5.2f %6.2f %5.2f %8.3f %9.3f %7.1f %7.0f %8.3f%s\n", r.v, r.alpha, r.beta, r.rmsXy, toDeg(r.rmsTh),
-                        r.fails, r.points, r.ms, current ? "   <- constants.h now" : "");
+                        r.fails, r.points, r.ms, current ? "   <- constants/ now" : "");
         }
     }
     std::printf("\nstatic scans only, check the pick again on motion logs. LIDAR_VOXEL_BETA must stay in [1, 2]\n");

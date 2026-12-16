@@ -1,6 +1,9 @@
 #include "autonomous/autonomous.hpp"
 
-#include "config/constants.h"
+#include "config/constants/driveConstants.hpp"
+#include "config/constants/mechanismConstants.hpp"
+#include "config/constants/mpcConstants.hpp"
+#include "config/constants/autonConstants.hpp"
 #include "config/robotDrive.hpp"
 
 #include <chrono>

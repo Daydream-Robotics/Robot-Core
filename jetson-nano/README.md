@@ -35,7 +35,7 @@ cmake --build build -j4
 ./build/MPCController
 
 The link (USB or RS-485, device, baud, DE GPIO) and the JerryIO path file are set in the [NANO] section of
-shared/include/config/constants.h (the path file is relative to where the program runs).
+shared/include/config/constants/ (the path file is relative to where the program runs).
 The program runs the file's paths in order during each enabled autonomous period.
 The MPC drives from main_ekf_'s pose (EkfLoop). While the EKF is unhealthy (link down, no samples) the drive holds 0 V.
 
@@ -50,7 +50,7 @@ buffer, the pipeline, both C1 drivers and the 10 Hz registration thread. It runs
 present), and prints at startup whether LiDAR localization is on, or why not.
 
 Set `LIDAR_0_DEVICE` (sensor A) and `LIDAR_1_DEVICE` (sensor B) in the [LIDAR]
-section of constants.h to the links from `ls -l /dev/serial/by-path/`. An empty
+section of constants/ to the links from `ls -l /dev/serial/by-path/`. An empty
 device skips that sensor. Keep each mount on its assigned USB port.
 For an additional identity check, set `LIDAR_0_SERIAL` / `LIDAR_1_SERIAL` to the
 32 hex digits logged by the driver for the physical C1. Verify the mount assignment first.

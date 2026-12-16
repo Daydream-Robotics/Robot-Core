@@ -10,7 +10,7 @@
 
 #include "benchCommon.hpp"
 #include "benchOdom.hpp"
-#include "config/constants.h"
+#include "config/constants/lidarConstants.hpp"
 #include "icpBench.hpp"
 #include "localization/ekf/ekfInterface.hpp"
 #include "localization/ekf/se2.hpp"
@@ -509,7 +509,7 @@ int cmdReplay(const Options& opts) {
         std::printf("WARNING: a frame took longer than a sweep on this machine\n");
     }
     std::printf("\nmain_ekf_ here is odometry pulled toward each measurement by --gain, not FullEkf. pipeline constants "
-                "are compiled in: change constants.h, rebuild and replay again\n");
+                "are compiled in: change constants/, rebuild and replay again\n");
     return 0;
 }
 

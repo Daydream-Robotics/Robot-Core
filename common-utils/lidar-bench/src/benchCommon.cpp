@@ -7,7 +7,7 @@
 #include <sstream>
 #include <unordered_set>
 
-#include "config/constants.h"
+#include "config/constants/lidarConstants.hpp"
 #include "perception/lidar/lidarPipeline.hpp"
 #include "perception/lidar/voxelDownsample.hpp"
 #include "utils/mathHelpers.hpp"

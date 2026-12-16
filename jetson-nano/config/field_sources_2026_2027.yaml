@@ -24,7 +24,7 @@ units: mm
 
 # CAD is Y-up with the red driver station at -X. FIELD_FRAME.md: +X away from red,
 # +Y left of +X, so up_axis y alone lands in the field frame. Tile top is CAD y = -11.60 in,
-# lifted to z = 0 so heights match the mount heights in constants.h.
+# lifted to z = 0 so heights match the mount heights in constants/.
 transform:
   up_axis: y
   rotate_deg: 0

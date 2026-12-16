@@ -4,7 +4,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "config/constants.h"
+#include "config/constants/lidarConstants.hpp"
 #include "perception/lidar/deskew.hpp"
 
 // the voxel constants must be in range, checked at compile time
@@ -32,7 +32,7 @@ public:
     static constexpr double ICP_CELL_IN = LIDAR_VOXEL_BETA * LIDAR_VOXEL_IN; ///< P_hat cell size, beta * v (in)
 
     /**
-     * @brief Constructs the downsampler with the cell sizes from constants.h.
+     * @brief Constructs the downsampler with the cell sizes from constants/.
      */
     VoxelDownsampler();
 

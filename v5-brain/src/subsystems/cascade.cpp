@@ -3,7 +3,7 @@
 #include <cmath>
 #include <mutex>
 
-#include "config/constants.h"
+#include "config/constants/mechanismConstants.hpp"
 #include "utils/mechanismMath.hpp"
 
 namespace daydream {

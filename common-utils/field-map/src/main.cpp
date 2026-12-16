@@ -15,7 +15,7 @@
 #include <sstream>
 #include <string>
 
-#include "config/constants.h"
+#include "config/constants/lidarConstants.hpp"
 #include "fieldMap.hpp"
 
 namespace {

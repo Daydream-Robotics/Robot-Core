@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <utility>
 
-#include "config/constants.h"
+#include "config/constants/lidarConstants.hpp"
 #include "utils/mathHelpers.hpp"
 
 namespace {
@@ -35,7 +35,7 @@ void validate(const LidarMount& mount) {
 }
 
 /**
- * @brief Turns a {start, end} degree table from constants.h into bearing masks.
+ * @brief Turns a {start, end} degree table from constants/ into bearing masks.
  *
  * @param deg Mask table, one {start, end} pair per mask (deg).
  * @return std::vector<LidarBearingMask> The masks in radians.

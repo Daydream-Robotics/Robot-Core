@@ -8,7 +8,6 @@
 
 #include <Eigen/Dense>
 
-#include "config/constants.h"
 #include "localization/odometry.hpp"
 #include "perception/lidar/deskew.hpp"
 #include "perception/lidar/icp.hpp"

@@ -8,7 +8,7 @@ More detail on the LiDAR tests is in [ROBOT_TUNING.md](../common-utils/lidar-ben
 
 | What | Where |
 |---|---|
-| Constants | `shared/include/config/constants.h` in the repo |
+| Constants | `shared/include/config/constants/` in the repo |
 | Nano checkout that runs | `~/Robot-Core-ekf` on the Nano (`ssh jetson-wifi`) |
 | Program the robot runs | `~/Robot-Core-ekf/jetson-nano/build/MPCController` |
 | Path file it follows | `~/Robot-Core-ekf/jetson-nano/path.jerryio.txt` |
@@ -39,7 +39,7 @@ L=$(ls -td ~/Robot-Core-ekf/jetson-nano/logs/ekf/ekf_* | head -1); echo $L
 
 ### After changing code or constants
 
-1. On a laptop, change `constants.h` (or `routine.cpp`) and push the branch.
+1. On a laptop, change `constants/` (or `routine.cpp`) and push the branch.
 2. On the Nano:
 
    ```
@@ -172,7 +172,7 @@ Do the steps in order. Each one uses the values from the ones before it.
 
 ### 0. Per-robot constants
 
-`constants.h` holds the 15 in bot's values. Before tuning the 24 in bot, the robot-specific values need a per-robot split so each robot builds with its own. That split isn't started. Agree on how it's done with the team first. Every value below goes into the 24 in bot's set.
+Each file in `shared/include/config/constants/` holds both robots' values: the 15 in bot's in each `#if defined(ROBOT_15IN)` block and the 24 in bot's in its `#else`, a copy of the 15 in bot's until tuned. Every value below goes into the `#else` side. Build the Nano with `-DROBOTCORE_ROBOT=24` and the brain with `make clean` then `make ROBOT=24`.
 
 ### 1. Measure the robot
 
@@ -274,7 +274,7 @@ Robot in the middle of the tiles, nothing within 3 ft of either C1. Switch on **
    lidar_bench mask $A $B
    ```
 
-   Add the masks it lists to `LIDAR_0_MASKS_DEG` and `LIDAR_1_MASKS_DEG`. Pass the masks already in constants.h with `--masks-deg` and `--masks-deg-1` so it lists only the new ones. A box of returns just outside the footprint is a robot part, grow `LIDAR_FOOTPRINT_*` instead.
+   Add the masks it lists to `LIDAR_0_MASKS_DEG` and `LIDAR_1_MASKS_DEG`. Pass the masks already in constants/ with `--masks-deg` and `--masks-deg-1` so it lists only the new ones. A box of returns just outside the footprint is a robot part, grow `LIDAR_FOOTPRINT_*` instead.
 2. **Bench tests:** bearing, icp, converge, timing and voxel, from taped pose runs (ROBOT_TUNING.md tiles step 3). These tune the C1s more than the robot, so the 15 in bot's values are a good start. Do timing on the 24 in bot's Nano at least, its load may differ.
 3. **Tilt** as in Part 1.
 
@@ -294,7 +294,7 @@ Clear the game objects.
    lidar_bench spin --ekf-log $L $A $B
    ```
 
-4. Put both mounts into constants.h. Redo it if it warns (under 270 deg covered, under 6 stops, or fit rms over 0.5 in or 0.5 deg).
+4. Put both mounts into constants/. Redo it if it warns (under 270 deg covered, under 6 stops, or fit rms over 0.5 in or 0.5 deg).
 5. Redo the mask (step 11.1) with the real mounts and set `LIDAR_R_MIN_IN` from it.
 
 **2. Cross and height.** At 3 or more seam crossings, robot still, switch on **disabled**, no `tune run`:

@@ -1,6 +1,7 @@
 /** Brain-side serial link. */
 #include "protocol/serial.hpp"
-#include "config/constants.h"
+#include "config/constants/mechanismConstants.hpp"
+#include "config/constants/nanoConstants.hpp"
 
 #include <algorithm>
 #include <cmath>

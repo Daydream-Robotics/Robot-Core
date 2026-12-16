@@ -2,7 +2,7 @@
 #define _VELOCITY_PROFILE_HPP_
 
 #include "motion/pathing/arclengthSplining.hpp"
-#include "config/constants.h"
+#include "config/constants/mpcConstants.hpp"
 #include "mpc/drivetrain.hpp"
 #include <array>
 #include <cstddef>

@@ -7,7 +7,7 @@
 #include <map>
 #include <sstream>
 
-#include "config/constants.h"
+#include "config/constants/lidarConstants.hpp"
 #include "utils/mathHelpers.hpp"
 
 namespace {

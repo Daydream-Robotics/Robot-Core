@@ -1,5 +1,6 @@
 #include "localization/odometry.hpp"
-#include "config/constants.h"
+#include "config/constants/driveConstants.hpp"
+#include "config/constants/odomConstants.hpp"
 #include "config/subsystems.hpp"
 #include "utils/helpers.hpp"
 #include <cmath>

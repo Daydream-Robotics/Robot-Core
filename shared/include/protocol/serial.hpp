@@ -21,7 +21,9 @@
 
 #include <initializer_list>
 
-#include "config/constants.h"
+#include "config/constants/driveConstants.hpp"
+#include "config/constants/mechanismConstants.hpp"
+#include "config/constants/odomConstants.hpp"
 #include "config/robotDrive.hpp"
 #include "protocol/packets.hpp"
 #include "protocol/serialProtocol.hpp"

@@ -287,7 +287,7 @@ double fitScore(const IcpResult& result);
  * @brief Prints a suggested value next to the current one.
  *
  * @param name Constant name.
- * @param current Its value in constants.h now.
+ * @param current Its value in constants/ now.
  * @param suggested What the data points to.
  * @param note Short reason, printed after.
  */

@@ -5,7 +5,7 @@
 #include "motion/control/mpcReference.hpp"
 #include "localization/odometry.hpp"
 #include "motion/pathing/arclengthSplining.hpp"
-#include "config/constants.h"
+#include "config/constants/mpcConstants.hpp"
 #include "config/robotDrive.hpp"
 #include "mpc/drivetrain.hpp"
 #include "osqp.h"
@@ -81,7 +81,7 @@ class MPCController : public MotionController {
             double friction_smooth = 1.0; ///< group speed where the friction reaches 76 percent of friction_volts, it follows tanh(speed / this) (rad/s)
             HeadingMode heading = HeadingMode::TANGENT; //reference heading along the path, X and H drives can use HOLD
 
-            //from the [MPC] and [ROBOT DIMS] constants in config/constants.h, starting at 0 V
+            //from the [MPC] and [ROBOT DIMS] constants in config/constants/, starting at 0 V
             //every group gets the same motor constants, an X or H drive still has to set geom.rho or geom.strafeRadius
             Params();
         };
@@ -373,7 +373,7 @@ class MPCController : public MotionController {
             void solveQP();
 };
 
-//the MPC for this robot's drivetrain (RobotDrive in config/robotDrive.hpp) with the horizons in config/constants.h
+//the MPC for this robot's drivetrain (RobotDrive in config/robotDrive.hpp) with the horizons in config/constants/
 using MPC = MPCController<RobotDrive, MPC_CONTROL_HORIZON, MPC_PREDICTION_HORIZON>;
 
 #endif

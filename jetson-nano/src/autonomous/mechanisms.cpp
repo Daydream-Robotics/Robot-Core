@@ -2,7 +2,8 @@
 
 #include <cmath>
 
-#include "config/constants.h"
+#include "config/constants/driveConstants.hpp"
+#include "config/constants/mechanismConstants.hpp"
 #include "utils/mechanismMath.hpp"
 
 Mechanisms::Mechanisms(SerialLink& link) : m_link(link) {}

@@ -10,7 +10,7 @@
 
 #include <Eigen/Dense>
 
-#include "config/constants.h"
+#include "config/constants/ekfConstants.hpp"
 #include "localization/ekf/se2.hpp"
 #include "localization/pose.hpp"
 
@@ -86,7 +86,7 @@ struct UpdateRecord {
 };
 
 /**
- * @brief Noise settings for FullEkf. Starting values go in constants.h ([FULL EKF] section).
+ * @brief Noise settings for FullEkf. Starting values go in constants/ ([FULL EKF] section).
  */
 struct FullEkfNoise {
     ///< extra inflation per predict for what odometry can't see, such as collisions
