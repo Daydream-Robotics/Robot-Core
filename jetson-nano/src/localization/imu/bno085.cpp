@@ -3,6 +3,7 @@
 #include "config/constants/nanoConstants.hpp"
 #include "config/constants/odomConstants.hpp"
 #include "utils/mathHelpers.hpp"
+#include "utils/helpers.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -78,16 +79,6 @@ constexpr const char* SYNC_FAULT_TEXT[BNO085::SYNC_FAULT_COUNT][2] = {
 constexpr double Q14 = 1.0 / (1 << 14); // quaternion fixed point scale
 constexpr size_t MAX_PACKET = 4096; // larger lengths mean a bad read (a floating bus reads 0x7FFF)
 
-
-/**
- * @brief Current steady_clock time.
- *
- * @return int64_t Microseconds since a fixed point.
- */
-int64_t nowUs() {
-    return std::chrono::duration_cast<std::chrono::microseconds>(
-               std::chrono::steady_clock::now().time_since_epoch()).count();
-}
 
 /**
  * @brief Reads a little-endian int16.
@@ -497,7 +488,7 @@ void BNO085::run() {
     auto lastHealthCheck = clock::now();
     m_reportsSinceCheck = 0;
     // the timeout counts from now, not from the last report before start() returned
-    m_lastReportUs = nowUs();
+    m_lastReportUs = utils::nowUs();
 
     // runs until stop() sets m_running to false
     while (m_running) {
@@ -533,17 +524,17 @@ void BNO085::run() {
                 // ask for the product ID so resetCause reflects the unsolicited reset
                 writePacket(CH_CONTROL, {PRODUCT_ID_REQUEST, 0x00});
             }
-            m_lastReportUs = nowUs();
+            m_lastReportUs = utils::nowUs();
             nextTick = clock::now();
             continue;
         }
 
         // too many read errors, or the chip went quiet then reset it (takes about 1 s)
-        const bool timedOut = nowUs() - m_lastReportUs > static_cast<int64_t>(m_cfg.reportTimeoutMs) * 1000;
+        const bool timedOut = utils::nowUs() - m_lastReportUs > static_cast<int64_t>(m_cfg.reportTimeoutMs) * 1000;
         if (m_errorStreak >= m_cfg.maxReadErrors || timedOut) {
             recover();
             m_errorStreak = 0;
-            m_lastReportUs = nowUs();
+            m_lastReportUs = utils::nowUs();
             // restart the schedule from now
             nextTick = clock::now();
             continue;
@@ -757,7 +748,7 @@ void BNO085::addHeading(int64_t tUs, double yaw, uint8_t accuracy) {
         tUs = m_lastSampleUs + 1;
     }
     m_lastSampleUs = tUs;
-    m_lastReportUs = nowUs();
+    m_lastReportUs = utils::nowUs();
     m_reportsSinceCheck++;
 
     // store (time, heading) in the ring buffer, overwriting the oldest sample when full
@@ -894,9 +885,9 @@ bool BNO085::sendCommand(uint8_t command, const std::vector<uint8_t>& params) {
 
 bool BNO085::waitFor(int timeoutMs, const std::function<bool(const Packet&)>& match, Packet& out) {
     using namespace std::chrono_literals;
-    const int64_t deadline = nowUs() + static_cast<int64_t>(timeoutMs) * 1000;
+    const int64_t deadline = utils::nowUs() + static_cast<int64_t>(timeoutMs) * 1000;
 
-    while (m_running && nowUs() < deadline) {
+    while (m_running && utils::nowUs() < deadline) {
         // read errors are expected while the chip boots, so keep trying until the deadline
         if (!readPacket(out) || out.payload.empty()) {
             std::this_thread::sleep_for(1ms);
@@ -932,7 +923,7 @@ bool BNO085::writePacket(uint8_t channel, const std::vector<uint8_t>& payload) {
 
 bool BNO085::readPacket(Packet& out) {
     out.payload.clear();
-    out.readUs = nowUs();
+    out.readUs = utils::nowUs();
 
     // bus not open
     if (m_fd < 0) {

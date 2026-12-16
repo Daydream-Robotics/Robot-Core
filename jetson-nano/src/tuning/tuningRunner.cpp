@@ -68,8 +68,7 @@ bool TuningRunner::run(TuningId id, std::function<bool()> over) {
 
     // true if the IMU gives a heading change over the last control step
     const auto imuUp = [this]() {
-        const int64_t now = std::chrono::duration_cast<std::chrono::microseconds>(
-            std::chrono::steady_clock::now().time_since_epoch()).count();
+        const int64_t now = utils::nowUs();
         return m_imu.headingIncrement(now - static_cast<int64_t>(MPC_SAMPLE_PERIOD * 1e6), now).has_value();
     };
 

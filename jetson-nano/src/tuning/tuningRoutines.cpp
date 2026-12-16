@@ -77,22 +77,12 @@ bool driveFor(TuningContext& ctx, int leftMv, int rightMv, double seconds) {
 }
 
 /**
- * @brief Current Nano steady_clock time, the same clock as the IMU history.
- *
- * @return int64_t Time (us).
- */
-int64_t nowUs() {
-    return std::chrono::duration_cast<std::chrono::microseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count();
-}
-
-/**
  * @brief Time to read the IMU at, TUNING_IMU_READ_LAG_SEC before now so a late report is already in.
  *
  * @return int64_t Nano steady_clock time (us).
  */
 int64_t readUs() {
-    return nowUs() - static_cast<int64_t>(TUNING_IMU_READ_LAG_SEC * 1e6);
+    return utils::nowUs() - static_cast<int64_t>(TUNING_IMU_READ_LAG_SEC * 1e6);
 }
 
 /**
@@ -876,7 +866,7 @@ bool tuneLatency(TuningContext& ctx) {
         }
 
         // send the voltage every tick until a newer sample shows either side moved
-        const int64_t sentUs = nowUs();
+        const int64_t sentUs = utils::nowUs();
         std::optional<int64_t> gapUs;
         Ticker ticker(MPC_SAMPLE_PERIOD);
         const int maxTicks = static_cast<int>(TUNING_LATENCY_TIMEOUT_SEC / MPC_SAMPLE_PERIOD);

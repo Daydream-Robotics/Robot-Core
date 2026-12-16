@@ -203,8 +203,7 @@ uint8_t LidarLocalization::statusFlags() const {
     if (!m_running) {
         return packets::nanoStatus::LIDAR_OFF;
     }
-    const int64_t nowUs = std::chrono::duration_cast<std::chrono::microseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count();
+    const int64_t nowUs = utils::nowUs();
     const int64_t lastPassUs = m_lastPassUs;
     // if a frame passed every gate within LIDAR_READY_TIMEOUT_MS the LiDAR is ready
     if (lastPassUs > 0 && nowUs - lastPassUs <= static_cast<int64_t>(LIDAR_READY_TIMEOUT_MS) * 1000) {
@@ -226,8 +225,7 @@ void LidarLocalization::run() {
     uint32_t passedSeen = 0;
     while (m_running) {
         // same clock as the scans and the EKF
-        const int64_t nowUs = std::chrono::duration_cast<std::chrono::microseconds>(
-            std::chrono::steady_clock::now().time_since_epoch()).count();
+        const int64_t nowUs = utils::nowUs();
         m_pipeline->step(nowUs);
 
         // if more frames passed every gate than last step mark the LiDAR ready now

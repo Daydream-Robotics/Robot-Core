@@ -4,16 +4,7 @@
 #include <iostream>
 
 #include "config/constants/ekfConstants.hpp"
-
-/**
- * @brief Current Nano steady_clock time, the same clock as the link samples.
- *
- * @return int64_t Time (us).
- */
-static int64_t nowUs() {
-    return std::chrono::duration_cast<std::chrono::microseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count();
-}
+#include "utils/helpers.hpp"
 
 EkfLoop::EkfLoop(SerialLink& link, const BNO085& imu, EkfLogger* log)
     : m_link(link),
@@ -138,8 +129,7 @@ packets::NanoStatus EkfLoop::brainStatus(bool imuTriesDone, uint8_t lidarFlags) 
     if (imuTriesDone && !reporting && !health.valid) {
         status.flags |= packets::nanoStatus::IMU_FAILED;
     }
-    const int64_t nowUs = std::chrono::duration_cast<std::chrono::microseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count();
+    const int64_t nowUs = utils::nowUs();
     if (mainPose(nowUs).has_value()) {
         status.flags |= packets::nanoStatus::EKF_READY;
     }
@@ -222,7 +212,7 @@ void EkfLoop::reset() {
     // stamped at the newest sample, so the first increment after the reset starts at the stamp and isn't dropped.
     // before the first sample, now
     const int64_t lastSampleUs = m_lastSampleUs;
-    const StampedPose pose = {lastSampleUs != 0 ? lastSampleUs : nowUs(), m_startPose, cov};
+    const StampedPose pose = {lastSampleUs != 0 ? lastSampleUs : utils::nowUs(), m_startPose, cov};
 
     // also clears main_ekf_'s history and queued measurements
     m_main.setPose(pose);
@@ -230,7 +220,7 @@ void EkfLoop::reset() {
 
 std::optional<StampedPose> EkfLoop::latestPose() const {
     // same clock as the link samples and main_ekf_'s stamps
-    const int64_t timeUs = nowUs();
+    const int64_t timeUs = utils::nowUs();
 
     // unhealthy or not started yet
     const std::optional<StampedPose> stamped = mainPose(timeUs);

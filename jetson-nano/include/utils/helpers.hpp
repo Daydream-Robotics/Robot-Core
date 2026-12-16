@@ -1,5 +1,6 @@
 #pragma once
 #include <chrono>
+#include <cstdint>
 
 /* - - - - - - - - - - - - - - [SHUTDOWN] - - - - - - - - - - - - - - */
 
@@ -15,6 +16,20 @@ void installShutdownHandlers();
 bool shutdownRequested();
 
 /* - - - - - - - - - - - - - - [TIMING] - - - - - - - - - - - - - - */
+
+namespace utils {
+
+/**
+ * @brief The steady clock now, the clock the scans, the EKF and the link use.
+ *
+ * @return int64_t Microseconds since the steady clock's start point.
+ */
+inline int64_t nowUs() {
+    return std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+}
 
 /**
  * @class Ticker
