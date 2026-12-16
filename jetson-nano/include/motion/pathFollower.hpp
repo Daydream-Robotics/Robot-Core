@@ -271,4 +271,6 @@ class PathFollower {
         double m_turnOvershoot = 0.0; ///< farthest the turn went past its target (rad)
         int m_turnCrossings = 0; ///< times the heading crossed the target
         double m_lastTurnError = 0.0; ///< target minus the heading at the last turn step (rad)
+        double m_turnTurned = 0.0; ///< heading change since the turn started, not wrapped so it goes past 180 deg (rad)
+        double m_turnLastHeading = 0.0; ///< measured heading at the last turn step, for m_turnTurned (rad)
 };

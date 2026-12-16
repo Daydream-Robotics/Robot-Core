@@ -143,8 +143,12 @@ int cmdLatency(const Options& opts) {
         std::optional<Pose> lastOdom = odomAt(*log, static_cast<int64_t>(run.sweeps.front().tEndUs));
         for (const SweepRecord& sweep : run.sweeps) {
             const std::optional<Pose> odom = odomAt(*log, static_cast<int64_t>(sweep.tEndUs));
-            if (!odom || !lastOdom) {
+            if (!odom) {
                 continue;
+            }
+            // if the run started before the EKF log start from the first sweep inside it, the robot is still at the taped pose until auton moves it
+            if (!lastOdom) {
+                lastOdom = odom;
             }
             RobotScan scan = robotScanOf(bench, run, sweep, 0);
             const Pose guess = se2::compose(last, se2::between(*lastOdom, *odom));
@@ -363,7 +367,8 @@ int cmdReplay(const Options& opts) {
         std::fprintf(stderr, "no on-robot sweep inside the EKF log\n");
         return 1;
     }
-    const int64_t firstUs = static_cast<int64_t>(scans.front().tStartUs);
+    // the first sweep's end, its start can be before the EKF log when the recorder started first
+    const int64_t firstUs = static_cast<int64_t>(scans.front().tEndUs);
     const int64_t lastUs = static_cast<int64_t>(scans.back().tEndUs);
 
     // start pose: --start, else the last reset before the first sweep
@@ -739,7 +744,14 @@ int cmdSpin(const Options& opts) {
                         run.name().c_str());
             continue;
         }
-        const std::optional<Pose> odom0 = odomAt(*log, static_cast<int64_t>(run.sweeps.front().tEndUs));
+        // odometry at the first sweep inside the EKF log, the robot is still at the start pose until auton moves it
+        std::optional<Pose> odom0;
+        for (const SweepRecord& sweep : run.sweeps) {
+            odom0 = odomAt(*log, static_cast<int64_t>(sweep.tEndUs));
+            if (odom0) {
+                break;
+            }
+        }
         if (!odom0) {
             std::printf("%s: starts outside the EKF log, record it while MPCController runs, skipped\n", run.name().c_str());
             continue;

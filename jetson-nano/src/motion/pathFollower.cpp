@@ -131,6 +131,8 @@ void PathFollower::startTurn(const Pose& pose, double angle) {
     m_turnOvershoot = 0.0;
     m_turnCrossings = 0;
     m_lastTurnError = angle;
+    m_turnTurned = 0.0;
+    m_turnLastHeading = pose.theta;
     m_controller.setFrictionVolts(AUTON_TURN_FRICTION_V);
     startMove();
 }
@@ -167,7 +169,7 @@ double PathFollower::remaining() const {
         return 0.0;
     }
     if (m_mode == Mode::TURN) {
-        return std::abs(utils::wrapAngle(m_turnTarget - m_lastTurnTheta));
+        return std::abs(m_turnSign * m_turnTotal - m_turnTurned);
     }
     return m_path ? std::max(0.0, m_distanceFromEnd) : 0.0;
 }
@@ -602,8 +604,12 @@ bool PathFollower::stepTurn() {
         m_lastTurnUs = 0;
     }
 
+    // add up the heading change step by step so a turn of 180 deg or more doesn't wrap onto its start heading
+    m_turnTurned += utils::wrapAngle(m_measuredPose.theta - m_turnLastHeading);
+    m_turnLastHeading = m_measuredPose.theta;
+
     // if the measured heading crossed the target count it, and keep the farthest it went past
-    const double measuredError = utils::wrapAngle(m_turnTarget - m_measuredPose.theta);
+    const double measuredError = m_turnSign * m_turnTotal - m_turnTurned;
     if (std::abs(measuredError) < M_PI / 2.0) {
         if (measuredError * m_lastTurnError < 0.0) {
             ++m_turnCrossings;

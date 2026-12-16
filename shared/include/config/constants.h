@@ -314,8 +314,6 @@ constexpr double ODOM_EKF_IME_SIGMA_PER_IN = 0.077; // drive IME error per inch 
 constexpr double ODOM_EKF_IME_SIGMA_PER_OMEGA = 0.001; // extra IME error per rad/s of turn rate (in), wheel scrub in turns, ime_slip fit 0 kept small (15 in bot 2026-12-14)
 constexpr double ODOM_EKF_IME_SIGMA_FLOOR = 0.0031; // drive IME error when still (in), ime_slip fit (15 in bot 2026-12-14)
 constexpr double ODOM_EKF_IME_SIGMA_PER_ACCEL = 7.2e-5; // extra IME error per in/s^2 of forward acceleration (in), ime_slip fit (15 in bot 2026-12-14)
-// TODO (#193): retune on the robot, these are the BNO055's integrated-gyro values. The BNO085 game
-// rotation vector's increment error is mostly heading jitter plus drift (about 0.5 deg/min, 1.5e-4 rad/s)
 constexpr double ODOM_EKF_IMU_NOISE_DENSITY = 2.62901e-5; // IMU increment noise (rad/sqrt(s)), heading sigma = this * sqrt(dt), imu_still 718 s still (15 in bot 2026-12-14)
 constexpr double ODOM_EKF_IMU_BIAS_SIGMA = 4.23439e-6; // IMU heading drift (rad/s), heading sigma += this * dt, imu_still Allan deviation bottom at 41 s (15 in bot 2026-12-14)
 
@@ -465,14 +463,14 @@ constexpr int LIDAR_ICP_MIN_CORRESPONDENCES = 3; // fewer matches than this and 
 constexpr double LIDAR_ICP_MIN_RELATIVE_PIVOT = 1e-3; // eigenvalues of the scaled H below this fraction of the largest are left out as degenerate, must match LIDAR_DEGENERATE_EIGEN_RATIO
 constexpr double LIDAR_ICP_KERNEL_MIN_IN = 0.75; // floor on the Geman-McClure kernel width sigma / 3 (in), about the residual left by map and wall offsets, the C1's own range noise is ~0.05 in. 1.0 made the heading check AMBIGUOUS on ~20% of frames near the field center
 constexpr double LIDAR_ICP_MAX_STEP_FRACTION = 0.5; // largest x, y move per ICP iteration, as a fraction of tau
-constexpr int LIDAR_ICP_MAX_ITERS = 30; // ICP iteration cap for real-time safety
+constexpr int LIDAR_ICP_MAX_ITERS = 32; // ICP iteration cap for real-time safety
 constexpr double LIDAR_ICP_CONVERGENCE = 1e-4; // stop when |delta| is below this (in, rad)
 
-// robot footprint for the self-filter, from the EKF origin (in), TODO (#139/#154): measure on the robot
-constexpr double LIDAR_FOOTPRINT_FRONT_IN = 12.0;
-constexpr double LIDAR_FOOTPRINT_REAR_IN = 12.0;
-constexpr double LIDAR_FOOTPRINT_LEFT_IN = 9.0;
-constexpr double LIDAR_FOOTPRINT_RIGHT_IN = 9.0;
+// robot footprint for the self-filter, from the EKF origin (in), measured approximately on the 15 in bot
+constexpr double LIDAR_FOOTPRINT_FRONT_IN = 10.5;
+constexpr double LIDAR_FOOTPRINT_REAR_IN = 7.5;
+constexpr double LIDAR_FOOTPRINT_LEFT_IN = 6.5;
+constexpr double LIDAR_FOOTPRINT_RIGHT_IN = 6.5;
 constexpr double LIDAR_FOOTPRINT_MARGIN_IN = 1.0; // extra clearance around the footprint (in)
 
 // C1 usable range (in), 2.5 drops the standoffs around each C1
@@ -481,8 +479,8 @@ constexpr double LIDAR_R_MIN_IN = 2.5;
 constexpr double LIDAR_MASK_EPSILON_RAD = 1e-12; // tolerance on bearing mask edges (rad)
 
 // bearings each C1 sees the robot on, {start, end} in the sensor frame (deg, CW+), clockwise from start to end, may wrap across 180
-constexpr double LIDAR_0_MASKS_DEG[][2] = {{-135.0, -96.0}, {-91.0, -78.0}, {173.0, -161.0}}; // sensor A, front-right C1
-constexpr double LIDAR_1_MASKS_DEG[][2] = {{-122.0, -117.0}, {-107.0, -95.0}, {-89.0, -80.0}, {-70.0, -62.0}, {170.0, -166.0}}; // sensor B, back-left C1
+constexpr double LIDAR_0_MASKS_DEG[][2] = {{-135.0, -96.0}, {-91.0, -78.0}, {173.0, -161.0}, {-6.0, 3.0}}; // sensor A, back-left C1
+constexpr double LIDAR_1_MASKS_DEG[][2] = {{-122.0, -117.0}, {-107.0, -95.0}, {-89.0, -80.0}, {-70.0, -62.0}, {170.0, -166.0}}; // sensor B, front-right C1
 
 // driver sweep building and sync fit
 constexpr std::size_t LIDAR_MAX_SCAN_SAMPLES = 1024; // most samples kept in one sweep, the robot health runs needed 764
@@ -490,18 +488,18 @@ constexpr std::size_t LIDAR_SYNC_FIT_WINDOW = 16; // sync times fitted over this
 constexpr double LIDAR_SYNC_MAX_SLOPE_ERROR = 0.02; // fitted sample period must stay this close to us_per_sample (fraction)
 constexpr double LIDAR_SYNC_RESYNC_US = 3000.0; // resync after two early or two late observations beyond this tolerance (us)
 
-// sensor A mount (LidarSensor::A), robot frame, x sideways (+X at heading 0), y forward (+Y at heading 0), yaw CW+, TODO: measure, placeholder values
-constexpr double LIDAR_0_X_IN = -4.0;
-constexpr double LIDAR_0_Y_IN = 6.0;
+// sensor A mount (LidarSensor::A), back-left facing backwards, robot frame, x sideways (+X at heading 0), y forward (+Y at heading 0), yaw CW+, from lidar_bench spin (15 in bot 2026-12-15)
+constexpr double LIDAR_0_X_IN = -5.0;
+constexpr double LIDAR_0_Y_IN = -5.16;
 constexpr bool LIDAR_0_INVERTED = false; // true when mounted upside down
-constexpr double LIDAR_0_PSI_RAD = 0.0; // mount yaw plus the C1's 0 deg offset, check with a target on the left (should read bearing −90 deg)
+constexpr double LIDAR_0_PSI_RAD = -3.0874; // mount yaw plus the C1's 0 deg offset (-176.9 deg)
 constexpr double LIDAR_0_HEIGHT_IN = 5.55; // scan plane height from the tile top, below the field wall top, measured 5.5 to 5.6 in on the 15 in bot
 
-// sensor B mount (LidarSensor::B), robot frame, x sideways (+X at heading 0), y forward (+Y at heading 0), yaw CW+, TODO: measure, placeholder values
-constexpr double LIDAR_1_X_IN = 4.0;
-constexpr double LIDAR_1_Y_IN = 6.0;
+// sensor B mount (LidarSensor::B), front-right facing forwards, robot frame, x sideways (+X at heading 0), y forward (+Y at heading 0), yaw CW+, from lidar_bench spin (15 in bot 2026-12-15)
+constexpr double LIDAR_1_X_IN = 5.08;
+constexpr double LIDAR_1_Y_IN = 5.87;
 constexpr bool LIDAR_1_INVERTED = false; // true when mounted upside down
-constexpr double LIDAR_1_PSI_RAD = 0.0; // mount yaw plus the C1's 0 deg offset, check with a target on the left (should read bearing −90 deg)
+constexpr double LIDAR_1_PSI_RAD = 0.0211; // mount yaw plus the C1's 0 deg offset (+1.2 deg)
 constexpr double LIDAR_1_HEIGHT_IN = 5.55; // scan plane height from the tile top, below the field wall top, measured 5.5 to 5.6 in on the 15 in bot
 
 // both scans are merged and matched against one static map slice, so the mounts have to be at the same height
@@ -509,13 +507,13 @@ static_assert(LIDAR_0_HEIGHT_IN == LIDAR_1_HEIGHT_IN, "both LiDARs must be at th
 
 // sensor ports and driver settings, used by main.cpp
 constexpr bool LIDAR_ENABLED = true; // false runs without LiDAR localization even when the static map loads
-constexpr const char* LIDAR_0_DEVICE = ""; // sensor A's port, its /dev/serial/by-path/ link (ls -l /dev/serial/by-path/ on the Nano), "" skips sensor A. TODO: fill in
-constexpr const char* LIDAR_1_DEVICE = ""; // sensor B's port, its /dev/serial/by-path/ link, "" skips sensor B. TODO: fill in
-constexpr const char* LIDAR_0_SERIAL = ""; // sensor A's C1 serial (32 hex digits, not the USB adapter's), the driver refuses another C1, "" skips the check
-constexpr const char* LIDAR_1_SERIAL = ""; // sensor B's C1 serial, "" skips the check
+constexpr const char* LIDAR_0_DEVICE = "/dev/serial/by-id/usb-Silicon_Labs_CP2102N_USB_to_UART_Bridge_Controller_121c191d631df11196bbc6e40f0f12f8-if00-port0"; // sensor A's port, its /dev/serial/by-id/ link (follows the C1's adapter, not the hub port), "" skips sensor A
+constexpr const char* LIDAR_1_DEVICE = "/dev/serial/by-id/usb-Silicon_Labs_CP2102N_USB_to_UART_Bridge_Controller_9e24d300ea31f111999f8f5f30d20014-if00-port0"; // sensor B's port, its /dev/serial/by-id/ link, "" skips sensor B
+constexpr const char* LIDAR_0_SERIAL = "EC95FC8DC4E09DCAB7939AF76F345071"; // sensor A's C1 serial (32 hex digits, not the USB adapter's), the driver refuses another C1, "" skips the check
+constexpr const char* LIDAR_1_SERIAL = "57B2FC8DC4E09DCBB7949EF9D414547E"; // sensor B's C1 serial, "" skips the check
 constexpr int LIDAR_BAUD = 460800; // C1 UART baud
-constexpr uint64_t LIDAR_0_LATENCY_US = 0; // sensor A's UART latency from the bench's latency test (us), 0 = uncalibrated
-constexpr uint64_t LIDAR_1_LATENCY_US = 0; // sensor B's UART latency from the bench's latency test (us), 0 = uncalibrated
+constexpr uint64_t LIDAR_0_LATENCY_US = 5900; // sensor A's UART latency from the bench's latency test (us), both sensors fit together (15 in bot 2026-12-15)
+constexpr uint64_t LIDAR_1_LATENCY_US = 5900; // sensor B's UART latency from the bench's latency test (us), both sensors fit together (15 in bot 2026-12-15)
 
 // odom_ekf_ pose buffer
 constexpr int LIDAR_POSE_BUFFER_CAPACITY = 200; // poses kept, 1 s at 200 Hz
@@ -559,7 +557,8 @@ constexpr double LIDAR_VOXEL_BETA = 1.5; // P_hat cell size is beta * v, in [1, 
 
 // pipeline gating and publishing
 constexpr bool LIDAR_PUBLISH_ENABLED = true; // publish measurements to main_ekf_ at startup, setPublishing() changes it at runtime
-constexpr double LIDAR_GATE_MAX_CORRECTION_IN = 6.0; // reject if ICP moved the guess further than this (in)
+constexpr double LIDAR_STATS_PRINT_SEC = 5.0; // prints how the registration frames ended this often (s), 0 turns it off
+constexpr double LIDAR_GATE_MAX_CORRECTION_IN = 8.0; // reject if ICP moved the guess further than this (in)
 constexpr double LIDAR_GATE_MAX_CORRECTION_RAD = 0.1745; // reject if ICP turned the guess more than this (rad), about 10 deg
 constexpr int LIDAR_GATE_MIN_STATIC = 30; // reject if fewer correspondences than this hit the static layer
 constexpr double LIDAR_GATE_MIN_INLIER_RATIO = 0.3; // reject if fewer than this share of P_hat matched a map point, TODO: tune with robot logs
@@ -572,12 +571,12 @@ constexpr double LIDAR_DEGENERATE_EIGEN_RATIO = 1e-3; // inflate the covariance 
 // ICP leaves out the same directions the covariance inflates
 static_assert(LIDAR_ICP_MIN_RELATIVE_PIVOT == LIDAR_DEGENERATE_EIGEN_RATIO, "ICP's degenerate cutoff must match the covariance's");
 constexpr double LIDAR_DEGENERATE_SIGMA_IN = 24.0; // std dev put on a degenerate direction (in), so main_ekf_ ignores it
-constexpr double LIDAR_COV_FLOOR_XY_IN = 0.5; // smallest x and y std dev a LiDAR measurement is submitted with (in), tune with the NIS of LiDAR updates. the one LiDAR floor, FullEkf's ICP floor should be removed or kept below it
-constexpr double LIDAR_COV_FLOOR_RAD = 0.01; // smallest heading std dev a LiDAR measurement is submitted with (rad), about 0.6 deg
-constexpr bool LIDAR_RELOC_ENABLED = false; // re-localization from nearby seeds after repeated rejections, off until the search time (no LiDAR frames while it runs) is measured on the Nano
+constexpr double LIDAR_COV_FLOOR_XY_IN = 0.35; // smallest x and y std dev a LiDAR measurement is submitted with (in), tune with the NIS of LiDAR updates. the one LiDAR floor, FullEkf's ICP floor should be removed or kept below it
+constexpr double LIDAR_COV_FLOOR_RAD = 0.012; // smallest heading std dev a LiDAR measurement is submitted with (rad), about 0.7 deg
+constexpr bool LIDAR_RELOC_ENABLED = true; // re-localization from nearby seeds after repeated rejections, the search takes up to 224 ms on the Nano (about 3 sweeps with no LiDAR frames)
 constexpr int LIDAR_RELOC_REJECTS = 10; // guess-off rejections before re-localization is tried, about 1 s
-constexpr double LIDAR_RELOC_STEP_IN = 8.0; // seed spacing around the guess in x and y (in)
-constexpr double LIDAR_RELOC_STEP_RAD = 0.26; // seed spacing around the guess in heading (rad), about 15 deg
+constexpr double LIDAR_RELOC_STEP_IN = 11.3; // seed spacing around the guess in x and y (in)
+constexpr double LIDAR_RELOC_STEP_RAD = 0.35; // seed spacing around the guess in heading (rad), about 20 deg
 constexpr double LIDAR_RELOC_TAU_IN = 12.0; // max correspondence distance for the wide seed alignments (in)
 constexpr double LIDAR_RELOC_SIGMA_IN = 6.0; // adaptive threshold for the wide seed alignments (in), wide enough to pull in from a seed step away
 constexpr double LIDAR_RELOC_MIN_SCORE = 0.8; // best refined seed's fit score must reach this to start a track
