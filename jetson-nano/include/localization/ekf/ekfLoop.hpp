@@ -66,6 +66,15 @@ public:
     std::optional<StampedPose> mainPose(int64_t nowUs) const;
 
     /**
+     * @brief Status the brain shows on its screen: whether the IMU started and is trusted, and whether main_ekf_ has
+     * a pose.
+     *
+     * @param imuTriesDone true once the IMU's start tries are over, so an IMU that isn't reporting shows as failed.
+     * @return packets::NanoStatus The status.
+     */
+    packets::NanoStatus brainStatus(bool imuTriesDone) const;
+
+    /**
      * @brief odom_ekf_'s filtered velocity, for comparing against the wheel speeds the MPC uses.
      *
      * @return Twist Forward speed and turn rate.

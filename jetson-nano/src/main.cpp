@@ -20,24 +20,6 @@
 // The Nano runs everything: it reads the brain's STATE through SerialLink, runs the path
 // following controller and sends drive commands back in COMMAND. the brain only does I/O.
 
-namespace {
-
-/**
- * @brief Clears the link's status source when it goes out of scope, before the IMU and EKF loop it reads are destroyed.
- */
-struct StatusSourceGuard {
-    SerialLink& link; ///< link whose status source is cleared
-
-    /**
-     * @brief Clears the status source, waiting for a status being built to finish.
-     */
-    ~StatusSourceGuard() {
-        link.setStatusSource(nullptr);
-    }
-};
-
-}
-
 int main() {
     // link and path file settings are in config/constants.h ([NANO])
     Pose startPose{0.0, 0.0, 0.0};
@@ -83,35 +65,6 @@ int main() {
                           &tuning);
 
     installShutdownHandlers();
-
-    // IMU start result for the status the brain shows on its screen
-    std::atomic<bool> imuStarted{false};
-    std::atomic<bool> imuFailed{false};
-
-    // status for the brain's screen: whether the IMU started and is trusted, and whether main_ekf_ has a pose
-    link.setStatusSource([&imu, &ekfLoop, &imuStarted, &imuFailed] {
-        packets::NanoStatus status{};
-        const BNO085::Health health = imu.health();
-        const int64_t nowUs = std::chrono::duration_cast<std::chrono::microseconds>(
-                                  std::chrono::steady_clock::now().time_since_epoch()).count();
-        if (imuStarted && health.lastRateHz > 0.0) {
-            status.flags |= packets::nanoStatus::IMU_STARTED;
-        }
-        if (health.valid) {
-            status.flags |= packets::nanoStatus::IMU_VALID;
-        }
-        if (imuFailed) {
-            status.flags |= packets::nanoStatus::IMU_FAILED;
-        }
-        if (ekfLoop.mainPose(nowUs).has_value()) {
-            status.flags |= packets::nanoStatus::EKF_READY;
-        }
-        status.imuAccuracy = health.accuracy;
-        return status;
-    });
-    // clears the status source on every return, before imu and ekfLoop go away
-    StatusSourceGuard statusGuard{link};
-
     if (!link.startWithRetry(shutdownRequested)) {
         return 0;
     }
@@ -119,17 +72,22 @@ int main() {
     // the IMU starts on its own thread, so a missing or slow IMU (1-2 s per try) doesn't hold up the EKF and autons.
     // until it's up odom_ekf_ runs on the wheels only, then picks up the IMU's heading. BNO085::start() is safe while
     // the EKF thread calls headingIncrement()
-    // when the tries are over the brain's screen shows the IMU started if it reports, failed if it doesn't
-    std::thread imuStarter([&imu, &imuStarted, &imuFailed] {
+    std::atomic<bool> imuTriesDone{false};
+    std::thread imuStarter([&imu, &imuTriesDone] {
         imu.startWithRetry(shutdownRequested);
-        imuStarted = true;
-        imuFailed = imu.health().lastRateHz <= 0.0 && !imu.health().valid;
+        imuTriesDone = true;
     });
+
+    // the brain's screen shows whether the IMU started and whether main_ekf_ has a pose
+    link.setStatusSource([&ekfLoop, &imuTriesDone] { return ekfLoop.brainStatus(imuTriesDone); });
 
     ekfLoop.start(startPose); // main_ekf_ at the auton's first pose
     lidar.start();            // drivers and registration thread, prints whether it's on and why not
 
     autonomous.run();
+
+    // stop sending status before the IMU and EKF it reads stop
+    link.setStatusSource(nullptr);
 
     // feeders before what they feed: LiDAR before the EKF, the EKF before the IMU, then flush the log. the IMU's
     // start thread is joined first so stop() can't run while a start() is still going (at most one try, 1-2 s)
