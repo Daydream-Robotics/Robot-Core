@@ -55,7 +55,7 @@ Each drivetrain is described in shared/include/mpc/drivetrain.hpp (namespace `ki
 | `kinematics::XDrive` | FL, FR, BL, BR | `[MPC X DRIVE]` |
 | `kinematics::HDrive` | L, R, strafe | `[MPC H DRIVE]` |
 
-A motor group is the set of motors that always gets the same voltage, so a 3-motor side is one group. Motor ports are in shared/include/config/linkConstants.hpp. The X and H drive ports, geometry and motor constants are placeholders until those robots are built. X and H drives can use `Params::heading = HeadingMode::HOLD` to keep their starting heading instead of facing along the path. Positive group voltage must drive each group its positive way: forward on every X wheel and H side, left on the H strafe wheel.
+A motor group is the set of motors that always gets the same voltage, so a 3-motor side is one group. Drive motor ports are in shared/include/config/constants/driveConstants.hpp and mechanism ports in mechanismConstants.hpp, the 24 in bot's in the #else of its ROBOT_15IN blocks. The X and H drive ports, geometry and motor constants are placeholders until those robots are built. X and H drives can use `Params::heading = HeadingMode::HOLD` to keep their starting heading instead of facing along the path. Positive group voltage must drive each group its positive way: forward on every X wheel and H side, left on the H strafe wheel.
 
 ## Steps
 All MPC constants are in shared/include/config/constants.h: the `[MPC]` section (horizons, sample period, motor model, reference limits, cost weights, voltage/field/speed limits) and `[ROBOT DIMS]` (DRIVE_WHEEL_DIAMETER_INCHES, TRACK_WIDTH, DRIVE_GEAR_RATIO). `MPCController::Params()` builds the controller from them.

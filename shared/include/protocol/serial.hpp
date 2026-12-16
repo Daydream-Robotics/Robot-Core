@@ -21,7 +21,7 @@
 
 #include <initializer_list>
 
-#include "config/linkConstants.hpp"
+#include "config/constants.h"
 #include "config/robotDrive.hpp"
 #include "protocol/packets.hpp"
 #include "protocol/serialProtocol.hpp"
@@ -60,11 +60,10 @@ namespace packets {
     /// diff L, R / X FL, FR, BL, BR / H L, R, strafe
     constexpr uint8_t driveSlot(std::size_t group) { return static_cast<uint8_t>(group); }
     constexpr uint8_t DRIVE_GROUPS = static_cast<uint8_t>(RobotDrive::N_GROUPS); ///< number of drive groups in the config
-    constexpr uint8_t CASCADE_RED_SLOT = DRIVE_GROUPS; ///< group packet slot of the cascade's red motors, after the drive groups
-    constexpr uint8_t CASCADE_GREEN_SLOT = DRIVE_GROUPS + 1; ///< group packet slot of the cascade's green motors
-    constexpr uint8_t TOGGLE_SLOT = DRIVE_GROUPS + 2; ///< group packet slot of the toggle motor
-    constexpr uint8_t CLAW_SLOT = DRIVE_GROUPS + 3; ///< group packet slot of the claw motor
-    constexpr uint8_t MECHANISM_GROUPS = 4; ///< number of mechanism groups in the config, after the drive groups
+    constexpr uint8_t CASCADE_SLOT = DRIVE_GROUPS; ///< group packet slot of the cascade motors, after the drive groups
+    constexpr uint8_t TOGGLE_SLOT = DRIVE_GROUPS + 1; ///< group packet slot of the toggle motor
+    constexpr uint8_t CLAW_SLOT = DRIVE_GROUPS + 2; ///< group packet slot of the claw motor
+    constexpr uint8_t MECHANISM_GROUPS = 3; ///< number of mechanism groups in the config, after the drive groups
     constexpr uint8_t PARALLEL_WHEEL_SLOT = 0; ///< rotation packet slot of the parallel tracking wheel
     constexpr uint8_t PERPENDICULAR_WHEEL_SLOT = 1; ///< rotation packet slot of the perpendicular tracking wheel
 
@@ -111,16 +110,14 @@ namespace packets {
     }
 
     /**
-     * @brief the mechanism groups, in slot order (CASCADE_RED_SLOT, CASCADE_GREEN_SLOT, TOGGLE_SLOT, CLAW_SLOT)
+     * @brief the mechanism groups, in slot order (CASCADE_SLOT, TOGGLE_SLOT, CLAW_SLOT)
      *
-     * motors that brake when stopped, red for the cascade's red motors if CASCADE_MIXED_CARTRIDGES is true and green for
-     * the rest, the same as the brain's own Cascade, Toggle and Claw set
+     * green motors that brake when stopped, the same as the brain's own Cascade, Toggle and Claw set
      *
      * @return std::array<GroupCfg, MECHANISM_GROUPS> one group per slot
      */
     inline std::array<GroupCfg, MECHANISM_GROUPS> mechanismGroupConfigs() {
-        return {motorGroup(CASCADE_RED_PORTS, CASCADE_MIXED_CARTRIDGES ? Gearset::RED : Gearset::GREEN, BrakeMode::BRAKE),
-                motorGroup(CASCADE_GREEN_PORTS, Gearset::GREEN, BrakeMode::BRAKE),
+        return {motorGroup(CASCADE_PORTS, Gearset::GREEN, BrakeMode::BRAKE),
                 motorGroup({static_cast<int8_t>(TOGGLE_PORT)}, Gearset::GREEN, BrakeMode::BRAKE),
                 motorGroup({static_cast<int8_t>(CLAW_PORT)}, Gearset::GREEN, BrakeMode::BRAKE)};
     }

@@ -17,6 +17,14 @@ WARNFLAGS+=
 EXTRA_CFLAGS=
 EXTRA_CXXFLAGS=-D__v5_brain__
 
+# which robot's constants the build uses (the ROBOT_15IN blocks in shared/include/config/constants/), make ROBOT=24 for the 24 in bot
+# run make clean when switching, make doesn't rebuild for a changed flag
+ROBOT ?= 15
+ifeq ($(filter 15 24,$(ROBOT)),)
+$(error ROBOT is $(ROBOT), it has to be 15 or 24)
+endif
+EXTRA_CXXFLAGS+=-DROBOT_$(ROBOT)IN
+
 # Set to 1 to enable hot/cold linking
 USE_PACKAGE:=1
 

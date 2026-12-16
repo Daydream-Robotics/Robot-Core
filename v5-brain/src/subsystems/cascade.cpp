@@ -10,13 +10,11 @@ namespace daydream {
 
 Cascade::Cascade(
     pros::Controller& controller,
-    pros::MotorGroup& redMotors,
-    pros::MotorGroup& greenMotors,
+    pros::MotorGroup& motors,
     pros::controller_digital_e_t upButton,
     pros::controller_digital_e_t downButton)
     : m_controller(controller),
-      m_redMotors(redMotors),
-      m_greenMotors(greenMotors),
+      m_motors(motors),
       m_upButtonId(upButton),
       m_downButtonId(downButton) {}
 
@@ -24,11 +22,7 @@ void Cascade::initialize() {
     // one motor per port so an unplugged one doesn't stop the others
     // each motor gets its own cartridge so its degrees and rpm are at its output
     m_motorList.clear();
-    // the red group is green if CASCADE_MIXED_CARTRIDGES is false
-    for (std::int8_t port : m_redMotors.get_port_all()) {
-        m_motorList.emplace_back(port, CASCADE_MIXED_CARTRIDGES ? pros::MotorGears::red : pros::MotorGears::green);
-    }
-    for (std::int8_t port : m_greenMotors.get_port_all()) {
+    for (std::int8_t port : m_motors.get_port_all()) {
         m_motorList.emplace_back(port, pros::MotorGears::green);
     }
 

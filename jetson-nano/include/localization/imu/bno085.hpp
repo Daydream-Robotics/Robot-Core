@@ -39,7 +39,7 @@ public:
      * @brief Bus and timing settings.
      */
     struct Config {
-        std::string device = "/dev/i2c-1";
+        std::string device = NANO_IMU_I2C_DEVICE; // I2C bus, set per robot
         uint8_t address = 0x4A; // 0x4B with DI pulled high
         int rateHz = NANO_IMU_RATE_HZ; // game rotation vector report rate
         int pollHz = NANO_IMU_POLL_HZ; // how often the read thread checks for a packet
