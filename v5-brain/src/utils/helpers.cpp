@@ -3,6 +3,7 @@
 #include "utils/helpers.hpp"
 #include "config/subsystems.hpp"
 #include "autonomous/autonomous.hpp"
+#include "config/constants/mathConstants.hpp"
 #include <cmath>
 #include <numbers>
 #include <algorithm>
@@ -25,26 +26,26 @@ double getDistance(Position p1, Position p2) {
 
 // Convert Degrees to Radians
 double convertDegToRad(double degree) {
-    return degree * (std::numbers::pi / 180.0);
+    return degree * (RAD_PER_DEG);
 }
 
 // Covert Radians to Degrees
 double convertRadToDeg(double rad) {
-    return rad * (180.0 / std::numbers::pi);
+    return rad * (DEG_PER_RAD);
 }
 
 // Subtract angles with [-pi, pi] wrapping
 double angleDiffDeg(double a, double b) {
     double c = a - b;
-    while (c > std::numbers::pi) c -= 2 * std::numbers::pi;
-    while (c <= -std::numbers::pi) c += 2 * std::numbers::pi;
+    while (c > PI) c -= TWO_PI;
+    while (c <= -PI) c += TWO_PI;
     return c;
 }
 
 double angleDiffRad(double a, double b) {
     double c = a - b;
-    while (c > M_PI) c -= 2 * M_PI;
-    while (c < -M_PI) c += 2 * M_PI;
+    while (c > PI) c -= TWO_PI;
+    while (c < -PI) c += TWO_PI;
     return c;
 }
 
@@ -109,7 +110,7 @@ double measureTrackWidth(int iterations){
             double deg = positions.empty() ? 0.0 : sum / positions.size();
 
             //motor deg to wheel rotations to inches of wheel circumference
-            return (deg / 360.0) * DRIVE_GEAR_RATIO * DRIVE_WHEEL_DIAMETER_INCHES * std::numbers::pi;
+            return (deg / 360.0) * DRIVE_GEAR_RATIO * DRIVE_WHEEL_DIAMETER_INCHES * PI;
     };
 
     //go throught the iterations
@@ -127,7 +128,7 @@ double measureTrackWidth(int iterations){
         }
 
         //alternate +90 / -90 deg each trial so bias cancels out
-        double delta = (i % 2 == 0) ? std::numbers::pi / 2 : -std::numbers::pi / 2;
+        double delta = (i % 2 == 0) ? PI / 2 : -PI / 2;
         auton.turnTo(normalizeAngle(start.yaw + delta));
         //let the robot fully settle
         pros::delay(250);
@@ -305,10 +306,10 @@ double calcDistBetweenPoints(Position pt1, Position pt2) {
 
 // //update range sensor readings, (store, sanatize, convert to in, apply calibration)
 // void updateRangeSensors() {
-//     distanceReadings.front = sanitizeDistanceReading(distanceSensors.front.get_distance()) * MM_TO_IN * distanceCalibration.front;
-//     distanceReadings.left = sanitizeDistanceReading(distanceSensors.left.get_distance()) * MM_TO_IN * distanceCalibration.left;
-//     distanceReadings.back = sanitizeDistanceReading(distanceSensors.back.get_distance()) * MM_TO_IN * distanceCalibration.back;
-//     distanceReadings.right = sanitizeDistanceReading(distanceSensors.right.get_distance()) * MM_TO_IN * distanceCalibration.right;
+//     distanceReadings.front = sanitizeDistanceReading(distanceSensors.front.get_distance()) * IN_PER_MM * distanceCalibration.front;
+//     distanceReadings.left = sanitizeDistanceReading(distanceSensors.left.get_distance()) * IN_PER_MM * distanceCalibration.left;
+//     distanceReadings.back = sanitizeDistanceReading(distanceSensors.back.get_distance()) * IN_PER_MM * distanceCalibration.back;
+//     distanceReadings.right = sanitizeDistanceReading(distanceSensors.right.get_distance()) * IN_PER_MM * distanceCalibration.right;
 // }
 
 // // ! update odom sensors, ie return the parallel and perpindicular local distance, either using tracking wheels or IMES
@@ -355,7 +356,7 @@ double calcDistBetweenPoints(Position pt1, Position pt2) {
 //     updateRangeSensors();
 
 //     printf("=== RANGE SENSOR DEBUG ===\n");
-//     printf("Units: raw=mm, converted=inches, MM_TO_IN=%.6f\n", MM_TO_IN);
+//     printf("Units: raw=mm, converted=inches, IN_PER_MM=%.6f\n", IN_PER_MM);
 //     printf("Front: raw=%.2f mm, cal=%.4f, out=%.4f in\n", frontMm, distanceCalibration.front, distanceReadings.front);
 //     printf("Left:  raw=%.2f mm, cal=%.4f, out=%.4f in\n", leftMm, distanceCalibration.left, distanceReadings.left);
 //     printf("Back:  raw=%.2f mm, cal=%.4f, out=%.4f in\n", backMm, distanceCalibration.back, distanceReadings.back);

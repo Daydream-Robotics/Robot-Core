@@ -265,7 +265,7 @@ int cmdConverge(const Options& opts) {
                     for (int dir = 0; dir < dirs; ++dir) {
                         for (int sign = 0; sign < signs; ++sign) {
                             // guess moved by this distance in this direction and turned by this heading
-                            const double a = dir * utils::PI / 4.0;
+                            const double a = dir * PI / 4.0;
                             const double dh = toRad(heads[hi]) * (sign == 0 ? 1.0 : -1.0);
                             const Pose guess{ref.x + dists[di] * std::cos(a), ref.y + dists[di] * std::sin(a),
                                              utils::wrapAngle(ref.theta + dh)};
@@ -391,7 +391,7 @@ int cmdTiming(const Options& opts) {
             // heading check: the guess turned 90, 180 and 270 deg
             start = std::chrono::steady_clock::now();
             for (int k = 1; k <= 3; ++k) {
-                icp->align(points, Pose{guess.x, guess.y, utils::wrapAngle(guess.theta + k * utils::PI / 2.0)}, tau, tau / 3.0);
+                icp->align(points, Pose{guess.x, guess.y, utils::wrapAngle(guess.theta + k * PI / 2.0)}, tau, tau / 3.0);
             }
             tHeading.push_back(microsSince(start));
 

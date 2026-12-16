@@ -2,6 +2,7 @@
 #include "daydream/utils/helpers.hpp"
 #include "daydream/utils/sd_card_logging.hpp"
 #include "daydream/config/constants.h"
+#include "config/constants/mathConstants.hpp"
 #include <cmath>
 
 // Notes:
@@ -75,7 +76,7 @@ WheelVelocities RamseteController::compute(const Pose& currentPose, const ALS_Pa
     Pose virtualPose = currentPose;
     if (flag == PathFlag::REVERSE) {
         // rotate robot orientation 180 degrees to consider the back as forward
-        virtualPose.theta = angleDiffRad(currentPose.theta + M_PI, 0.0);
+        virtualPose.theta = angleDiffRad(currentPose.theta + PI, 0.0);
     }
     // temp
     // virtualPose.theta = -currentPose.theta;
@@ -104,7 +105,7 @@ WheelVelocities RamseteController::compute(const Pose& currentPose, const ALS_Pa
     double commandLinearVel_preClamp = (target.v * std::cos(e_theta)) + (k * e_x);
     double commmandAngularVel = targetAngularVel + (k * e_theta) + (m_b * target.v * sinc(e_theta) * e_y);
 
-    double maxLinearSpeedInchesPerSecond = (450.0 / 60.0) * (M_PI * DRIVE_WHEEL_DIAMETER_INCHES);
+    double maxLinearSpeedInchesPerSecond = (450.0 / 60.0) * (PI * DRIVE_WHEEL_DIAMETER_INCHES);
     double commandLinearVel = std::clamp(commandLinearVel_preClamp, 0.0, maxLinearSpeedInchesPerSecond);
 
     // reverse linear velocity in case of reverse
@@ -118,7 +119,7 @@ WheelVelocities RamseteController::compute(const Pose& currentPose, const ALS_Pa
 
     // convert linear wheel speeds from inch/ser to motor rpm
     // TODO: Add gear ratio math
-    double inchToRpmConversion = 60.0 / (M_PI * DRIVE_WHEEL_DIAMETER_INCHES);
+    double inchToRpmConversion = 60.0 / (PI * DRIVE_WHEEL_DIAMETER_INCHES);
 
     WheelVelocities speeds;
     speeds.input = ControlMode::INPUT_VELOCITY;

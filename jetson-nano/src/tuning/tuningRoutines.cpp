@@ -16,6 +16,7 @@
 #include "config/constants/ekfConstants.hpp"
 #include "config/constants/tuningConstants.hpp"
 #include "utils/helpers.hpp"
+#include "config/constants/mathConstants.hpp"
 
 void stopDrive(TuningContext& ctx) {
     for (std::size_t j = 0; j < packets::DRIVE_GROUPS; ++j) {
@@ -124,7 +125,7 @@ public:
         // turn rate from this increment, smoothed by TUNING_SPIN_RATE_ALPHA
         const double dtSec = static_cast<double>(now - m_lastUs) * 1e-6;
         if (dtSec > 0.0) {
-            const double rateDegS = *step * 180.0 / M_PI / dtSec;
+            const double rateDegS = *step * DEG_PER_RAD / dtSec;
             m_rateDegS += TUNING_SPIN_RATE_ALPHA * (rateDegS - m_rateDegS);
         }
 
@@ -161,7 +162,7 @@ public:
      * @return double Turned (deg).
      */
     double deg() const {
-        return m_turnedRad * 180.0 / M_PI;
+        return m_turnedRad * DEG_PER_RAD;
     }
 
 private:

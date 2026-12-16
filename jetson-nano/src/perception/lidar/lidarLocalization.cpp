@@ -9,6 +9,7 @@
 
 #include "config/constants/lidarConstants.hpp"
 #include "utils/helpers.hpp"
+#include "config/constants/mathConstants.hpp"
 
 #ifdef ROBOTCORE_HAVE_LIDAR_DRIVER
 #include <filesystem>
@@ -211,12 +212,12 @@ void LidarLocalization::run() {
             char poses[128];
             if (last.guess) {
                 std::snprintf(poses, sizeof(poses), ", ekf (%.1f, %.1f) %.1f deg", last.guess->x, last.guess->y,
-                              last.guess->theta * 180.0 / M_PI);
+                              last.guess->theta * DEG_PER_RAD);
                 std::cerr << poses;
             }
             if (last.result) {
                 std::snprintf(poses, sizeof(poses), ", lidar (%.1f, %.1f) %.1f deg", last.result->pose.x, last.result->pose.y,
-                              last.result->pose.theta * 180.0 / M_PI);
+                              last.result->pose.theta * DEG_PER_RAD);
                 std::cerr << poses;
             }
             std::cerr << "\n";

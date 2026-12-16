@@ -4,6 +4,7 @@
 #include "daydream/mcl/rangeSensing.hpp"
 #include "daydream/mcl/mcl.hpp"
 #include "daydream/utils/rng.hpp"
+#include "config/constants/mathConstants.hpp"
 
 //Created namespace mcl
 namespace mcl {
@@ -16,7 +17,7 @@ namespace mcl {
     double const SIGMA_M = 0.25;
     //precomputed constants for gaussian calculation
     const double INV_2_SIGMA2 = 1.0 / (2.0 * SIGMA_M * SIGMA_M);
-    const double LOG_NORM = std::log(2.0 * M_PI * SIGMA_M * SIGMA_M);
+    const double LOG_NORM = std::log(TWO_PI * SIGMA_M * SIGMA_M);
     //random number generator, reseeded in initMcl() (millis() is ~0 during static init, so every boot would match)
     rng::Xoshiro128Plus rngGen(1);
 
@@ -59,8 +60,8 @@ namespace mcl {
 
     //wraps angle to range [-pi, pi]
     inline double wrapToPi(double a) {
-        if (a > M_PI)  a -= 2.0 * M_PI;
-        if (a <= -M_PI) a += 2.0 * M_PI;
+        if (a > PI)  a -= TWO_PI;
+        if (a <= -PI) a += TWO_PI;
         return a;
     }
 

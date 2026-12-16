@@ -3,6 +3,7 @@
 #include "daydream/motion/control/stanley.hpp"
 #include "daydream/utils/helpers.hpp"
 #include "daydream/config/subsystems.hpp"
+#include "config/constants/mathConstants.hpp"
 
 void StanleyController::setPath(ALS_Path& path) {
     m_als_path       = &path;
@@ -54,7 +55,7 @@ bool StanleyController::step(int direction) {
     double pathYawRad  = headingToMath(nearest.heading); //the yaw of the path in radians
     double robotYawRad = headingToMath(yaw); //the yaw of the robot in radians (getYaw is already radians)
 
-    double effectivePathYaw = (direction == 1) ? pathYawRad : normalizeAngle(pathYawRad + M_PI); //adjusts path yaw for backwards travel
+    double effectivePathYaw = (direction == 1) ? pathYawRad : normalizeAngle(pathYawRad + PI); //adjusts path yaw for backwards travel
     double headingError = normalizeAngle(effectivePathYaw - robotYawRad); 
 
     // CTE sign also flips when reversing

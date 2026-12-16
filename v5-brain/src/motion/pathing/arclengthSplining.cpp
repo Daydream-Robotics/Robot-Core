@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <algorithm>
 #include "utils/sd_card_logging.hpp" 
+#include "config/constants/mathConstants.hpp"
 
 // ----------------------------------------
 //             MAIN INTERFACE
@@ -602,9 +603,8 @@ const CubicSpline& ALS_Path::getVSpline() const {
 
 //wrap angle to (-pi, pi]
 static inline double wrapAngleALS(double a) {
-    constexpr double PI = 3.14159265358979323846;
-    while (a > PI) a -= 2.0 * PI;
-    while (a < -PI) a += 2.0 * PI;
+    while (a > PI) a -= TWO_PI;
+    while (a < -PI) a += TWO_PI;
     return a;
 }
 

@@ -5,6 +5,7 @@
 #include "config/constants/mpcConstants.hpp"
 #include "config/constants/autonConstants.hpp"
 #include "config/robotDrive.hpp"
+#include "config/constants/mathConstants.hpp"
 
 #include <chrono>
 #include <cmath>
@@ -199,7 +200,7 @@ bool Autonomous::runStep(const AutonStep& s) {
         }
         case AutonStep::Type::TURN:
             // if there's no pose yet hold until there is one
-            while (!m_pathFollower.setTurn(s.value * M_PI / 180.0)) {
+            while (!m_pathFollower.setTurn(s.value * RAD_PER_DEG)) {
                 m_pathFollower.stop();
                 tick();
                 if (autonOver()) {
@@ -210,7 +211,7 @@ bool Autonomous::runStep(const AutonStep& s) {
             return startMove("Turn", s.async);
         case AutonStep::Type::TURN_BY:
             // if there's no pose yet hold until there is one
-            while (!m_pathFollower.setTurnBy(s.value * M_PI / 180.0)) {
+            while (!m_pathFollower.setTurnBy(s.value * RAD_PER_DEG)) {
                 m_pathFollower.stop();
                 tick();
                 if (autonOver()) {
@@ -226,7 +227,7 @@ bool Autonomous::runStep(const AutonStep& s) {
             // turns are in degrees, paths and straights in inches. the wait also ends when the move does
             const bool fromEnd = s.type == AutonStep::Type::WAIT_UNTIL_FROM_END;
             while (m_moveActive) {
-                const double scale = m_pathFollower.isTurn() ? 180.0 / M_PI : 1.0;
+                const double scale = m_pathFollower.isTurn() ? DEG_PER_RAD : 1.0;
                 const double reached = fromEnd ? m_pathFollower.remaining() * scale <= s.value
                                                : m_pathFollower.progress() * scale >= s.value;
                 if (reached) {
@@ -343,7 +344,7 @@ bool Autonomous::measureTrackWidth(int turns) {
         };
 
         // turn +90 then -90 deg in turn, then settle while still counting
-        const double delta = (i % 2 == 0) ? M_PI / 2.0 : -M_PI / 2.0;
+        const double delta = (i % 2 == 0) ? PI / 2.0 : -PI / 2.0;
         while (!m_pathFollower.setTurnBy(delta)) {
             m_pathFollower.stop();
             if (!keepGoing()) {

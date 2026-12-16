@@ -12,10 +12,9 @@
 #include <cstdio>
 #include "pros/device.hpp"
 #include "pros/error.h"
+#include "config/constants/mathConstants.hpp"
 
-static constexpr double RPM_TO_RAD_S = 2.0 * 3.14159265358979323846 / 60.0;
-static constexpr double DEG_TO_RAD = 3.14159265358979323846 / 180.0;
-static constexpr double CDEG_TO_RAD = DEG_TO_RAD / 100.0;
+static constexpr double CDEG_TO_RAD = RAD_PER_DEG / 100.0;
 
 /// @brief rumble patterns for Request::CONTROLLER_RUMBLE, indexed by requestValue. must match the Nano's table
 static const char* const RUMBLE_PATTERNS[] = {".", "-", "..", "--", ".-.", "-.-"};
@@ -263,7 +262,7 @@ void SerialLink::writerLoop() {
                         count++;
                     }
                 }
-                state.omegaRadS = count > 0 ? static_cast<float>(sum / count * RPM_TO_RAD_S) : 0.0f;
+                state.omegaRadS = count > 0 ? static_cast<float>(sum / count * RAD_S_PER_RPM) : 0.0f;
                 // OR the fault bits of every motor that answered, an unplugged one (PROS_ERR) is left out
                 for (uint32_t faults : group.motors->get_faults_all()) {
                     if (faults != static_cast<uint32_t>(PROS_ERR)) {
@@ -683,7 +682,7 @@ void SerialLink::sampleChannels(double* channels) {
             }
             // read both last time and now and add its change since last time, in radians
             if (valid && group.lastValid[i]) {
-                sum += (pos[i] - group.lastPos[i]) * DEG_TO_RAD;
+                sum += (pos[i] - group.lastPos[i]) * RAD_PER_DEG;
                 count++;
             }
             // read now and store this reading as its new last position

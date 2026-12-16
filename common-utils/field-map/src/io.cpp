@@ -1,6 +1,7 @@
 // File input and output: STL/OBJ meshes in, field map YAML (3D bands and the 2D StaticLayer schema) out.
 
 #include "fieldMap.hpp"
+#include "config/constants/mathConstants.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -383,7 +384,7 @@ FieldModel loadFieldModel(const std::string& sourcesFile) {
     }
 
     static const std::map<std::string, double> TO_INCHES{
-        {"in", 1.0}, {"mm", 1.0 / 25.4}, {"cm", 1.0 / 2.54}, {"m", 1000.0 / 25.4}};
+        {"in", 1.0}, {"mm", IN_PER_MM}, {"cm", IN_PER_CM}, {"m", IN_PER_M}};
     const auto unit = TO_INCHES.find(config["units"].as<std::string>("in"));
     if (unit == TO_INCHES.end()) {
         throw std::runtime_error("units must be in, mm, cm or m");

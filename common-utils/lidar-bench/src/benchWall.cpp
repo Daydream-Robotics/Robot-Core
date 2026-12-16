@@ -66,7 +66,7 @@ double bearingSpacing(const SweepRecord& sweep) {
  */
 WallRun fitWall(const Run& run, double aimRad, double halfWidthRad, double rMinIn, double rMaxIn, const WallGate& gate = {}) {
     WallRun out;
-    constexpr double BIN_RAD = 0.5 * utils::PI / 180.0;
+    constexpr double BIN_RAD = 0.5 * RAD_PER_DEG;
     std::map<long, std::vector<double>> rangesByBin;
 
     // if the gate is on, sorts a return into near the sensor (-1), on the wall (0) or past it (1)

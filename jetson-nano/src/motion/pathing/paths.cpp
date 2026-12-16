@@ -16,7 +16,7 @@ std::vector<ALS_Path> Path::buildAllPathsFromJerryIO(const std::string& filePath
 
     // JerryIO headings already use the Pose convention, only deg -> rad
     double initialHeading = std::isnan(startHeadings[0]) ? 0.0 : startHeadings[0];
-    double initialHeadingRad = utils::wrapAngle(initialHeading * (M_PI / 180.0));
+    double initialHeadingRad = utils::wrapAngle(initialHeading * (RAD_PER_DEG));
     std::fprintf(stderr, "[PATH] Initial heading set to %f rad\n", initialHeadingRad);
 
     // paths stay in the JerryIO field frame, so the pose source must start from this pose
@@ -36,9 +36,9 @@ std::vector<ALS_Path> Path::buildAllPathsFromJerryIO(const std::string& filePath
         // facing more than 90 deg away from the travel direction means the robot backs along the path
         PathFlag flag = PathFlag::FORWARDS;
         if (!std::isnan(startHeadings[pathIndex])) {
-            double robotHeading = startHeadings[pathIndex] * (M_PI / 180.0);
+            double robotHeading = startHeadings[pathIndex] * (RAD_PER_DEG);
             double travelHeading = tempAlsPath.getSamples().front().heading;
-            if (std::fabs(utils::wrapAngle(robotHeading - travelHeading)) > M_PI / 2.0) {
+            if (std::fabs(utils::wrapAngle(robotHeading - travelHeading)) > PI / 2.0) {
                 flag = PathFlag::REVERSE;
             }
         }

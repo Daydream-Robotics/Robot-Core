@@ -26,8 +26,8 @@ void validate(const LidarMount& mount) {
     }
     for (const auto& mask : mount.blockedBearings) {
         if (!std::isfinite(mask.startRad) || !std::isfinite(mask.endRad) ||
-            mask.startRad < -utils::PI || mask.startRad > utils::PI ||
-            mask.endRad < -utils::PI || mask.endRad > utils::PI ||
+            mask.startRad < -PI || mask.startRad > PI ||
+            mask.endRad < -PI || mask.endRad > PI ||
             mask.startRad == mask.endRad) {
             throw std::invalid_argument("invalid sensor bearing mask");
         }
@@ -45,7 +45,7 @@ std::vector<LidarBearingMask> masksFromDeg(const double (&deg)[N][2]) {
     std::vector<LidarBearingMask> masks;
     masks.reserve(N);
     for (const auto& pair : deg) {
-        masks.push_back({pair[0] * utils::PI / 180.0, pair[1] * utils::PI / 180.0});
+        masks.push_back({pair[0] * RAD_PER_DEG, pair[1] * RAD_PER_DEG});
     }
     return masks;
 }
@@ -119,8 +119,8 @@ bool LidarTransform::masked(double bearingRad) const {
     const double angle = utils::wrapAngle(m_mount.inverted ? -bearingRad : bearingRad);
     for (const auto& mask : m_mount.blockedBearings) {
         // a -180 to 180 mask blocks the whole circle
-        if ((mask.startRad == -utils::PI && mask.endRad == utils::PI) ||
-            (mask.startRad == utils::PI && mask.endRad == -utils::PI)) {
+        if ((mask.startRad == -PI && mask.endRad == PI) ||
+            (mask.startRad == PI && mask.endRad == -PI)) {
             return true;
         }
 

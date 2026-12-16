@@ -1,6 +1,7 @@
 // src/pid.cpp
 
 #include "motion/control/pid.hpp"
+#include "config/constants/mathConstants.hpp"
 
 #include <cmath>
 #include <numbers>
@@ -23,8 +24,8 @@ double PID::compute(double current, bool usesAngle) {
 
     error = target - current;
     if (usesAngle) {
-        while (error > std::numbers::pi) error -= (2 * std::numbers::pi);
-        while (error < -std::numbers::pi) error += (2 * std::numbers::pi);
+        while (error > PI) error -= (TWO_PI);
+        while (error < -PI) error += (TWO_PI);
     }
 
 
