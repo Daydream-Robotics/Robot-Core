@@ -10,6 +10,26 @@
 #include "config/constants/lidarConstants.hpp"
 #include "utils/helpers.hpp"
 #include "config/constants/mathConstants.hpp"
+#include "protocol/packets.hpp"
+
+namespace {
+
+/**
+ * @brief Frames that passed every gate so far, published or not.
+ *
+ * @param stats The pipeline's counts.
+ * @return uint32_t PUBLISHED, NOT_PUBLISHING, RECOVERED and RELOCALIZED frames.
+ */
+uint32_t passedFrames(const PipelineStats& stats) {
+    uint32_t passed = 0;
+    for (FrameOutcome outcome : {FrameOutcome::PUBLISHED, FrameOutcome::NOT_PUBLISHING, FrameOutcome::RECOVERED,
+                                 FrameOutcome::RELOCALIZED}) {
+        passed += stats.outcomes[static_cast<std::size_t>(outcome)];
+    }
+    return passed;
+}
+
+}
 
 #ifdef ROBOTCORE_HAVE_LIDAR_DRIVER
 #include <filesystem>
@@ -179,6 +199,20 @@ const std::string& LidarLocalization::offReason() const {
     return m_offReason;
 }
 
+uint8_t LidarLocalization::statusFlags() const {
+    if (!m_running) {
+        return packets::nanoStatus::LIDAR_OFF;
+    }
+    const int64_t nowUs = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    const int64_t lastPassUs = m_lastPassUs;
+    // if a frame passed every gate within LIDAR_READY_TIMEOUT_MS the LiDAR is ready
+    if (lastPassUs > 0 && nowUs - lastPassUs <= static_cast<int64_t>(LIDAR_READY_TIMEOUT_MS) * 1000) {
+        return packets::nanoStatus::LIDAR_READY;
+    }
+    return 0;
+}
+
 void LidarLocalization::turnOff(const std::string& reason) {
     if (m_offReason.empty()) {
         m_offReason = reason;
@@ -189,10 +223,19 @@ void LidarLocalization::run() {
     Ticker ticker(static_cast<double>(LIDAR_SWEEP_US) / 1e6);
     PipelineStats printed;
     auto nextPrint = std::chrono::steady_clock::now() + std::chrono::duration<double>(LIDAR_STATS_PRINT_SEC);
+    uint32_t passedSeen = 0;
     while (m_running) {
         // same clock as the scans and the EKF
-        m_pipeline->step(std::chrono::duration_cast<std::chrono::microseconds>(
-            std::chrono::steady_clock::now().time_since_epoch()).count());
+        const int64_t nowUs = std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        m_pipeline->step(nowUs);
+
+        // if more frames passed every gate than last step mark the LiDAR ready now
+        const uint32_t passed = passedFrames(m_pipeline->stats());
+        if (passed != passedSeen) {
+            passedSeen = passed;
+            m_lastPassUs = nowUs;
+        }
 
         // every LIDAR_STATS_PRINT_SEC print how the frames since the last print ended
         if (LIDAR_STATS_PRINT_SEC > 0.0 && std::chrono::steady_clock::now() >= nextPrint) {

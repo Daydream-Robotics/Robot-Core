@@ -79,8 +79,10 @@ int main() {
         imuTriesDone = true;
     });
 
-    // the brain's screen shows whether the IMU started and whether main_ekf_ has a pose
-    link.setStatusSource([&ekfLoop, &imuTriesDone] { return ekfLoop.brainStatus(imuTriesDone); });
+    // the brain's screen shows whether the IMU started, whether main_ekf_ has a pose and whether the LiDAR is ready
+    link.setStatusSource([&ekfLoop, &lidar, &imuTriesDone] {
+        return ekfLoop.brainStatus(imuTriesDone, lidar.statusFlags());
+    });
 
     ekfLoop.start(startPose); // main_ekf_ at the auton's first pose
     lidar.start();            // drivers and registration thread, prints whether it's on and why not

@@ -161,6 +161,7 @@ constexpr double LIDAR_VOXEL_BETA = 1.5; // P_hat cell size is beta * v, in [1, 
 // pipeline gating and publishing
 constexpr bool LIDAR_PUBLISH_ENABLED = true; // publish measurements to main_ekf_ at startup, setPublishing() changes it at runtime
 constexpr double LIDAR_STATS_PRINT_SEC = 5.0; // prints how the registration frames ended this often (s), 0 turns it off
+constexpr int LIDAR_READY_TIMEOUT_MS = 1000; // the brain shows the LiDAR ready while a frame passed every gate within this (ms)
 constexpr double LIDAR_GATE_MAX_CORRECTION_IN = 8.0; // reject if ICP moved the guess further than this (in)
 constexpr double LIDAR_GATE_MAX_CORRECTION_RAD = 0.1745; // reject if ICP turned the guess more than this (rad), about 10 deg
 constexpr int LIDAR_GATE_MIN_STATIC = 30; // reject if fewer correspondences than this hit the static layer

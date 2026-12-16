@@ -123,8 +123,9 @@ std::optional<StampedPose> EkfLoop::mainPose(int64_t nowUs) const {
     return latest;
 }
 
-packets::NanoStatus EkfLoop::brainStatus(bool imuTriesDone) const {
+packets::NanoStatus EkfLoop::brainStatus(bool imuTriesDone, uint8_t lidarFlags) const {
     packets::NanoStatus status{};
+    status.flags = lidarFlags;
     const BNO085::Health health = m_imu.health();
     const bool reporting = health.lastRateHz > 0.0;
     if (reporting) {

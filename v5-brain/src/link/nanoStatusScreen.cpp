@@ -1,7 +1,9 @@
 #include "link/nanoStatusScreen.hpp"
 
 #include <cstdint>
+#include <cstdio>
 
+#include "config/constants/driveConstants.hpp"
 #include "config/constants/nanoConstants.hpp"
 #include "pros/llemu.hpp"
 #include "pros/rtos.hpp"
@@ -19,61 +21,85 @@ bool statusFresh(const SerialLink::NanoHealth& health) {
 }
 
 /**
- * @brief Prints the link state and, if a recent status came, the EKF state on NANO_STATUS_LCD_LINE.
+ * @brief Whether a nanoStatus bit is set in the last status.
+ *
+ * @param health What the brain has heard from the Nano.
+ * @param bit A packets::nanoStatus bit.
+ * @return bool true if it's set.
+ */
+bool has(const SerialLink::NanoHealth& health, uint8_t bit) {
+    return (health.status.flags & bit) != 0;
+}
+
+/**
+ * @brief Prints the robot size, the link state and, if a recent status came, the EKF state or the ready line on
+ * NANO_STATUS_LCD_LINE.
  *
  * @param health What the brain has heard from the Nano.
  */
 void showLink(const SerialLink::NanoHealth& health) {
     // if the link is quiet in driver control show driver control
     if (health.quiet) {
-        pros::lcd::print(NANO_STATUS_LCD_LINE, "Nano: driver control");
+        pros::lcd::print(NANO_STATUS_LCD_LINE, "%din  Nano: driver control", ROBOT_SIZE_IN);
         return;
     }
     // if nothing came from the Nano since the program started show waiting
     if (!health.heard) {
-        pros::lcd::print(NANO_STATUS_LCD_LINE, "Nano: waiting");
+        pros::lcd::print(NANO_STATUS_LCD_LINE, "%din  Nano: waiting", ROBOT_SIZE_IN);
         return;
     }
     // if nothing came for NANO_STATUS_TIMEOUT_MS show no link
     if (health.frameAgeMs > static_cast<uint32_t>(NANO_STATUS_TIMEOUT_MS)) {
-        pros::lcd::print(NANO_STATUS_LCD_LINE, "Nano: no link");
+        pros::lcd::print(NANO_STATUS_LCD_LINE, "%din  Nano: no link", ROBOT_SIZE_IN);
         return;
     }
     // if the link is up but no recent status show the link only
     if (!statusFresh(health)) {
-        pros::lcd::print(NANO_STATUS_LCD_LINE, "Nano: link up");
+        pros::lcd::print(NANO_STATUS_LCD_LINE, "%din  Nano: link up", ROBOT_SIZE_IN);
         return;
     }
-    const bool ekfReady = (health.status.flags & packets::nanoStatus::EKF_READY) != 0;
-    pros::lcd::print(NANO_STATUS_LCD_LINE, "Nano: link up  EKF: %s", ekfReady ? "ready" : "waiting");
+    // if the EKF and IMU are ready and the LiDAR is ready or off show ready for auton
+    const bool lidarReady = has(health, packets::nanoStatus::LIDAR_READY);
+    const bool lidarOff = has(health, packets::nanoStatus::LIDAR_OFF);
+    if (has(health, packets::nanoStatus::EKF_READY) && has(health, packets::nanoStatus::IMU_VALID) &&
+        (lidarReady || lidarOff)) {
+        pros::lcd::print(NANO_STATUS_LCD_LINE, "%din  READY FOR AUTON%s", ROBOT_SIZE_IN, lidarOff ? " (no LiDAR)" : "");
+        return;
+    }
+    pros::lcd::print(NANO_STATUS_LCD_LINE, "%din  Nano: link up  EKF: %s", ROBOT_SIZE_IN,
+                     has(health, packets::nanoStatus::EKF_READY) ? "ready" : "waiting");
 }
 
 /**
- * @brief Prints the IMU state from the last status on NANO_STATUS_IMU_LCD_LINE.
+ * @brief Prints the IMU and LiDAR states from the last status on NANO_STATUS_IMU_LCD_LINE.
  *
  * @param health What the brain has heard from the Nano.
  */
-void showImu(const SerialLink::NanoHealth& health) {
+void showSensors(const SerialLink::NanoHealth& health) {
     // if no recent status show unknown
     if (!statusFresh(health)) {
-        pros::lcd::print(NANO_STATUS_IMU_LCD_LINE, "IMU: unknown");
+        pros::lcd::print(NANO_STATUS_IMU_LCD_LINE, "IMU: unknown  LiDAR: unknown");
         return;
     }
-    // show ready if trusted, calibrating with the accuracy if reporting, failed if the Nano gave up, otherwise starting
-    const uint8_t flags = health.status.flags;
-    if ((flags & packets::nanoStatus::IMU_VALID) != 0) {
-        pros::lcd::print(NANO_STATUS_IMU_LCD_LINE, "IMU: ready");
+    // ready if trusted, calibrating with the accuracy if reporting, failed if the Nano gave up, otherwise starting
+    char imu[24];
+    if (has(health, packets::nanoStatus::IMU_VALID)) {
+        std::snprintf(imu, sizeof(imu), "ready");
     }
-    else if ((flags & packets::nanoStatus::IMU_STARTED) != 0) {
-        pros::lcd::print(NANO_STATUS_IMU_LCD_LINE, "IMU: calibrating (acc %u/3)",
-                         static_cast<unsigned>(health.status.imuAccuracy));
+    else if (has(health, packets::nanoStatus::IMU_STARTED)) {
+        std::snprintf(imu, sizeof(imu), "calibrating %u/3", static_cast<unsigned>(health.status.imuAccuracy));
     }
-    else if ((flags & packets::nanoStatus::IMU_FAILED) != 0) {
-        pros::lcd::print(NANO_STATUS_IMU_LCD_LINE, "IMU: failed to start");
+    else if (has(health, packets::nanoStatus::IMU_FAILED)) {
+        std::snprintf(imu, sizeof(imu), "failed");
     }
     else {
-        pros::lcd::print(NANO_STATUS_IMU_LCD_LINE, "IMU: starting");
+        std::snprintf(imu, sizeof(imu), "starting");
     }
+    // ready if a frame passed every gate recently, off if it didn't start, otherwise waiting
+    const char* lidar = has(health, packets::nanoStatus::LIDAR_READY) ? "ready"
+                        : has(health, packets::nanoStatus::LIDAR_OFF) ? "off"
+                                                                       : "waiting";
+    pros::lcd::print(NANO_STATUS_IMU_LCD_LINE, "IMU: %s  LiDAR: %s", imu, lidar);
 }
 
 }
@@ -87,7 +113,7 @@ void start(SerialLink& link) {
             while (true) {
                 const SerialLink::NanoHealth health = link.nanoHealth();
                 showLink(health);
-                showImu(health);
+                showSensors(health);
                 pros::delay(NANO_STATUS_LCD_MS);
             }
         },

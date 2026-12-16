@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -67,6 +68,14 @@ public:
      */
     const std::string& offReason() const;
 
+    /**
+     * @brief The LiDAR's state for the brain's screen, safe to call from any thread.
+     *
+     * @return uint8_t packets::nanoStatus::LIDAR_READY if a frame passed every gate within LIDAR_READY_TIMEOUT_MS,
+     * LIDAR_OFF if the registration thread isn't running, 0 while it runs without a recent frame.
+     */
+    uint8_t statusFlags() const;
+
 private:
     struct Drivers; ///< the C1 drivers, defined in the .cpp so the SDK header stays out of this one
 
@@ -91,4 +100,5 @@ private:
     std::string m_offReason; ///< why it's off, empty while on
     std::thread m_thread; ///< runs run()
     std::atomic<bool> m_running{false}; ///< true while the thread should keep going
+    std::atomic<int64_t> m_lastPassUs{0}; ///< steady clock time of the last frame that passed every gate (us), 0 if none
 };

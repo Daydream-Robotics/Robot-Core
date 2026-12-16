@@ -107,6 +107,8 @@ namespace packets {
         constexpr uint8_t IMU_VALID = 1 << 1; ///< the BNO085's heading is trusted (accuracy reached NANO_IMU_ACCURACY_TRUSTED)
         constexpr uint8_t IMU_FAILED = 1 << 2; ///< the BNO085 didn't start after NANO_IMU_START_TRIES tries, the Nano runs without it
         constexpr uint8_t EKF_READY = 1 << 3; ///< main_ekf_ has a fresh pose for the MPC
+        constexpr uint8_t LIDAR_READY = 1 << 4; ///< a LiDAR frame passed every gate within LIDAR_READY_TIMEOUT_MS
+        constexpr uint8_t LIDAR_OFF = 1 << 5; ///< LiDAR localization didn't start, main_ekf_ runs on odometry only
     }
 
     /// @brief bits of GroupState::flags and RotationState::flags
