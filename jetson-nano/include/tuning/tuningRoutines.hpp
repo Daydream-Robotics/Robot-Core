@@ -92,7 +92,7 @@ bool tuneLatency(TuningContext& ctx);
  * @brief Drives the #193 forward/reverse and stop/go runs for the NIS consistency sweeps.
  *
  * The log is replayed with ekf_sweep, which sweeps only FULL_EKF_Q_EXTRA_* and needs LiDAR (ICP) updates in the
- * log, which main.cpp doesn't feed yet. ODOM_EKF_ACCEL_SIGMA and ODOM_EKF_ANG_ACCEL_SIGMA are set by editing
+ * log, so run it with the LiDAR on. ODOM_EKF_ACCEL_SIGMA and ODOM_EKF_ANG_ACCEL_SIGMA are set by editing
  * constants.h and rerunning ekf_sweep.
  *
  * @param ctx What the routine drives and watches.

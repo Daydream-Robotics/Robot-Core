@@ -868,7 +868,7 @@ bool tuneLatency(TuningContext& ctx) {
 }
 
 bool tuneFwdRevStopGo(TuningContext& ctx) {
-    // fit: replay with ekf_sweep -> FULL_EKF_Q_EXTRA_*, it needs LiDAR (ICP) updates in the log and main.cpp doesn't feed them yet
+    // fit: replay with ekf_sweep -> FULL_EKF_Q_EXTRA_*, it needs LiDAR (ICP) updates in the log, so run it with the LiDAR on
     // ODOM_EKF_ACCEL_SIGMA and ODOM_EKF_ANG_ACCEL_SIGMA are set by editing constants.h and rerunning ekf_sweep
     if (!driveFor(ctx, 0, 0, TUNING_SETTLE_SEC)) {
         return false;
