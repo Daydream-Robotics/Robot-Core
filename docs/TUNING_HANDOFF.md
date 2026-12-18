@@ -259,7 +259,7 @@ The test paths are in `common-utils/paths/unit_tests/` (fwd_rev, stop_go, gradua
 1. `MPC_COMMAND_DELAY`: run the same path at 0.08, 0.10 and 0.12, 3 runs each, keep the lowest rms off path. The 15 in bot kept 0.10.
 2. `MPC_A_MAX`: raise it until the robot lags the reference or slides on starts and stops.
 3. `MPC_A_LAT_MAX`: on the curves, lower it if the robot slides wide.
-4. `MPC_SLIP_*` and `MPC_SLIDE_LAG_*`: from tight S runs, forward and backward, left and right turns. The 15 in bot slid about 5 times as far in forward left turns as in right ones, so fit each direction on its own. Ask Gaston for the fit, its script isn't in the repo.
+4. `MPC_SLIP_*` and `MPC_SLIDE_LAG_*`: from tight S runs, forward and backward, left and right turns. The 15 in bot slid about 5 times as far in forward left turns as in right ones, so fit each direction on its own. Drive the S and its mirror, 4 or more runs, then `tune fit slip`. It fits the newest 4 runs with turns, or give the run folders after it. It prints the slips and lag for each direction, plus the spread between runs. `--rate` also fits `MPC_SLIP_RATE_*`. The 15 in bot runs fit lags of 0.07 to 0.13 s, but it kept lower lags because the higher ones made it turn past the path, see the comments in the constants.
 5. Cost weights `MPC_P_*`, `MPC_Q_U` and the end multipliers, see MPC_DOCS.md.
 6. Turns: set `routine.cpp` to `turnBy(90)`, `turnBy(-90)`, `turnBy(180)`, `turnBy(360)` with `wait(1000)` between, and tune `AUTON_TURN_OMEGA_MAX`, `AUTON_TURN_ALPHA_MAX` and `AUTON_TURN_FRICTION_V`. Each `[TURN]` line gives the end error, how far it went past and how often it crossed the target.
 7. Path end settle: the `PATH_SETTLE_*` group, from the `short` and `right` numbers in the `[PATH]` line.

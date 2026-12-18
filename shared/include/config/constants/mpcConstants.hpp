@@ -22,13 +22,14 @@ constexpr double MPC_OMEGA_OBSERVER_GAIN = 0.25; // share of each wheel speed re
 // motor model at the wheel: omega_dot = -a*omega + b*V
 // a doesn't depend on the gear ratio, b scales with it (identifyMotorModel fits b on motor speed * gear ratio)
 // fit on the 450 rpm diff / H drive bot
-// motor_step fits A and B for a fixed dead time, set them from the row for MPC_COMMAND_DELAY (15 in bot 2026-12-14, 2-8 V)
+// motor_step fits A and B with its own dead time, which is the motor's and not MPC_COMMAND_DELAY (15 in bot 2026-12-14, 2-8 V)
+// the fits below searched dead times only up to 50 ms and the friction fit ended at 48 ms, refit with EKF_CALIB_MOTOR_DEAD_MAX_SEC
 // dead 10 ms: A 6.3, B 23.5 / 30 ms: A 7.1, B 26.3 / 50 ms: A 8.1, B 29.7 / 70 ms: A 9.5, B 34.5 (without friction)
 // with friction the 2-8 V steps fit 0.70 V on both runs, A 6.8 B 29.1 at 48 ms dead and A 4.8 B 21.4 at 16 ms, rms 1.13-1.21 rad/s against 1.64-1.70 without
 constexpr double MPC_MOTOR_A = 6.8; // motor time-constant (1/s), 147 ms, the 48 ms dead time fit with MPC_MOTOR_FRICTION_V
-constexpr double MPC_MOTOR_FRICTION_V = 0.7; // voltage the drive's friction cancels while the wheels turn (V), the MPC adds it in the direction each group's ref speed turns, the 15 in bot needs 2.3-2.9 V to start from rest (2026-12-15)
+constexpr double MPC_MOTOR_FRICTION_V = 0.7; // voltage the drive's friction cancels while the wheels turn (V), the MPC adds it in the direction each group's ref speed turns, the 15 in bot needs 2.3-2.9 V to start from rest (2026-12-15). motor_step fits it as voltage taken off the command, the MPC uses this * tanh(group speed / MPC_MOTOR_FRICTION_SMOOTH_RAD_S), which also slows the wheels while they coast at 0 V
 constexpr double MPC_MOTOR_FRICTION_SMOOTH_RAD_S = 1.0; // the MPC's friction voltage follows tanh(group speed / this) so it doesn't jump at 0 (rad/s)
-constexpr double MPC_MOTOR_B = 29.1; // motor gain constant (rad/s^2 per V), 4.3 rad/s per V steady above the friction, 12 V only reaches about 30 rad/s on the ground at DRIVE_CURRENT_LIMIT_MA 1500
+constexpr double MPC_MOTOR_B = 29.1; // motor gain constant (rad/s^2 per V), 4.3 rad/s per V steady above the friction, fit at a 1500 mA current limit where 12 V only reached about 30 rad/s on the ground, DRIVE_CURRENT_LIMIT_MA is 2500 now
 
 // reference generation
 constexpr double MPC_A_MAX = 80.0; // max accel/decel of the reference (in/s^2)
@@ -46,13 +47,14 @@ constexpr double MPC_OMEGA_OBSERVER_GAIN = 0.25; // share of each wheel speed re
 // motor model at the wheel: omega_dot = -a*omega + b*V
 // a doesn't depend on the gear ratio, b scales with it (identifyMotorModel fits b on motor speed * gear ratio)
 // fit on the 450 rpm diff / H drive bot
-// motor_step fits A and B for a fixed dead time, set them from the row for MPC_COMMAND_DELAY (15 in bot 2026-12-14, 2-8 V)
+// motor_step fits A and B with its own dead time, which is the motor's and not MPC_COMMAND_DELAY (15 in bot 2026-12-14, 2-8 V)
+// the fits below searched dead times only up to 50 ms and the friction fit ended at 48 ms, refit with EKF_CALIB_MOTOR_DEAD_MAX_SEC
 // dead 10 ms: A 6.3, B 23.5 / 30 ms: A 7.1, B 26.3 / 50 ms: A 8.1, B 29.7 / 70 ms: A 9.5, B 34.5 (without friction)
 // with friction the 2-8 V steps fit 0.70 V on both runs, A 6.8 B 29.1 at 48 ms dead and A 4.8 B 21.4 at 16 ms, rms 1.13-1.21 rad/s against 1.64-1.70 without
 constexpr double MPC_MOTOR_A = 6.8; // motor time-constant (1/s), 147 ms, the 48 ms dead time fit with MPC_MOTOR_FRICTION_V
-constexpr double MPC_MOTOR_FRICTION_V = 0.7; // voltage the drive's friction cancels while the wheels turn (V), the MPC adds it in the direction each group's ref speed turns, the 15 in bot needs 2.3-2.9 V to start from rest (2026-12-15)
+constexpr double MPC_MOTOR_FRICTION_V = 0.7; // voltage the drive's friction cancels while the wheels turn (V), the MPC adds it in the direction each group's ref speed turns, the 15 in bot needs 2.3-2.9 V to start from rest (2026-12-15). motor_step fits it as voltage taken off the command, the MPC uses this * tanh(group speed / MPC_MOTOR_FRICTION_SMOOTH_RAD_S), which also slows the wheels while they coast at 0 V
 constexpr double MPC_MOTOR_FRICTION_SMOOTH_RAD_S = 1.0; // the MPC's friction voltage follows tanh(group speed / this) so it doesn't jump at 0 (rad/s)
-constexpr double MPC_MOTOR_B = 29.1; // motor gain constant (rad/s^2 per V), 4.3 rad/s per V steady above the friction, 12 V only reaches about 30 rad/s on the ground at DRIVE_CURRENT_LIMIT_MA 1500
+constexpr double MPC_MOTOR_B = 29.1; // motor gain constant (rad/s^2 per V), 4.3 rad/s per V steady above the friction, fit at a 1500 mA current limit where 12 V only reached about 30 rad/s on the ground, DRIVE_CURRENT_LIMIT_MA is 2500 now
 
 // reference generation
 constexpr double MPC_A_MAX = 80.0; // max accel/decel of the reference (in/s^2)

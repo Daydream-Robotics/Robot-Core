@@ -578,6 +578,7 @@ private:
     uint32_t m_cmdRxMs = 0; ///< when the last valid command arrived, or the config was applied if none since, pros::millis()
 
     std::atomic<bool> m_nanoControl{true}; ///< the Nano drives the motors and pneumatics. see setNanoControl()
+    std::atomic<int8_t> m_clawLimitOut{-1}; ///< 1 if the claw has the out current limit from a command, 0 the normal one, -1 not set since the Nano took control
     std::atomic<uint8_t> m_tuningId{0}; ///< StateFixed::tuningId. see setTuningId()
 
     pros::Mutex m_logMutex; ///< guards the log queue

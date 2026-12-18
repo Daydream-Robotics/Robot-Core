@@ -83,7 +83,7 @@ int main() {
     link.setStatusSource([&ekfLoop, &imuTriesDone] { return ekfLoop.brainStatus(imuTriesDone); });
 
     ekfLoop.start(startPose); // main_ekf_ at the auton's first pose
-    lidar.start();            // drivers and registration thread, prints whether it's on and why not
+    lidar.start(); // drivers and registration thread, prints whether it's on and why not
 
     autonomous.run();
 
