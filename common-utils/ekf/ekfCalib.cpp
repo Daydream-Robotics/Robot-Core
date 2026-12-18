@@ -7,6 +7,11 @@
 // ime_slip, latency or motor_step. fwd_rev_stop_go logs are fit with ekf_sweep instead. Without logDir it searches the
 // newest EKF_CALIB_SEARCH_RUNS runs under EKF_LOG_ROOT for one that had that routine armed on the brain.
 //
+//   ekf_calib slip [--rate] [logDir ...]
+//
+// Fits MPC_SLIP_* and MPC_SLIDE_LAG_*_S from auton runs with turns at speed, like the tight S and its mirror
+// driven forward and backward. Without folders it uses the newest EKF_CALIB_SLIP_RUNS runs that have them.
+//
 // The closure is for tracking_repeat: the robot's signed distance from its start mark along the
 // drive direction (in), positive if the robot ended ahead of the mark (forward) and negative if behind.
 // It can also be given as --closure-in <in>.
@@ -759,8 +764,11 @@ bool fitMotorStep(const std::string& dir, const EkfLog& log) {
         std::printf("  %+6.1f  %+7.2f      %+7.2f     %+6.2f     %5.2f\n", leg.peakVolts, leg.speeds[top].w,
                     bestB * sim[top], sum / n, std::sqrt(sq / n));
     }
-    std::printf("time constant %.0f ms, %.2f rad/s per V at steady speed, dead time %.0f ms from sending, friction %.2f V, rms %.2f rad/s\n",
-                1000.0 / bestA, bestB / bestA, bestDead * 1000.0, bestFriction, std::sqrt(bestSse / static_cast<double>(points)));
+    // steady speed is b (V - f) / a, the legs stop short of 12 V so the top speed is the model's extrapolation, for MPC_REF_WHEEL_TOP_RAD_S
+    std::printf("time constant %.0f ms, %.2f rad/s per V at steady speed, dead time %.0f ms from sending, friction %.2f V, rms %.2f rad/s, "
+                "top wheel speed at 12 V %.1f rad/s (extrapolated)\n",
+                1000.0 / bestA, bestB / bestA, bestDead * 1000.0, bestFriction, std::sqrt(bestSse / static_cast<double>(points)),
+                bestB / bestA * std::max(12.0 - bestFriction, 0.0));
     // if a value is at the edge of its search the real one can be past it
     if (bestDead + 0.004 > EKF_CALIB_MOTOR_DEAD_MAX_SEC) {
         std::printf("warning: dead time is at the EKF_CALIB_MOTOR_DEAD_MAX_SEC edge, raise it and fit again\n");
@@ -881,6 +889,346 @@ bool hasRoutine(const std::string& dir, uint8_t id) {
     return false;
 }
 
+/**
+ * @brief One auton run's body speeds from main.csv, for the slip fit.
+ */
+struct SlipRun {
+    std::string name; ///< run folder name and run number in it
+    double dt = 0.0; ///< main.csv row step (s)
+    std::vector<double> fwd; ///< forward speed (in/s), nan in the first and last EKF_CALIB_SLIP_DERIV_HALF rows
+    std::vector<double> right; ///< sideways speed, right positive (in/s)
+    std::vector<double> omega; ///< turn rate, clockwise positive like Pose::theta (rad/s)
+};
+
+/**
+ * @brief Slope of a least squares line over 2 * EKF_CALIB_SLIP_DERIV_HALF + 1 rows at each row.
+ *
+ * @param q Samples at a fixed step.
+ * @param dt Step (s).
+ * @return std::vector<double> Derivative, nan in the first and last EKF_CALIB_SLIP_DERIV_HALF rows.
+ */
+std::vector<double> slopes(const std::vector<double>& q, double dt) {
+    const int h = EKF_CALIB_SLIP_DERIV_HALF;
+    double norm = 0.0;
+    for (int k = -h; k <= h; ++k) {
+        norm += static_cast<double>(k * k);
+    }
+    std::vector<double> d(q.size(), std::nan(""));
+    for (std::size_t i = h; i + h < q.size(); ++i) {
+        double sum = 0.0;
+        for (int k = -h; k <= h; ++k) {
+            sum += static_cast<double>(k) * q[i + k];
+        }
+        d[i] = sum / (norm * dt);
+    }
+    return d;
+}
+
+/**
+ * @brief Splits a log's main.csv into runs at time gaps and pose resets and takes each run's body speeds.
+ *
+ * @param name Run folder name, for printing.
+ * @param log Run log.
+ * @return std::vector<SlipRun> Runs of at least 10 * EKF_CALIB_SLIP_DERIV_HALF rows.
+ */
+std::vector<SlipRun> slipRuns(const std::string& name, const EkfLog& log) {
+    std::vector<SlipRun> out;
+    const std::vector<StampedPose>& m = log.main;
+    std::size_t start = 0;
+    for (std::size_t i = 1; i <= m.size(); ++i) {
+        // a run ends at the last row, a time gap or a pose jump
+        const bool cut = i == m.size() || static_cast<double>(m[i].tUs - m[i - 1].tUs) * 1e-6 > EKF_CALIB_SLIP_GAP_SEC ||
+                         std::abs(m[i].pose.x - m[i - 1].pose.x) > EKF_CALIB_SLIP_RESET_IN ||
+                         std::abs(m[i].pose.y - m[i - 1].pose.y) > EKF_CALIB_SLIP_RESET_IN;
+        if (!cut) {
+            continue;
+        }
+        const std::size_t n = i - start;
+        if (n >= static_cast<std::size_t>(10 * EKF_CALIB_SLIP_DERIV_HALF)) {
+            std::vector<double> steps;
+            std::vector<double> x;
+            std::vector<double> y;
+            std::vector<double> theta;
+            for (std::size_t j = start; j < i; ++j) {
+                x.push_back(m[j].pose.x);
+                y.push_back(m[j].pose.y);
+                // unwrapped heading so the slope doesn't jump at +-pi
+                const double raw = m[j].pose.theta;
+                theta.push_back(theta.empty() ? raw : theta.back() + utils::wrapAngle(raw - m[j - 1].pose.theta));
+                if (j > start) {
+                    steps.push_back(static_cast<double>(m[j].tUs - m[j - 1].tUs) * 1e-6);
+                }
+            }
+            SlipRun run;
+            run.name = name + " run " + std::to_string(out.size());
+            run.dt = percentile(steps, 0.5);
+            if (run.dt <= 0.0) {
+                start = i;
+                continue;
+            }
+            const std::vector<double> vx = slopes(x, run.dt);
+            const std::vector<double> vy = slopes(y, run.dt);
+            run.omega = slopes(theta, run.dt);
+            // field speeds into the robot's frame, heading 0 along +y and clockwise positive
+            for (std::size_t j = 0; j < n; ++j) {
+                const double s = std::sin(theta[j]);
+                const double c = std::cos(theta[j]);
+                run.fwd.push_back(vx[j] * s + vy[j] * c);
+                run.right.push_back(vx[j] * c - vy[j] * s);
+            }
+            out.push_back(std::move(run));
+        }
+        start = i;
+    }
+    return out;
+}
+
+/**
+ * @brief Turning rows at speed in a run, forward or backward.
+ *
+ * @param run Run to count.
+ * @param direction 1 for forward, -1 for backward.
+ * @return int Rows faster than EKF_CALIB_SLIP_MIN_SPEED that turn faster than EKF_CALIB_SLIP_MIN_TURN.
+ */
+int turningRows(const SlipRun& run, int direction) {
+    int count = 0;
+    for (std::size_t i = 0; i < run.fwd.size(); ++i) {
+        if (direction * run.fwd[i] > EKF_CALIB_SLIP_MIN_SPEED && std::abs(run.omega[i]) > EKF_CALIB_SLIP_MIN_TURN) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+/**
+ * @brief First order lag of u with time constant tau, the same step as the MPC's slideStep end value.
+ *
+ * @param u Input at a fixed step.
+ * @param tau Time constant (s), 0 returns u.
+ * @param dt Step (s).
+ * @return std::vector<double> Lagged u.
+ */
+std::vector<double> lagged(const std::vector<double>& u, double tau, double dt) {
+    if (tau <= 0.0 || u.empty()) {
+        return u;
+    }
+    const double a = std::exp(-dt / tau);
+    std::vector<double> y(u.size());
+    y[0] = u[0];
+    for (std::size_t i = 1; i < u.size(); ++i) {
+        y[i] = a * y[i - 1] + (1.0 - a) * u[i];
+    }
+    return y;
+}
+
+/**
+ * @brief Slips for one direction at one lag, fit by least squares over the runs.
+ */
+struct SlipFit {
+    Eigen::VectorXd coef; ///< right slip, left slip, then right and left slip rate if they were fit (s, s per rad/s)
+    double rms = 0.0; ///< rms of the sideways speed left over (in/s)
+    std::size_t rows = 0; ///< rows in the fit
+};
+
+/**
+ * @brief Fits the MPC's slide model to the sideways speed for one direction at one lag.
+ *
+ * The slide (right positive) is slip * forward speed * turn rate (clockwise positive), lagged by tau. The slip is
+ * the right one if the robot turns clockwise and the left one if counterclockwise, like MPC::slipFor. With rate
+ * each slip also grows by its slip rate * |turn rate|.
+ *
+ * @param runs Runs to fit.
+ * @param direction 1 for forward, -1 for backward.
+ * @param tau Slide lag (s).
+ * @param rate If true also fit the slip rates.
+ * @return std::optional<SlipFit> The fit, nothing if it has under 10 rows.
+ */
+std::optional<SlipFit> fitSlipAt(const std::vector<const SlipRun*>& runs, int direction, double tau, bool rate) {
+    const int cols = rate ? 4 : 2;
+    std::vector<std::vector<double>> xs;
+    std::vector<double> ys;
+    for (const SlipRun* run : runs) {
+        // the model's columns over the whole run, a turn's side picks the column
+        const std::size_t n = run->fwd.size();
+        std::vector<std::vector<double>> c(cols, std::vector<double>(n, 0.0));
+        for (std::size_t i = 0; i < n; ++i) {
+            if (!std::isfinite(run->fwd[i]) || !std::isfinite(run->omega[i])) {
+                continue;
+            }
+            const double u = run->fwd[i] * run->omega[i];
+            const int side = run->omega[i] > 0.0 ? 0 : 1;
+            c[side][i] = u;
+            if (rate) {
+                c[2 + side][i] = u * std::abs(run->omega[i]);
+            }
+        }
+        for (std::vector<double>& col : c) {
+            col = lagged(col, tau, run->dt);
+        }
+
+        // rows at speed in this direction
+        for (std::size_t i = 0; i < n; ++i) {
+            if (direction * run->fwd[i] > EKF_CALIB_SLIP_MIN_SPEED && std::isfinite(run->right[i])) {
+                std::vector<double> row(cols);
+                for (int k = 0; k < cols; ++k) {
+                    row[k] = c[k][i];
+                }
+                xs.push_back(std::move(row));
+                ys.push_back(run->right[i]);
+            }
+        }
+    }
+    if (ys.size() < 10) {
+        return std::nullopt;
+    }
+
+    Eigen::MatrixXd a(static_cast<Eigen::Index>(ys.size()), cols);
+    Eigen::VectorXd b(static_cast<Eigen::Index>(ys.size()));
+    for (std::size_t i = 0; i < ys.size(); ++i) {
+        for (int k = 0; k < cols; ++k) {
+            a(static_cast<Eigen::Index>(i), k) = xs[i][k];
+        }
+        b(static_cast<Eigen::Index>(i)) = ys[i];
+    }
+    SlipFit fit;
+    fit.coef = a.colPivHouseholderQr().solve(b);
+    fit.rms = std::sqrt((b - a * fit.coef).squaredNorm() / static_cast<double>(ys.size()));
+    fit.rows = ys.size();
+    return fit;
+}
+
+/**
+ * @brief Fits MPC_SLIP_* and MPC_SLIDE_LAG_*_S, forward and backward on their own, from auton runs with turns.
+ *
+ * Takes forward speed, sideways speed and turn rate from main.csv's pose. Each direction is fit at every lag from 0
+ * to EKF_CALIB_SLIP_MAX_LAG_S and the lag with the lowest rms is printed with its slips, plus each run's slips at that
+ * lag to show the spread.
+ *
+ * @param dirs Run folders, the newest EKF_CALIB_SLIP_RUNS with turns at speed under EKF_LOG_ROOT if empty.
+ * @param rate If true also fit MPC_SLIP_RATE_*.
+ * @return bool false if no run has turns at speed.
+ */
+bool fitSlip(std::vector<std::string> dirs, bool rate) {
+    std::vector<SlipRun> runs;
+    const bool search = dirs.empty();
+    if (search) {
+        dirs = runsNewestFirst(EKF_LOG_ROOT);
+    }
+    int folders = 0;
+    for (const std::string& dir : dirs) {
+        if (search && folders >= EKF_CALIB_SLIP_RUNS) {
+            break;
+        }
+        const std::optional<EkfLog> log = readEkfLog(dir);
+        if (!log) {
+            std::printf("skipped %s, not an EKF log\n", dir.c_str());
+            continue;
+        }
+        // if searching keep only runs that turn at speed
+        bool used = false;
+        for (SlipRun& run : slipRuns(std::filesystem::path(dir).filename().string(), *log)) {
+            if (turningRows(run, 1) + turningRows(run, -1) >= EKF_CALIB_SLIP_MIN_ROWS) {
+                runs.push_back(std::move(run));
+                used = true;
+            }
+        }
+        if (used) {
+            std::printf("log %s\n", dir.c_str());
+            ++folders;
+        }
+        else if (!search) {
+            std::printf("skipped %s, under %d turning rows faster than %.0f in/s\n", dir.c_str(),
+                        EKF_CALIB_SLIP_MIN_ROWS, EKF_CALIB_SLIP_MIN_SPEED);
+        }
+    }
+    if (runs.empty()) {
+        std::printf("slip: no runs with turns at speed, drive the tight S and its mirror\n");
+        return false;
+    }
+    std::printf("slip: %zu runs from %d folders\n", runs.size(), folders);
+
+    for (const int direction : {1, -1}) {
+        const bool fwd = direction > 0;
+        std::vector<const SlipRun*> used;
+        for (const SlipRun& run : runs) {
+            used.push_back(&run);
+        }
+
+        // every lag on the grid, keep the lowest rms
+        std::vector<std::pair<double, SlipFit>> grid;
+        for (int k = 0; k * 0.01 <= EKF_CALIB_SLIP_MAX_LAG_S + 1e-9; ++k) {
+            if (const std::optional<SlipFit> f = fitSlipAt(used, direction, k * 0.01, rate)) {
+                grid.emplace_back(k * 0.01, *f);
+            }
+        }
+        if (grid.empty()) {
+            std::printf("\n%s: no rows faster than %.0f in/s\n", fwd ? "forward" : "backward", EKF_CALIB_SLIP_MIN_SPEED);
+            continue;
+        }
+        const auto best = std::min_element(grid.begin(), grid.end(),
+                                           [](const auto& a, const auto& b) { return a.second.rms < b.second.rms; });
+        const double tau = best->first;
+        const SlipFit& fit = best->second;
+        std::printf("\n%s: %zu rows, rms %.3f in/s with no lag, %.3f at lag %.2f s\n", fwd ? "forward" : "backward",
+                    fit.rows, grid.front().second.rms, fit.rms, tau);
+        std::printf("  %8s %7s %7s %7s\n", "lag (s)", "rms", "right", "left");
+        const std::size_t stride = std::max<std::size_t>(1, grid.size() / 6);
+        for (std::size_t i = 0; i < grid.size(); i += stride) {
+            std::printf("  %8.2f %7.3f %+7.3f %+7.3f\n", grid[i].first, grid[i].second.rms, grid[i].second.coef(0),
+                        grid[i].second.coef(1));
+        }
+
+        // each run on its own at the best lag
+        std::vector<double> rights;
+        std::vector<double> lefts;
+        for (const SlipRun* run : used) {
+            const std::optional<SlipFit> f = fitSlipAt({run}, direction, tau, rate);
+            if (f && f->rows > 50) {
+                rights.push_back(f->coef(0));
+                lefts.push_back(f->coef(1));
+            }
+        }
+        if (rights.size() > 1) {
+            const auto spread = [](const std::vector<double>& v) {
+                double mean = 0.0;
+                for (const double x : v) {
+                    mean += x;
+                }
+                mean /= static_cast<double>(v.size());
+                double var = 0.0;
+                for (const double x : v) {
+                    var += (x - mean) * (x - mean);
+                }
+                return std::make_pair(mean, std::sqrt(var / static_cast<double>(v.size())));
+            };
+            const auto [rMean, rSd] = spread(rights);
+            const auto [lMean, lSd] = spread(lefts);
+            std::printf("  per run at lag %.2f: right %.3f +- %.3f, left %.3f +- %.3f (%zu runs)\n", tau, rMean, rSd,
+                        lMean, lSd, rights.size());
+        }
+
+        if (fwd) {
+            suggest("MPC_SLIP_FORWARD_LEFT", fit.coef(1), MPC_SLIP_FORWARD_LEFT, "s");
+            suggest("MPC_SLIP_FORWARD_RIGHT", fit.coef(0), MPC_SLIP_FORWARD_RIGHT, "s");
+            if (rate) {
+                suggest("MPC_SLIP_RATE_FORWARD_LEFT", fit.coef(3), MPC_SLIP_RATE_FORWARD_LEFT, "s per rad/s");
+                suggest("MPC_SLIP_RATE_FORWARD_RIGHT", fit.coef(2), MPC_SLIP_RATE_FORWARD_RIGHT, "s per rad/s");
+            }
+            suggest("MPC_SLIDE_LAG_FORWARD_S", tau, MPC_SLIDE_LAG_FORWARD_S, "s");
+        }
+        else {
+            suggest("MPC_SLIP_REVERSE_LEFT", fit.coef(1), MPC_SLIP_REVERSE_LEFT, "s");
+            suggest("MPC_SLIP_REVERSE_RIGHT", fit.coef(0), MPC_SLIP_REVERSE_RIGHT, "s");
+            if (rate) {
+                suggest("MPC_SLIP_RATE_REVERSE_LEFT", fit.coef(3), MPC_SLIP_RATE_REVERSE_LEFT, "s per rad/s");
+                suggest("MPC_SLIP_RATE_REVERSE_RIGHT", fit.coef(2), MPC_SLIP_RATE_REVERSE_RIGHT, "s per rad/s");
+            }
+            suggest("MPC_SLIDE_LAG_REVERSE_S", tau, MPC_SLIDE_LAG_REVERSE_S, "s");
+        }
+    }
+    return true;
+}
+
 }
 
 int main(int argc, char** argv) {
@@ -888,15 +1236,33 @@ int main(int argc, char** argv) {
     if (argc < 2) {
         std::fprintf(stderr,
                      "usage: %s <imu_still|tracking_repeat|spin|ime_slip|latency|motor_step> [logDir] [closure in]\n"
+                     "       %s slip [--rate] [logDir ...]\n"
                      "  logDir      run folder, the newest one under %s if left out\n"
                      "  closure in  tracking_repeat only, the robot's signed distance from its start mark along the\n"
                      "              drive direction (in), + if it ended ahead of the mark (forward), - if behind,\n"
-                     "              also taken as --closure-in <in>\n",
-                     argv[0], EKF_LOG_ROOT);
+                     "              also taken as --closure-in <in>\n"
+                     "  slip        MPC_SLIP_* and MPC_SLIDE_LAG_*_S from auton runs with turns, the newest %d\n"
+                     "              if no folders are given, --rate also fits MPC_SLIP_RATE_*\n",
+                     argv[0], argv[0], EKF_LOG_ROOT, EKF_CALIB_SLIP_RUNS);
         return 2;
     }
 
     const char* routine = argv[1];
+
+    // slip fits several auton runs at once, every other argument is a run folder
+    if (std::strcmp(routine, "slip") == 0) {
+        std::vector<std::string> dirs;
+        bool rate = false;
+        for (int i = 2; i < argc; ++i) {
+            if (std::strcmp(argv[i], "--rate") == 0) {
+                rate = true;
+            }
+            else {
+                dirs.emplace_back(argv[i]);
+            }
+        }
+        return fitSlip(dirs, rate) ? 0 : 1;
+    }
 
     // a number is tracking_repeat's signed distance from the start mark (+ ahead), anything else is the log folder
     std::optional<double> closureIn;

@@ -1,8 +1,12 @@
 #include "perception/lidar/lidarLocalization.hpp"
 
 #include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 
 #include "config/constants.h"
 #include "utils/helpers.hpp"
@@ -89,6 +93,12 @@ struct LidarLocalization::Drivers {
 LidarLocalization::LidarLocalization() : m_drivers(std::make_unique<Drivers>()) {
     if (!LIDAR_ENABLED) {
         turnOff("LIDAR_ENABLED is false");
+        return;
+    }
+    // if ROBOTCORE_LIDAR_OFF is set to anything but empty or 0 leave the C1 ports free, so lidar_record can record them during the run
+    const char* lidarOff = std::getenv("ROBOTCORE_LIDAR_OFF");
+    if (lidarOff != nullptr && lidarOff[0] != '\0' && std::string(lidarOff) != "0") {
+        turnOff("ROBOTCORE_LIDAR_OFF is set");
         return;
     }
     if (!Drivers::BUILT) {
@@ -178,10 +188,42 @@ void LidarLocalization::turnOff(const std::string& reason) {
 
 void LidarLocalization::run() {
     Ticker ticker(static_cast<double>(LIDAR_SWEEP_US) / 1e6);
+    PipelineStats printed;
+    auto nextPrint = std::chrono::steady_clock::now() + std::chrono::duration<double>(LIDAR_STATS_PRINT_SEC);
     while (m_running) {
         // same clock as the scans and the EKF
         m_pipeline->step(std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now().time_since_epoch()).count());
+
+        // every LIDAR_STATS_PRINT_SEC print how the frames since the last print ended
+        if (LIDAR_STATS_PRINT_SEC > 0.0 && std::chrono::steady_clock::now() >= nextPrint) {
+            nextPrint += std::chrono::duration<double>(LIDAR_STATS_PRINT_SEC);
+            const PipelineStats now = m_pipeline->stats();
+            std::string line;
+            for (std::size_t i = 0; i < FRAME_OUTCOME_COUNT; ++i) {
+                const uint32_t count = now.outcomes[i] - printed.outcomes[i];
+                if (count > 0) {
+                    line += std::string(" ") + frameOutcomeName(static_cast<FrameOutcome>(i)) + " " + std::to_string(count);
+                }
+            }
+            const FrameDiagnostics last = m_pipeline->lastFrame();
+            std::cerr << "[LiDAR] frames:" << (line.empty() ? " none" : line) << ", last " << frameOutcomeName(last.outcome)
+                      << " with " << last.icpPoints << " ICP points";
+            // the guess is where main_ekf_ puts the robot, the fit is where the LiDAR puts it
+            char poses[128];
+            if (last.guess) {
+                std::snprintf(poses, sizeof(poses), ", ekf (%.1f, %.1f) %.1f deg", last.guess->x, last.guess->y,
+                              last.guess->theta * 180.0 / M_PI);
+                std::cerr << poses;
+            }
+            if (last.result) {
+                std::snprintf(poses, sizeof(poses), ", lidar (%.1f, %.1f) %.1f deg", last.result->pose.x, last.result->pose.y,
+                              last.result->pose.theta * 180.0 / M_PI);
+                std::cerr << poses;
+            }
+            std::cerr << "\n";
+            printed = now;
+        }
         ticker.wait();
     }
 }
