@@ -45,7 +45,7 @@ struct LidarMount {
 };
 
 /**
- * @brief Every sensor's mount and self-filter settings, from the [LIDAR] section of constants/.
+ * @brief Every sensor's mount and self-filter settings, from lidarConstants.hpp.
  *
  * @return std::vector<LidarMount> One mount per sensor, in sensorId order (A, B).
  */

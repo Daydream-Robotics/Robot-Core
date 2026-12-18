@@ -49,13 +49,13 @@ L=$(ls -td ~/Robot-Core-ekf/jetson-nano/logs/ekf/ekf_* | head -1); echo $L
    tune build MPCController
    ```
 
-3. Only if `v5-brain/` changed: upload the brain program from the laptop with the PROS toolchain, `cd v5-brain && pros mu`.
+3. Only if `v5-brain/` changed: upload the brain program from the laptop with the PROS toolchain, `cd v5-brain && pros mu`. It builds for the robot of the last `pros make ROBOT=` (see "0. Per-robot constants" in Part 2), the 15 in bot if none was given.
 
 ### Running autonomous
 
 The Nano drives the robot during autonomous. In driver control the brain drives and the Nano logs nothing.
 
-1. Plug in the competition switch. Set it to **disabled** and **autonomous**. Don't use field control, tuning routines don't run with it plugged in.
+1. Plug in the competition switch. Set it to **disabled** and **autonomous**. Use the switch rather than field control, so you start and stop each run by hand. Nothing blocks field control, but every disabled or driver period it passes through disarms a tuning routine (see below).
 2. Turn on the brain and start its program.
 3. Put the robot on its start pose (see "Start poses" below).
 4. On the Nano:
@@ -172,7 +172,12 @@ Do the steps in order. Each one uses the values from the ones before it.
 
 ### 0. Per-robot constants
 
-Each file in `shared/include/config/constants/` holds both robots' values: the 15 in bot's in each `#if defined(ROBOT_15IN)` block and the 24 in bot's in its `#else`, a copy of the 15 in bot's until tuned. Every value below goes into the `#else` side. Build the Nano with `-DROBOTCORE_ROBOT=24` and the brain with `make clean` then `make ROBOT=24`.
+Each file in `shared/include/config/constants/` holds both robots' values: the 15 in bot's in each `#if defined(ROBOT_15IN)` block and the 24 in bot's in its `#else`, a copy of the 15 in bot's until tuned. Every value below goes into the `#else` side, and the comments copied with the 15 in bot's values describe the 15 in bot's measurements, not the 24 in bot's.
+
+Pick the robot once on each side, both remember it:
+
+- Nano: in `~/Robot-Core-ekf/jetson-nano` run `cmake -S . -B build -DROBOTCORE_ROBOT=24` once. The build folder keeps it, so `tune build` builds for the 24 in bot after that.
+- Brain: `cd v5-brain && pros make ROBOT=24` once. It saves the choice in `v5-brain/.robot`, so a later `pros mu` builds for the same robot. Switching robots deletes the old objects by itself.
 
 ### 1. Measure the robot
 
@@ -199,7 +204,7 @@ Switch on **disabled** for all of this.
    ls -l /dev/serial/by-id/
    ```
 
-2. Brain link: set `NANO_LINK_BY_ID_MATCH` to part of the brain's name in that list.
+2. Brain link: set `NANO_LINK_DEVICE` to the brain's user port. That's the `...V5...-if02` entry in that list, so use its by-id path or the `/dev/ttyACM*` it points to. `NANO_LINK_BY_ID_MATCH` is only the fallback when that port can't be reopened, and it only needs changing if the brain's name doesn't contain `V5`.
 3. LiDAR ports: set `LIDAR_0_DEVICE` and `LIDAR_1_DEVICE` to the two `usb-Silicon_Labs_CP2102N...` paths. Use by-id, not by-path, by-path changes with the USB port.
 4. Run `lidar_bench which`. It prints each C1's serial. Set `LIDAR_0_SERIAL` and `LIDAR_1_SERIAL`. Unplug one C1 and run it again to see which is which on the robot.
 5. Build, then `tune run` with the robot still for 10 s and Ctrl+C. Both C1s should print `scan started`, `first SDK batch` and `first revolution sync observed` with their serial, and no `unexpected sensor serial` or stale warnings. ICP rejects every frame on the tiles with no walls, that's expected.
@@ -245,7 +250,7 @@ Redo this if the 24 in bot has a different BNO085 unit or mount.
 
 1. Room in front, the full 8 tiles if you can. Arm `motor_step`, run it. It drives straight voltage steps.
 2. `tune fit motor_step`. It prints `MPC_MOTOR_A`, `MPC_MOTOR_B` and `MPC_MOTOR_FRICTION_V`.
-3. Set `MPC_REF_WHEEL_TOP_RAD_S` to the top wheel speed the fit shows at 12 V, and `MPC_OMEGA_WHEEL_MAX` a little above it. Build.
+3. Set `MPC_REF_WHEEL_TOP_RAD_S` to the top wheel speed the fit gives at 12 V, and `MPC_OMEGA_WHEEL_MAX` a little above it. Build. The fit prints `top wheel speed at 12 V` at the end of its summary line. The steps stop short of 12 V, so that number is the model's extrapolation.
 
 ### 10. MPC and auton moves
 
@@ -274,7 +279,7 @@ Robot in the middle of the tiles, nothing within 3 ft of either C1. Switch on **
    lidar_bench mask $A $B
    ```
 
-   Add the masks it lists to `LIDAR_0_MASKS_DEG` and `LIDAR_1_MASKS_DEG`. Pass the masks already in constants/ with `--masks-deg` and `--masks-deg-1` so it lists only the new ones. A box of returns just outside the footprint is a robot part, grow `LIDAR_FOOTPRINT_*` instead.
+   Add the masks it lists to `LIDAR_0_MASKS_DEG` and `LIDAR_1_MASKS_DEG`. Pass the masks already in lidarConstants.hpp with `--masks-deg` and `--masks-deg-1` so it lists only the new ones. A box of returns just outside the footprint is a robot part, grow `LIDAR_FOOTPRINT_*` instead.
 2. **Bench tests:** bearing, icp, converge, timing and voxel, from taped pose runs (ROBOT_TUNING.md tiles step 3). These tune the C1s more than the robot, so the 15 in bot's values are a good start. Do timing on the 24 in bot's Nano at least, its load may differ.
 3. **Tilt** as in Part 1.
 
@@ -294,7 +299,7 @@ Clear the game objects.
    lidar_bench spin --ekf-log $L $A $B
    ```
 
-4. Put both mounts into constants/. Redo it if it warns (under 270 deg covered, under 6 stops, or fit rms over 0.5 in or 0.5 deg).
+4. Put both mounts into lidarConstants.hpp. Redo it if it warns (under 270 deg covered, under 6 stops, or fit rms over 0.5 in or 0.5 deg).
 5. Redo the mask (step 11.1) with the real mounts and set `LIDAR_R_MIN_IN` from it.
 
 **2. Cross and height.** At 3 or more seam crossings, robot still, switch on **disabled**, no `tune run`:

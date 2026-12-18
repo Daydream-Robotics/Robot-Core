@@ -4,7 +4,7 @@
 
 #include <cstdint>
 
-// the #else of each ROBOT_15IN block holds the 24 in bot's values, not tuned yet: the 15 in bot's values unless noted
+// the #else of each ROBOT_15IN block holds the 24 in bot's values, not tuned yet: the 15 in bot's values unless noted, so their comments describe the 15 in bot's measurements
 
 #if defined(ROBOT_15IN)
 constexpr int ROBOT_SIZE_IN = 15; // robot this build is for (in)
@@ -15,13 +15,13 @@ constexpr int ROBOT_SIZE_IN = 24; // robot this build is for (in)
 /* - - - - - - - - - - - - - - [PORTS] - - - - - - - - - - - - - - */
 
 #if defined(ROBOT_15IN)
-// MCL distance sensors (from dev/odomUpdates), 22 is no port, none are on the robot
+// MCL distance sensors (from dev/odomUpdates), the brain's rangeSensing.cpp reads them. 22 is no port, none are on the robot
 constexpr int FRONT_DISTANCE_PORT = 22;
 constexpr int LEFT_DISTANCE_PORT = 22;
 constexpr int BACK_DISTANCE_PORT = 22;
 constexpr int RIGHT_DISTANCE_PORT = 22;
 #else
-// MCL distance sensors (from dev/odomUpdates), 22 is no port, none are on the robot
+// MCL distance sensors (from dev/odomUpdates), the brain's rangeSensing.cpp reads them. 22 is no port, none are on the robot
 constexpr int FRONT_DISTANCE_PORT = 22;
 constexpr int LEFT_DISTANCE_PORT = 22;
 constexpr int BACK_DISTANCE_PORT = 22;

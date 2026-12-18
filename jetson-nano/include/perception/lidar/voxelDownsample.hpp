@@ -32,7 +32,7 @@ public:
     static constexpr double ICP_CELL_IN = LIDAR_VOXEL_BETA * LIDAR_VOXEL_IN; ///< P_hat cell size, beta * v (in)
 
     /**
-     * @brief Constructs the downsampler with the cell sizes from constants/.
+     * @brief Constructs the downsampler with the cell sizes from lidarConstants.hpp.
      */
     VoxelDownsampler();
 

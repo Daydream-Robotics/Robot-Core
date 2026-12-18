@@ -31,7 +31,7 @@ merge does not connect the robot or require the project to build.
 - The incoming Brain-side `MPCSerial` source and header are archived there as
   well. Its compass-to-math conversion is not inserted into integration's Nano
   MPC, whose model already uses compass-style headings.
-- `shared/include/config/constants/` retains integration's 10.5-inch track
+- `shared/include/config/constants/driveConstants.hpp` retains integration's 10.5-inch track
   width and adds the incoming distance-sensor ports. `dev/odomUpdates` used a
   2-inch track-width placeholder; the physical value still needs verification.
 - Integration's Brain startup, Brain code, style guide and serial protocol are

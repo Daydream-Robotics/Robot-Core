@@ -14,7 +14,7 @@
 
 template<class Drive, std::size_t V, std::size_t F>
 MPCController<Drive, V, F>::Params::Params() {
-    //geometry and motor model from the drive's own block in config/constants/
+    //geometry and motor model from the drive's own block in config/constants/mpcConstants.hpp, the tank drive's geometry from [ROBOT DIMS] in driveConstants.hpp
     if constexpr (Drive::MODE == kinematics::DriveMode::DIFF) {
         geom.wheelRadius = DRIVE_WHEEL_DIAMETER_INCHES / 2.0; //wheel radius (in)
         geom.trackWidth = TRACK_WIDTH; //track width (in)
@@ -895,7 +895,7 @@ MPCController<Drive, V, F>::~MPCController() {
     }
 }
 
-//explicit instantiation for every drive at the horizons in config/constants/
+//explicit instantiation for every drive at the horizons in config/constants/mpcConstants.hpp
 template class MPCController<kinematics::DiffDrive, MPC_CONTROL_HORIZON, MPC_PREDICTION_HORIZON>;
 template class MPCController<kinematics::XDrive, MPC_CONTROL_HORIZON, MPC_PREDICTION_HORIZON>;
 template class MPCController<kinematics::HDrive, MPC_CONTROL_HORIZON, MPC_PREDICTION_HORIZON>;

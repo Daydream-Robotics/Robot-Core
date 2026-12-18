@@ -105,7 +105,7 @@ bool tuneLatency(TuningContext& ctx);
  *
  * The log is replayed with ekf_sweep, which sweeps only FULL_EKF_Q_EXTRA_* and needs LiDAR (ICP) updates in the
  * log, which main.cpp doesn't feed yet. ODOM_EKF_ACCEL_SIGMA and ODOM_EKF_ANG_ACCEL_SIGMA are set by editing
- * constants/ and rerunning ekf_sweep.
+ * odomConstants.hpp and rerunning ekf_sweep.
  *
  * @param ctx What the routine drives and watches.
  * @return bool false if it stopped early.

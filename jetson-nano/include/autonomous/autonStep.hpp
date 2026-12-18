@@ -264,7 +264,7 @@ inline AutonStep wait(int ms) {
  *
  * Each turn's heading change comes from the BNO085 and each side's travel from the drive IMEs. The track width is
  * the least-squares fit of (left - right travel) = width * heading change over every turn, printed to stderr after
- * each turn. Put TRACK_WIDTH in constants/ to the result.
+ * each turn. Put TRACK_WIDTH in driveConstants.hpp to the result.
  *
  * @param turns Number of turns, even so the +90 and -90 turns cancel out.
  * @return AutonStep The step.

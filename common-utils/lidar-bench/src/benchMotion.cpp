@@ -509,7 +509,7 @@ int cmdReplay(const Options& opts) {
         std::printf("WARNING: a frame took longer than a sweep on this machine\n");
     }
     std::printf("\nmain_ekf_ here is odometry pulled toward each measurement by --gain, not FullEkf. pipeline constants "
-                "are compiled in: change constants/, rebuild and replay again\n");
+                "are compiled in: change lidarConstants.hpp, rebuild and replay again\n");
     return 0;
 }
 
@@ -753,7 +753,7 @@ int cmdSpin(const Options& opts) {
             }
         }
         if (!odom0) {
-            std::printf("%s: starts outside the EKF log, record it while MPCController runs, skipped\n", run.name().c_str());
+            std::printf("%s: no sweep inside the EKF log, record it while MPCController runs, skipped\n", run.name().c_str());
             continue;
         }
         const Icp* icp = bench.icpFor(run);
