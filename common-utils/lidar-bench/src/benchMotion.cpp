@@ -753,7 +753,7 @@ int cmdSpin(const Options& opts) {
             }
         }
         if (!odom0) {
-            std::printf("%s: starts outside the EKF log, record it while MPCController runs, skipped\n", run.name().c_str());
+            std::printf("%s: no sweep inside the EKF log, record it while MPCController runs, skipped\n", run.name().c_str());
             continue;
         }
         const Icp* icp = bench.icpFor(run);

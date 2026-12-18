@@ -92,6 +92,16 @@ class MotionController {
         }
 
         /**
+         * @brief tells the controller the command the drive was sent this step, which can differ from the one it computed
+         * @param command command sent to the drive groups
+         * @note optional for child classes: by default it does nothing. call it after every drive command and before the
+         * next predict()
+         */
+        virtual void commandSent(const DriveCommand& command) {
+            (void)command;
+        }
+
+        /**
          * @brief resets tracking variables to inital values
          * @note This implementaion is optional for child classes
          */

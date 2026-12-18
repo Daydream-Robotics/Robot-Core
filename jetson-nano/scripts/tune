@@ -2,6 +2,7 @@
 # EKF tuning commands for the Nano, they work from any folder
 #   tune run                        start MPCController and save what it prints in logs/run_<time>.txt
 #   tune fit <routine> [closure in] fit the newest EKF log, e.g. tune fit spin or tune fit tracking_repeat 1.5
+#   tune fit slip [--rate] [runs]   fit the MPC slip and slide lag from the newest auton runs with turns
 #   tune turns                      count hand turns of the robot against the IMU (imu_turns)
 #   tune wheels                     show each tracking wheel and drive side while pushing the robot (wheel_check)
 #   tune build [target]             build MPCController, ekf_calib, imu_turns and wheel_check, or only the target
@@ -19,7 +20,7 @@ if [ -x "$HOME/.local/bin/cmake" ]; then
 fi
 
 usage() {
-    sed -n '2,8p' "$dir/scripts/tune" | sed 's/^# \{0,1\}//'
+    sed -n '2,9p' "$dir/scripts/tune" | sed 's/^# \{0,1\}//'
 }
 
 case "${1:-}" in
@@ -30,6 +31,7 @@ case "${1:-}" in
     fit)
         if [ -z "${2:-}" ]; then
             echo "tune fit <imu_still|tracking_repeat|spin|ime_slip|latency|motor_step> [closure in]"
+            echo "tune fit slip [--rate] [runs]"
             exit 2
         fi
         shift

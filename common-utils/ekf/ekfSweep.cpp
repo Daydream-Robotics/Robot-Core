@@ -11,8 +11,8 @@
 // by editing constants/ and running again.
 //
 // Robot runs are judged by the NIS of ICP (LiDAR) updates and need them in the log. The robot's
-// main.cpp doesn't feed LiDAR into main_ekf_ yet. Until it does only simulated runs with truth (NEES)
-// give a result.
+// main.cpp feeds LiDAR into main_ekf_, so a run logged with the LiDAR on gives a result. Simulated
+// runs with truth are also judged by NEES.
 
 #include <cmath>
 #include <cstdio>
