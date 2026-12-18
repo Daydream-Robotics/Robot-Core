@@ -9,6 +9,7 @@
 #include <string>
 
 #include "config/constants/lidarConstants.hpp"
+#include "config/constants/nanoConstants.hpp"
 #include "utils/helpers.hpp"
 #include "config/constants/mathConstants.hpp"
 #include "protocol/packets.hpp"
@@ -202,22 +203,27 @@ const std::string& LidarLocalization::offReason() const {
 }
 
 uint8_t LidarLocalization::statusFlags() const {
-    if (!m_running) {
+    // turned off for good, not just before start() or after stop()
+    if (m_off) {
         return packets::nanoStatus::LIDAR_OFF;
     }
-    const int64_t nowUs = utils::nowUs();
-    const int64_t lastPassUs = m_lastPassUs;
-    // if a frame passed every gate within LIDAR_READY_TIMEOUT_MS the LiDAR is ready
-    if (lastPassUs > 0 && nowUs - lastPassUs <= static_cast<int64_t>(LIDAR_READY_TIMEOUT_MS) * 1000) {
-        return packets::nanoStatus::LIDAR_READY;
+    return activePose() ? packets::nanoStatus::LIDAR_ACTIVE : 0;
+}
+
+std::optional<Pose> LidarLocalization::activePose() const {
+    std::lock_guard<std::mutex> lock(m_passMutex);
+    // if a frame passed every gate within NANO_STATUS_LIDAR_ACTIVE_MS give its pose
+    if (m_lastPassUs > 0 && utils::nowUs() - m_lastPassUs <= static_cast<int64_t>(NANO_STATUS_LIDAR_ACTIVE_MS) * 1000) {
+        return m_lastPassPose;
     }
-    return 0;
+    return std::nullopt;
 }
 
 void LidarLocalization::turnOff(const std::string& reason) {
     if (m_offReason.empty()) {
         m_offReason = reason;
     }
+    m_off = true;
 }
 
 void LidarLocalization::run() {
@@ -230,11 +236,16 @@ void LidarLocalization::run() {
         const int64_t nowUs = utils::nowUs();
         m_pipeline->step(nowUs);
 
-        // if more frames passed every gate than last step mark the LiDAR ready now
+        // if more frames passed every gate than last step keep this frame's fitted pose and mark the LiDAR active now
         const uint32_t passed = passedFrames(m_pipeline->stats());
         if (passed != passedSeen) {
             passedSeen = passed;
-            m_lastPassUs = nowUs;
+            const FrameDiagnostics frame = m_pipeline->lastFrame();
+            if (frame.result) {
+                std::lock_guard<std::mutex> lock(m_passMutex);
+                m_lastPassPose = frame.result->pose;
+                m_lastPassUs = nowUs;
+            }
         }
 
         // every LIDAR_STATS_PRINT_SEC print how the frames since the last print ended

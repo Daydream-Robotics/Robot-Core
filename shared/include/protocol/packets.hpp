@@ -107,8 +107,9 @@ namespace packets {
         constexpr uint8_t IMU_VALID = 1 << 1; ///< the BNO085's heading is trusted (accuracy reached NANO_IMU_ACCURACY_TRUSTED)
         constexpr uint8_t IMU_FAILED = 1 << 2; ///< the NANO_IMU_START_TRIES start tries are over and the BNO085 isn't reporting, it didn't start or it stopped later, the Nano runs without it
         constexpr uint8_t EKF_READY = 1 << 3; ///< main_ekf_ has a fresh pose for the MPC
-        constexpr uint8_t LIDAR_READY = 1 << 4; ///< a LiDAR frame passed every gate within LIDAR_READY_TIMEOUT_MS
-        constexpr uint8_t LIDAR_OFF = 1 << 5; ///< LiDAR localization didn't start, main_ekf_ runs on odometry only
+        constexpr uint8_t LIDAR_ACTIVE = 1 << 4; ///< a LiDAR frame passed every gate within NANO_STATUS_LIDAR_ACTIVE_MS, NanoStatus's LiDAR pose fields are set
+        constexpr uint8_t LIDAR_OFF = 1 << 5; ///< LiDAR localization was turned off (not enabled, no map, no driver started), main_ekf_ runs on odometry only
+        constexpr uint8_t ON_START = 1 << 6; ///< LIDAR_ACTIVE and the LiDAR's pose is within NANO_STATUS_START_TOLERANCE_IN and _RAD of the auton's start pose
     }
 
     /// @brief bits of GroupState::flags and RotationState::flags
@@ -206,10 +207,17 @@ namespace packets {
         float value; ///< see GroupMode
     };
 
-    /// @brief status payload (2 bytes). what the Nano has ready, shown on the brain's screen
+    /// @brief status payload (14 bytes). what the Nano has ready, shown on the brain's screen
+    /// the LiDAR fields are only set with nanoStatus::LIDAR_ACTIVE, field frame, x and y in 0.1 in, headings in 0.1 deg
     struct NanoStatus {
         uint8_t flags; ///< nanoStatus:: bits
         uint8_t imuAccuracy; ///< BNO085 game rotation vector accuracy, 0 unreliable to 3 high
+        int16_t lidarX; ///< the last passing LiDAR frame's pose (0.1 in)
+        int16_t lidarY; ///< (0.1 in)
+        int16_t lidarTheta; ///< (0.1 deg, -1800 to 1800)
+        int16_t toStartX; ///< start pose minus the LiDAR pose, how far to move the robot (0.1 in)
+        int16_t toStartY; ///< (0.1 in)
+        int16_t toStartTheta; ///< how far to turn it, wrapped (0.1 deg, -1800 to 1800)
     };
     #pragma pack(pop)
 
@@ -217,7 +225,7 @@ namespace packets {
     static_assert(sizeof(ConfigFixed) == 13 && sizeof(GroupCfg) == 11 && sizeof(RotationCfg) == 2);
     static_assert(sizeof(StateFixed) == 31 && sizeof(GroupState) == 13 && sizeof(RotationState) == 5);
     static_assert(sizeof(CommandFixed) == 17 && sizeof(GroupCmd) == 7);
-    static_assert(sizeof(NanoStatus) == 2);
+    static_assert(sizeof(NanoStatus) == 14);
     static_assert(sizeof(float) == 4, "float fields must be IEEE-754 binary32");
 
     /**

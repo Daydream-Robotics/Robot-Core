@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
@@ -71,10 +72,18 @@ public:
     /**
      * @brief The LiDAR's state for the brain's screen, safe to call from any thread.
      *
-     * @return uint8_t packets::nanoStatus::LIDAR_READY if a frame passed every gate within LIDAR_READY_TIMEOUT_MS,
-     * LIDAR_OFF if the registration thread isn't running, 0 while it runs without a recent frame.
+     * @return uint8_t packets::nanoStatus::LIDAR_OFF if it was turned off (start() failed or LiDAR is disabled),
+     * LIDAR_ACTIVE if a frame passed every gate within NANO_STATUS_LIDAR_ACTIVE_MS, 0 otherwise, including before
+     * start() and after stop().
      */
     uint8_t statusFlags() const;
+
+    /**
+     * @brief The fitted pose of the last frame that passed every gate, safe to call from any thread.
+     *
+     * @return std::optional<Pose> Field frame pose, nothing unless that frame came within NANO_STATUS_LIDAR_ACTIVE_MS.
+     */
+    std::optional<Pose> activePose() const;
 
 private:
     struct Drivers; ///< the C1 drivers, defined in the .cpp so the SDK header stays out of this one
@@ -100,5 +109,8 @@ private:
     std::string m_offReason; ///< why it's off, empty while on
     std::thread m_thread; ///< runs run()
     std::atomic<bool> m_running{false}; ///< true while the thread should keep going
-    std::atomic<int64_t> m_lastPassUs{0}; ///< steady clock time of the last frame that passed every gate (us), 0 if none
+    std::atomic<bool> m_off{false}; ///< turnOff() ran, m_offReason is set
+    mutable std::mutex m_passMutex; ///< guards m_lastPassUs and m_lastPassPose, the registration thread writes, the link writer reads
+    int64_t m_lastPassUs = 0; ///< steady clock time of the last frame that passed every gate (us), 0 if none
+    Pose m_lastPassPose{0.0, 0.0, 0.0}; ///< that frame's fitted pose, field frame
 };

@@ -1,9 +1,13 @@
 #include "localization/ekf/ekfLoop.hpp"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <iostream>
 
 #include "config/constants/ekfConstants.hpp"
+#include "config/constants/mathConstants.hpp"
+#include "config/constants/nanoConstants.hpp"
 #include "utils/helpers.hpp"
 
 EkfLoop::EkfLoop(SerialLink& link, const BNO085& imu, EkfLogger* log)
@@ -114,9 +118,29 @@ std::optional<StampedPose> EkfLoop::mainPose(int64_t nowUs) const {
     return latest;
 }
 
-packets::NanoStatus EkfLoop::brainStatus(bool imuTriesDone, uint8_t lidarFlags) const {
+packets::NanoStatus EkfLoop::brainStatus(bool imuTriesDone, uint8_t lidarFlags, const std::optional<Pose>& lidarPose,
+                                          const Pose& startPose) const {
     packets::NanoStatus status{};
-    status.flags = lidarFlags;
+    status.flags = lidarFlags & (packets::nanoStatus::LIDAR_ACTIVE | packets::nanoStatus::LIDAR_OFF);
+    // the LiDAR's pose and how far it is from the start pose, in 0.1 in and 0.1 deg
+    if ((lidarFlags & packets::nanoStatus::LIDAR_ACTIVE) && lidarPose) {
+        const auto tenths = [](double v) {
+            return static_cast<int16_t>(std::clamp(std::lround(v * 10.0), -32767L, 32767L));
+        };
+        const double toStartX = startPose.x - lidarPose->x;
+        const double toStartY = startPose.y - lidarPose->y;
+        const double toStartTheta = std::remainder(startPose.theta - lidarPose->theta, TWO_PI);
+        status.lidarX = tenths(lidarPose->x);
+        status.lidarY = tenths(lidarPose->y);
+        status.lidarTheta = tenths(std::remainder(lidarPose->theta, TWO_PI) / RAD_PER_DEG);
+        status.toStartX = tenths(toStartX);
+        status.toStartY = tenths(toStartY);
+        status.toStartTheta = tenths(toStartTheta / RAD_PER_DEG);
+        if (std::hypot(toStartX, toStartY) <= NANO_STATUS_START_TOLERANCE_IN
+            && std::abs(toStartTheta) <= NANO_STATUS_START_TOLERANCE_RAD) {
+            status.flags |= packets::nanoStatus::ON_START;
+        }
+    }
     const BNO085::Health health = m_imu.health();
     const bool reporting = health.lastRateHz > 0.0;
     if (reporting) {
