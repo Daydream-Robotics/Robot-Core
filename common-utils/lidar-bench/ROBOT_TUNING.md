@@ -23,8 +23,8 @@ On the tiles:
 - [x] 2. Self-filter (mask) with the new footprint, no new masks needed (`self_*_20261215_160622`). Redone with the spin mounts: sensor A got `{-6, 3}` (a robot part behind it), sensor B needs none. `LIDAR_R_MIN_IN` kept at 2.5 (the data says 2 is enough)
 - [x] 3.1 Bearing zero offset +2.327 deg (bearing_3 to 5), use `--psi-deg 2.327`
 - [x] 3.2 ICP: `LIDAR_DEGENERATE_*` fine. `LIDAR_COV_FLOOR_XY_IN` and `LIDAR_COV_FLOOR_RAD` were 0.55 and 0.02 from the bench, now 0.35 and 0.012 from the field NIS (step 5). `LIDAR_GATE_MIN_STATIC` kept at 30 until replay (bench says 66 on a bare C1)
-- [x] 3.3 Convergence: `LIDAR_GATE_MAX_CORRECTION_IN` 8, `_RAD` kept, `LIDAR_RELOC_STEP_IN` 11.3, `LIDAR_RELOC_STEP_RAD` 0.35, `LIDAR_TAU_0` kept
-- [x] 3.4 Timing: normal frames 14.7 ms, `LIDAR_ICP_MAX_ITERS` 32. Seed search with the 11.3 in grid is 224 ms at worst (about 3 sweeps), `LIDAR_RELOC_ENABLED` is on
+- [x] 3.3 Convergence: `LIDAR_GATE_MAX_CORRECTION_IN` 8, `_RAD` kept, `LIDAR_RELOC_STEP_IN` 11.3, `LIDAR_RELOC_STEP_RAD` 0.35, `LIDAR_TAU_0` kept. `LIDAR_RELOC_AMBIGUOUS_IN` / `_RAD` stay at the old 8.0 in / 0.26 rad step, so widening the grid didn't loosen the ambiguity check
+- [x] 3.4 Timing: normal frames 14.7 ms, `LIDAR_ICP_MAX_ITERS` 32. Seed search with the 11.3 in grid is 224 ms at worst (about 2 sweeps), `LIDAR_RELOC_ENABLED` is on
 - [x] 3.5 Voxel: kept, every setting is within 0.01 in and the current one is fastest
 - [x] 3.6 Height: not checkable from these runs (C1 at about 1 in, walls fit at every slice), done on the robot in field step 2
 
