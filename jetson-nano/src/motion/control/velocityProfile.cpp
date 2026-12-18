@@ -10,9 +10,15 @@ template<class Drive>
 VelocityProfile<Drive>::VelocityProfile(const Limits& limits)
     : m_limits(limits),
       m_G(Drive::G(limits.geom)) {
-    // top speed each group plans for, MPC_REF_WHEEL_FRAC of the top speed it reaches on the ground at 12 V (rad/s)
+    // top speed each group plans for (rad/s): a tank drive's is MPC_REF_WHEEL_FRAC of the top speed measured on the
+    // ground at 12 V, other drives have none measured so theirs is 90% of each group's 12 V steady state
     for (std::size_t i = 0; i < N; ++i) {
-        m_wheelMax[i] = MPC_REF_WHEEL_FRAC * MPC_REF_WHEEL_TOP_RAD_S;
+        if constexpr (!Drive::HOLONOMIC) {
+            m_wheelMax[i] = MPC_REF_WHEEL_FRAC * MPC_REF_WHEEL_TOP_RAD_S;
+        }
+        else {
+            m_wheelMax[i] = 0.9 * 12.0 * m_limits.b[i] / m_limits.a[i];
+        }
     }
 }
 

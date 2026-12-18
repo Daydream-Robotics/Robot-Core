@@ -119,12 +119,21 @@ class MPCController : public MotionController {
         DriveCommand computeTrajectory(const Pose& currentPose, const DriveState& drive, const std::function<Pose(double)>& referenceAt) override;
 
         //moves the wheel speeds forward by their age plus command_delay, and the pose by its own age plus command_delay,
-        //with the motor model and the voltage this controller last sent (what the brain is applying)
+        //with the motor model and the voltages already sent that the drive applies over that time
         //the wheel speeds go through observeOmega() first, so call it once per control step
         void predict(Pose& pose, DriveState& drive) override;
 
+        /**
+         * @brief keeps the voltages the drive was sent as m_u_prev, so the observer, predict() and the delta-u limit
+         * start from them and not from the solve's own voltages
+         *
+         * @param command command sent to the drive groups, only INPUT_VOLTAGE (mV) is kept
+         */
+        void commandSent(const DriveCommand& command) override;
+
         //per-group version of predict(): omega is advanced in place, age is how old omega is (s), poseAge is how old
         //the pose is (s), 0 for a pose that is already current
+        //over the command delay each control step applies the voltage sent that many steps before, from m_sent
         //a tank drive's slide starts from m_slide_now and is left in m_slide_start for the next solve
         void predictState(Pose& pose, VecM& omega, double age, double batteryVolts, double poseAge = 0.0);
 

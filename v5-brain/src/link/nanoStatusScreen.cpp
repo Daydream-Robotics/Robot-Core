@@ -69,7 +69,7 @@ void showImu(const SerialLink::NanoHealth& health) {
                          static_cast<unsigned>(health.status.imuAccuracy));
     }
     else if ((flags & packets::nanoStatus::IMU_FAILED) != 0) {
-        pros::lcd::print(NANO_STATUS_IMU_LCD_LINE, "IMU: failed to start");
+        pros::lcd::print(NANO_STATUS_IMU_LCD_LINE, "IMU: failed");
     }
     else {
         pros::lcd::print(NANO_STATUS_IMU_LCD_LINE, "IMU: starting");

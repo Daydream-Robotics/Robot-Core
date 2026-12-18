@@ -182,13 +182,14 @@ constexpr double MPC_OMEGA_OBSERVER_GAIN = 0.25; // share of each wheel speed re
 // motor model at the wheel: omega_dot = -a*omega + b*V
 // a doesn't depend on the gear ratio, b scales with it (identifyMotorModel fits b on motor speed * gear ratio)
 // fit on the 450 rpm diff / H drive bot
-// motor_step fits A and B for a fixed dead time, set them from the row for MPC_COMMAND_DELAY (15 in bot 2026-12-14, 2-8 V)
+// motor_step fits A and B with its own dead time, which is the motor's and not MPC_COMMAND_DELAY (15 in bot 2026-12-14, 2-8 V)
+// the fits below searched dead times only up to 50 ms and the friction fit ended at 48 ms, refit with EKF_CALIB_MOTOR_DEAD_MAX_SEC
 // dead 10 ms: A 6.3, B 23.5 / 30 ms: A 7.1, B 26.3 / 50 ms: A 8.1, B 29.7 / 70 ms: A 9.5, B 34.5 (without friction)
 // with friction the 2-8 V steps fit 0.70 V on both runs, A 6.8 B 29.1 at 48 ms dead and A 4.8 B 21.4 at 16 ms, rms 1.13-1.21 rad/s against 1.64-1.70 without
 constexpr double MPC_MOTOR_A = 6.8; // motor time-constant (1/s), 147 ms, the 48 ms dead time fit with MPC_MOTOR_FRICTION_V
-constexpr double MPC_MOTOR_FRICTION_V = 0.7; // voltage the drive's friction cancels while the wheels turn (V), the MPC adds it in the direction each group's ref speed turns, the 15 in bot needs 2.3-2.9 V to start from rest (2026-12-15)
+constexpr double MPC_MOTOR_FRICTION_V = 0.7; // voltage the drive's friction cancels while the wheels turn (V), the MPC adds it in the direction each group's ref speed turns, the 15 in bot needs 2.3-2.9 V to start from rest (2026-12-15). motor_step fits it as voltage taken off the command, the MPC uses this * tanh(group speed / MPC_MOTOR_FRICTION_SMOOTH_RAD_S), which also slows the wheels while they coast at 0 V
 constexpr double MPC_MOTOR_FRICTION_SMOOTH_RAD_S = 1.0; // the MPC's friction voltage follows tanh(group speed / this) so it doesn't jump at 0 (rad/s)
-constexpr double MPC_MOTOR_B = 29.1; // motor gain constant (rad/s^2 per V), 4.3 rad/s per V steady above the friction, 12 V only reaches about 30 rad/s on the ground at DRIVE_CURRENT_LIMIT_MA 1500
+constexpr double MPC_MOTOR_B = 29.1; // motor gain constant (rad/s^2 per V), 4.3 rad/s per V steady above the friction, fit at a 1500 mA current limit where 12 V only reached about 30 rad/s on the ground, DRIVE_CURRENT_LIMIT_MA is 2500 now
 
 // reference generation
 constexpr double MPC_A_MAX = 80.0; // max accel/decel of the reference (in/s^2)
@@ -236,6 +237,9 @@ constexpr double AUTON_TURN_FRICTION_V = 1.4; // friction voltage for turning in
 constexpr double AUTON_TURN_TOLERANCE_RAD = 0.0175; // heading within this of the target counts as there (rad, about 1.0 deg)
 constexpr double AUTON_TURN_SETTLE_RAD_S = 0.2; // turn rate under this counts as stopped (rad/s)
 constexpr double AUTON_TURN_TIMEOUT_S = 1.0; // a turn ends this long after its profile does even if it isn't there (s)
+constexpr double AUTON_TURN_SETTLE_HANDOVER_S = 0.25; // a tank drive turn that isn't there this long after its profile ends hands over to the path settle (s)
+constexpr double AUTON_TURN_PUSH_MAX_RAD = 0.5; // a tank drive turn gets at least PATH_SETTLE_MIN_MV per side while its heading error is under this (rad, about 29 deg)
+constexpr double AUTON_TURN_COAST_LEAD_S = 0.065; // that least voltage stops once the turn rate reaches the target within this (s)
 constexpr double PATH_SETTLE_TOLERANCE_RAD = 0.014; // a path ends once its measured heading is within this of the end heading (rad, about 0.8 deg), until then the MPC turns in place to it
 constexpr double PATH_SETTLE_FLIP_TOLERANCE_RAD = 0.0175; // if the settle's turning direction flipped once a stop within this of the end heading also ends the path (rad, about 1.0 deg), the 15 in bot rocked 1-2.4 deg each way for 1.2 s at PATH_SETTLE_TOLERANCE_RAD (2026-12-15)
 constexpr double PATH_SETTLE_STALL_IN = 1.5; // the settle also starts if the robot stopped within this of the path end (in), the 15 in bot sat 0.3 s at 1 in short with too little voltage to move (2026-12-14)
@@ -243,7 +247,7 @@ constexpr double PATH_SETTLE_STALL_S = 0.3; // the robot counts as stopped for P
 constexpr double PATH_SETTLE_STALL_PROGRESS_IN = 0.25; // least drop in the distance to the end that counts as still moving (in), the path samples are 0.25 in apart
 constexpr double PATH_SETTLE_RATE_RAD_S = 0.1; // a path ends only once its measured turn rate is under this (rad/s)
 constexpr double PATH_SETTLE_MIN_MV = 1850.0; // least voltage each tank drive side gets in the turning direction when a settle starts or flips direction (mV), the 15 in bot stalled 9 deg off at 800 and 5-8 deg off at 1500, starts turning in place at 1860-1980 and turned at 3000 (2026-12-15)
-constexpr double PATH_SETTLE_RAMP_MV_PER_S = 6000.0; // how fast the settle's least voltage grows while the heading isn't there (mV/s), reaches 3000 after 0.25 s
+constexpr double PATH_SETTLE_RAMP_MV_PER_S = 6000.0; // how fast the settle's least voltage grows while the heading isn't there (mV/s), from PATH_SETTLE_MIN_MV it reaches 3000 after about 0.19 s and 3350 after 0.25 s
 constexpr double PATH_SETTLE_LEAD_S = 0.12; // the settle stops pushing once the turn rate reaches the end heading within this (s), at 0.1 it rocked 1.5 deg each way for 0.8 s (2026-12-14), with the friction model it coasts 0.6-1.1 deg from 20 deg/s and at 0.2 stopped 1 deg short and needed a second push (2026-12-15)
 constexpr double PATH_SETTLE_LEAD_SLOW_S = 0.1; // the settle's turn lead when it turns slower than PATH_SETTLE_LEAD_SLOW_RAD_S (s), the 15 in bot coasted 0.4-1.0 deg from 10-17 deg/s and stopped 1 deg short at 0.2 (2026-12-14)
 constexpr double PATH_SETTLE_PULSE_RAD = 0.052; // under this heading error the settle stops its push once the turn rate passes PATH_SETTLE_PULSE_RATE_RAD_S (rad, about 3 deg), the 15 in bot's least push reached 31-42 deg/s and coasted 1.7-2.6 deg past a 1.2 deg error 6 times in 1.1 s (2026-12-15)
@@ -382,6 +386,7 @@ constexpr const char* EKF_LOG_ROOT = "logs/ekf"; // each run gets its own folder
 constexpr double EKF_CALIB_LEG_GAP_SEC = 0.1; // ekf_calib ends a tracking_repeat leg after the wheel is still this long (s)
 constexpr double EKF_CALIB_MOTOR_SKIP_SEC = 0.1; // ekf_calib's motor_step fit leaves out this much of each leg's start, the drive's slack makes the wheels jump there (s)
 constexpr double EKF_CALIB_MOTOR_FRICTION_MAX_V = 1.5; // largest friction voltage ekf_calib's motor_step fit tries (V)
+constexpr double EKF_CALIB_MOTOR_DEAD_MAX_SEC = 0.16; // longest dead time ekf_calib's motor_step fit tries, in 4 ms steps (s)
 constexpr double EKF_CALIB_MOTOR_GLITCH_RAD_S = 3.0; // ekf_calib's motor_step fit drops a wheel speed this far from the median of its 5 neighbours (rad/s)
 constexpr double EKF_CALIB_MOTOR_MIN_LEG_SEC = 0.3; // ekf_calib's motor_step fit skips voltage legs shorter than this (s)
 constexpr int EKF_CALIB_SEARCH_RUNS = 10; // ekf_calib without a folder searches this many of the newest runs for one with the routine armed
