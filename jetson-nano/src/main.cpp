@@ -74,7 +74,7 @@ int main() {
     std::thread imuStarter([&imu] { imu.startWithRetry(shutdownRequested); });
 
     ekfLoop.start(startPose); // main_ekf_ at the auton's first pose
-    lidar.start();            // drivers and registration thread, prints whether it's on and why not
+    lidar.start(); // drivers and registration thread, prints whether it's on and why not
 
     autonomous.run();
 
