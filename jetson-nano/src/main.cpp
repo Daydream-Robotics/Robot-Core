@@ -1,3 +1,4 @@
+#include <atomic>
 #include <chrono>
 #include <iostream>
 #include <thread>
@@ -71,12 +72,22 @@ int main() {
     // the IMU starts on its own thread, so a missing or slow IMU (1-2 s per try) doesn't hold up the EKF and autons.
     // until it's up odom_ekf_ runs on the wheels only, then picks up the IMU's heading. BNO085::start() is safe while
     // the EKF thread calls headingIncrement()
-    std::thread imuStarter([&imu] { imu.startWithRetry(shutdownRequested); });
+    std::atomic<bool> imuTriesDone{false};
+    std::thread imuStarter([&imu, &imuTriesDone] {
+        imu.startWithRetry(shutdownRequested);
+        imuTriesDone = true;
+    });
+
+    // the brain's screen shows whether the IMU started and whether main_ekf_ has a pose
+    link.setStatusSource([&ekfLoop, &imuTriesDone] { return ekfLoop.brainStatus(imuTriesDone); });
 
     ekfLoop.start(startPose); // main_ekf_ at the auton's first pose
     lidar.start(); // drivers and registration thread, prints whether it's on and why not
 
     autonomous.run();
+
+    // stop sending status before the IMU and EKF it reads stop
+    link.setStatusSource(nullptr);
 
     // feeders before what they feed: LiDAR before the EKF, the EKF before the IMU, then flush the log. the IMU's
     // start thread is joined first so stop() can't run while a start() is still going (at most one try, 1-2 s)

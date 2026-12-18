@@ -21,7 +21,7 @@ Path following is split like on the brain: `PathFollower` (jetson-nano/src/motio
 `MPCReference::build()` (jetson-nano/src/motion/control/mpcReference.cpp) gives the MPC its F+1 target poses each step.
 
 **Speed profile, planned when a path starts and again after a reset** (`VelocityProfile`, jetson-nano/src/motion/control/velocityProfile.cpp):
-1. Cap each path sample at the fastest the robot can go there: every motor group under 90% of its 12 V top speed (including the turn the heading needs), and sideways accel `v² · curvature` under `MPC_A_LAT_MAX`. The JerryIO speed column is not used.
+1. Cap each path sample at the fastest the robot can go there: every motor group under `MPC_REF_WHEEL_FRAC` of its 12 V top speed (including the turn the heading needs), and sideways accel `v² · curvature` under `MPC_A_LAT_MAX`. The JerryIO speed column is not used.
 2. Braking pass, from the end at 0: slow enough everywhere to brake at `MPC_A_MAX` for every corner ahead and the stop at the end.
 3. Acceleration pass, from the robot's speed along the path: speed up no faster than `MPC_A_MAX`, or what the motor model allows near top speed.
 4. Time stamps from distance over the average speed.

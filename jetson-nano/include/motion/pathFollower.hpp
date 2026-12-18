@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -68,8 +69,8 @@ class PathFollower {
         bool setTurn(double targetTheta);
 
         /**
-         * @brief setTurn() to the robot's heading plus an angle
-         * @param deltaTheta Angle to turn (rad), clockwise positive. the turn takes the shorter way round to the heading
+         * @brief Starts a turn in place by an angle from the robot's heading, the way its sign gives, past 180 deg too
+         * @param deltaTheta Angle to turn (rad), clockwise positive
          * @returns false if there's no pose, so the turn didn't start
          */
         bool setTurnBy(double deltaTheta);
@@ -156,10 +157,59 @@ class PathFollower {
         void sendCommand(const DriveCommand& command);
 
         /**
+         * @brief Starts a turn in place from a pose by an angle, for setTurn() and setTurnBy()
+         * @param pose the robot's pose, the turn holds its x and y
+         * @param angle angle to turn (rad), clockwise positive
+         */
+        void startTurn(const Pose& pose, double angle);
+
+        /**
          * @brief step() for a turn
          * @returns true once the turn is done
          */
         bool stepTurn();
+
+        /**
+         * @brief Prints the finished turn's size, how far it ended from its target, how far it went past it, how many
+         * times it crossed it and how long it took
+         * @param error target minus the robot's heading (rad)
+         * @param elapsed time since the turn started (s)
+         * @param timedOut true if AUTON_TURN_TIMEOUT_S ran out
+         */
+        void printTurnResult(double error, double elapsed, bool timedOut) const;
+
+        /**
+         * @brief Starts the settle on a pose, for a path that reached its end or a turn whose profile ended short
+         * @param target position to hold and heading to turn to
+         * @param nowUs the current time (us)
+         * @param alongDone true skips driving to the position along the heading
+         */
+        void startSettle(const Pose& target, int64_t nowUs, bool alongDone);
+
+        /**
+         * @brief step() once a path reaches its end: holds the position it reached the end at and turns to the end heading until the heading is within
+         * PATH_SETTLE_TOLERANCE_RAD and turning slower than PATH_SETTLE_RATE_RAD_S, or PATH_SETTLE_TIMEOUT_S runs out, the heading checks use the measured pose
+         * @param pose the robot's pose, moved forward to when the command applies
+         * @param drive the drivetrain measurements
+         * @param nowUs the current time (us)
+         * @returns true once the path is done
+         */
+        bool stepSettle(const Pose& pose, const DriveState& drive, int64_t nowUs);
+
+        /**
+         * @brief Prints the finished path's sideways rms and max off the path, how far it ended from the end point and end heading, and how long it settled
+         * @param pose the robot's pose when the path finished
+         * @param headingError end heading minus the robot's heading (rad)
+         * @param nowUs the current time (us)
+         */
+        void printPathResult(const Pose& pose, double headingError, int64_t nowUs) const;
+
+        /**
+         * @brief Updates m_turnRate from the heading change since the last call
+         * @param theta the robot's heading (rad)
+         * @param nowUs the current time (us)
+         */
+        void updateTurnRate(double theta, int64_t nowUs);
 
         MotionController& m_controller; /**< Reference to motion controller */
         SerialLink& m_link; /**< Brain link */
@@ -169,8 +219,40 @@ class PathFollower {
         ALS_Path m_straightPath; ///< path built by setStraightRelative() or setStraightAbsolute(), m_path points at it while it runs
 
         std::size_t m_currentSampleIdx = 0; /**< index of the current closest sample on the path */
+        double m_lastSearchX = 0.0; ///< x of the pose the last closest-sample search used (in)
+        double m_lastSearchY = 0.0; ///< y of the pose the last closest-sample search used (in)
+        bool m_haveLastSearch = false; ///< true once a search ran on the current path
+        double m_progressS = 0.0; ///< arc length of the closest sample when progress last grew by PATH_ABORT_PROGRESS_IN (in)
+        int64_t m_progressUs = 0; ///< when progress last grew by PATH_ABORT_PROGRESS_IN, 0 before the first step (us)
+        Pose m_kickPose{0.0, 0.0, 0.0}; ///< measured pose when the robot last moved PATH_KICK_MOVE_IN or turned PATH_KICK_TURN_RAD
+        int64_t m_kickUs = 0; ///< when m_kickPose was taken, 0 before the first step of a path (us)
         double m_distanceFromEnd = 999.0; /**< arc length to the end of the path in inches */
         bool m_isFinished = false; /**< Boolean true if end of path reached */
+        bool m_settling = false; ///< true once the path reached its end and step() turns to the end heading
+        Pose m_settleTarget{0.0, 0.0, 0.0}; ///< position the robot reached the end at and the end heading, held while settling, the heading is flipped for a reverse path
+        int64_t m_settleStartUs = 0; ///< when the settle started (us)
+        int64_t m_settlePushStartUs = 0; ///< when the settle's least push last started ramping from PATH_SETTLE_MIN_MV (us)
+        double m_settlePushSign = 0.0; ///< turning direction of the settle's push, 1 clockwise, -1 counterclockwise, 0 before the first step
+        bool m_settleTurnFlipped = false; ///< true once the settle's turning direction flipped, PATH_SETTLE_FLIP_TOLERANCE_RAD then counts as on the end heading
+        int m_settlePulses = 0; ///< pulses in the current turning direction that stopped short of the end heading
+        bool m_settlePulsed = false; ///< true while the settle coasts after a pulse under PATH_SETTLE_PULSE_RAD
+        int64_t m_settleCoastUs = 0; ///< when the settle's current coast started (us)
+        Pose m_measuredPose{0.0, 0.0, 0.0}; ///< pose from the pose source at the last readState(), before predict() moves it forward
+        int64_t m_lastAlongUs = 0; ///< when m_lastAlongLeft was measured, 0 before the settle's first step (us)
+        double m_lastAlongLeft = 0.0; ///< distance left to the end point along the end heading at the last settle step (in)
+        double m_alongSpeed = 0.0; ///< speed toward the end point along the end heading between the last two settle steps (in/s)
+        bool m_settleAlongDone = false; ///< true once the settle is within PATH_SETTLE_ALONG_TOLERANCE_IN of the end point along the end heading and stopped
+        double m_alongPushSign = 0.0; ///< direction of the settle's last push along the end heading, 1 forward, -1 back, 0 before the first push
+        int64_t m_alongPushStartUs = 0; ///< when the push along the end heading last started ramping from PATH_SETTLE_ALONG_FORWARD_MV or PATH_SETTLE_ALONG_REVERSE_MV (us)
+        int64_t m_stallStartUs = 0; ///< when the distance to the end last dropped by PATH_SETTLE_STALL_PROGRESS_IN within PATH_SETTLE_STALL_IN of the end, 0 before (us)
+        double m_stallDistance = 0.0; ///< distance to the end at m_stallStartUs (in)
+        std::array<double, 2> m_approachLeft{}; ///< distance left to the end point along the end heading on the last 2 steps within PATH_SETTLE_STALL_IN, newest first (in)
+        std::array<int64_t, 2> m_approachUs{}; ///< when each m_approachLeft was measured, 0 = not yet (us)
+        double m_approachSpeed = 0.0; ///< closing speed toward the end point along the end heading over the last 2 steps (in/s)
+        double m_trackSqSum = 0.0; ///< sum of squared sideways distances from the path over the steps before the settle (in^2)
+        double m_trackMax = 0.0; ///< largest sideways distance from the path before the settle (in)
+        std::size_t m_trackCount = 0; ///< steps summed into m_trackSqSum
+        bool m_settleCoasting = false; ///< true once the settle stopped pushing to coast into the end heading
 
         PathFlag flag = PathFlag::FORWARDS; /**< Direction config parameter */
 
@@ -182,7 +264,11 @@ class PathFollower {
         TurnProfile m_turnProfile; ///< angle turned over time
         int64_t m_turnStartUs = 0; ///< when the turn started (us), moved later by each pause so the profile resumes where it stopped
         int64_t m_turnPausedAtUs = 0; ///< when the state or pose dropped out mid-turn (us), 0 while not paused
-        double m_lastTurnTheta = 0.0; ///< heading at the last turn step (rad)
-        int64_t m_lastTurnUs = 0; ///< time of the last turn step (us), 0 before the first
-        double m_turnRate = 0.0; ///< turn rate between the last two turn steps (rad/s)
+        double m_lastTurnTheta = 0.0; ///< heading at the last turn or settle step (rad)
+        int64_t m_lastTurnUs = 0; ///< time of the last turn or settle step (us), 0 before the first
+        double m_turnRate = 0.0; ///< turn rate between the last two turn or settle steps (rad/s)
+        double m_turnSign = 0.0; ///< direction of the turn, 1 clockwise, -1 counterclockwise
+        double m_turnOvershoot = 0.0; ///< farthest the turn went past its target (rad)
+        int m_turnCrossings = 0; ///< times the heading crossed the target
+        double m_lastTurnError = 0.0; ///< target minus the heading at the last turn step (rad)
 };

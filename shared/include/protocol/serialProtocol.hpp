@@ -34,6 +34,9 @@
     #else
         #include <termios.h>
     #endif
+    #include <chrono>
+    #include <mutex>
+    #include <string>
 #endif
 
 class SerialLink;
@@ -45,8 +48,9 @@ class SerialLink;
  * and SerialLink is a friend. use SerialLink to talk to the other side
  *
  * receive() is only called by the reader and send() only by the writer. they
- * share no buffers, so the class needs no lock. midFrame() and the error
- * counters are atomic because the other thread reads them
+ * share no buffers. midFrame() and the error counters are atomic because the
+ * other thread reads them. on the Nano m_fdMutex keeps the writer off the port
+ * while the reader closes or reopens it
  */
 class SerialProtocol {
 public:
@@ -136,7 +140,8 @@ private:
      * @brief opens and configures the UART for the link
      *
      * no flow control. read() returns what is available, or waits at
-     * most 100 ms if nothing is
+     * most 100 ms if nothing is. if the device goes away (brain unplugged or
+     * powered off) the port is closed and reopened once the device is back
      *
      * @param port UART device: "/dev/ttyTHS1" for RS-485, or "/dev/ttyACM1" for the brain's USB port
      * @param baud termios speed constant, e.g. B921600
@@ -212,7 +217,7 @@ private:
     /**
      * @brief whether this side accepts a packet type
      *
-     * Brain: config and command. Nano: state and log
+     * Brain: config, command and status. Nano: state and log
      *
      * @param type header `type` field
      * @return bool true if the type is sent by the other side
@@ -255,8 +260,30 @@ private:
     #endif
 
     #ifdef __jetson_nano__
-    int m_fd = -1; ///< UART file descriptor. -1 until setUpMicrocontrollerSerial()
+    int m_fd = -1; ///< UART file descriptor. -1 until setUpMicrocontrollerSerial() or while the port is lost
     int m_deFd = -1; ///< sysfs value file of the DE GPIO. -1 = none
+    std::string m_port; ///< device path given to setUpMicrocontrollerSerial(), reopened when the port is lost
+    speed_t m_baud = DEFAULT_BAUD; ///< termios speed the port is opened with
+    std::mutex m_fdMutex; ///< held by writeBytes() and while the reader closes or reopens m_fd
+    std::chrono::steady_clock::time_point m_nextOpenTry{}; ///< earliest time readBytes() tries to reopen a lost port
+
+    /**
+     * @brief opens and configures the tty at a path
+     *
+     * @param path device path
+     * @return int file descriptor, or -1 if it couldn't be opened or configured
+     */
+    int openPort(const std::string& path);
+
+    /**
+     * @brief closes a lost port so its device number is freed, readBytes() reopens it later
+     */
+    void closePort();
+
+    /**
+     * @brief tries to reopen a lost port at m_port, then at the brain's user port in /dev/serial/by-id
+     */
+    void reopenPort();
 
     /**
      * @brief drives the transceiver direction pin

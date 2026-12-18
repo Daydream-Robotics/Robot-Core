@@ -79,6 +79,18 @@ bool tuneSpin(TuningContext& ctx);
 bool tuneImeSlip(TuningContext& ctx);
 
 /**
+ * @brief Steps the drive straight through TUNING_MOTOR_STEP_MV so the MPC motor model can be fit against command.csv.
+ *
+ * Each step starts at full voltage from rest and drives out until the parallel wheel moves TUNING_MOTOR_STEP_MAX_IN or
+ * TUNING_MOTOR_STEP_SEC is up, then drives back to where it started at the same voltage. Each leg ramps down over
+ * TUNING_MOTOR_STEP_STOP_SEC before it brakes. The robot turns back to its start heading before each step.
+ *
+ * @param ctx What the routine drives and watches.
+ * @return bool false if it stopped early.
+ */
+bool tuneMotorStep(TuningContext& ctx);
+
+/**
  * @brief Sends TUNING_LATENCY_STEPS voltage steps and times when the wheels start moving.
  *
  * After each step it brakes and drives back to the parallel wheel's reading from before the step.

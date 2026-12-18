@@ -51,6 +51,21 @@ MPCController<Drive, V, F>::Params::Params() {
     x_field_max = MPC_X_FIELD_MAX; //max allowed x position on field
     y_field_max = MPC_Y_FIELD_MAX; //max allowed y position on field
     command_delay = MPC_COMMAND_DELAY; //solve to applied (s)
+    omega_observer_gain = MPC_OMEGA_OBSERVER_GAIN; //share of each wheel speed reading the estimate takes
+    slip_forward_left = MPC_SLIP_FORWARD_LEFT; //tank drive sideways slide per sideways accel driving forward in a left turn (s)
+    slip_forward_right = MPC_SLIP_FORWARD_RIGHT; //tank drive sideways slide per sideways accel driving forward in a right turn (s)
+    slip_reverse_left = MPC_SLIP_REVERSE_LEFT; //tank drive sideways slide per sideways accel driving backward in a left turn (s)
+    slip_reverse_right = MPC_SLIP_REVERSE_RIGHT; //tank drive sideways slide per sideways accel driving backward in a right turn (s)
+    slip_rate_forward_left = MPC_SLIP_RATE_FORWARD_LEFT; //tank drive slip added per rad/s of turn rate driving forward in a left turn (s per rad/s)
+    slip_rate_forward_right = MPC_SLIP_RATE_FORWARD_RIGHT; //like slip_rate_forward_left in a right turn
+    slip_rate_reverse_left = MPC_SLIP_RATE_REVERSE_LEFT; //like slip_rate_forward_left driving backward in a left turn
+    slip_rate_reverse_right = MPC_SLIP_RATE_REVERSE_RIGHT; //like slip_rate_forward_left driving backward in a right turn
+    slide_lag_forward = MPC_SLIDE_LAG_FORWARD_S; //time constant of the tank drive's slide driving forward (s)
+    slide_lag_reverse = MPC_SLIDE_LAG_REVERSE_S; //time constant of the tank drive's slide driving backward (s)
+    friction_volts = MPC_MOTOR_FRICTION_V; //voltage the drive's friction cancels while the wheels turn
+    friction_smooth = MPC_MOTOR_FRICTION_SMOOTH_RAD_S; //group speed the friction ramps in over
+    end_theta_multiplier = MPC_END_THETA_MULT; //heading weight multiplier where the ref stopped at the path end
+    end_cross_multiplier = MPC_END_CROSS_MULT; //sideways position weight multiplier where the ref stopped at the path end
 }
 
 //reference params from the controller's model, so the two can't disagree
@@ -215,6 +230,9 @@ void MPCController<Drive, V, F>::fillDeltaBounds() {
 template<class Drive, std::size_t V, std::size_t F>
 void MPCController<Drive, V, F>::buildStageModels() {
     Eigen::Matrix<double, n_states + m_inputs, n_states + m_inputs> m_exp;
+    // tank drive slide carried from stage to stage, the first stage starts from m_slide_start
+    double slideCarry = m_slide_start;
+    bool haveSlideCarry = m_have_slide;
 
     for (std::size_t i = 0; i < F; i++) {
         //ref heading and group speeds for the stage
@@ -224,6 +242,25 @@ void MPCController<Drive, V, F>::buildStageModels() {
         Eigen::Vector3d xi = m_K_kin * w_ref;
         double vx = xi(0);
         double vy = xi(1);
+        // tank drive sideways slide over the stage: it moves toward -slip * vx * w (left positive, w counterclockwise)
+        // with time constant slideLag, outward in turns
+        // and its change per group speed, linearized about the ref and scaled by the share of the target it reaches over the step
+        double vySlip = 0.0;
+        Eigen::Matrix<double, 1, m_inputs> dVySlip = Eigen::Matrix<double, 1, m_inputs>::Zero();
+        if constexpr (!Drive::HOLONOMIC) {
+            const double slip = slipFor(vx, xi(2));
+            const double target = slideTarget(xi);
+            const double tau = slideLag(vx);
+            const auto [average, end] = slideStep(haveSlideCarry ? slideCarry : target, target, tau, m_params.h);
+            slideCarry = end;
+            haveSlideCarry = true;
+            vySlip = average;
+            const double share = tau > 0.0 ? 1.0 - tau / m_params.h * (1.0 - std::exp(-m_params.h / tau)) : 1.0;
+            // slip grows with |w| so the slide's change per turn rate is slip + slipRateFor * |w|
+            const double slipPerTurn = slip + slipRateFor(vx, xi(2)) * std::abs(xi(2));
+            dVySlip = -share * (slip * xi(2) * m_K_kin.row(0) + slipPerTurn * vx * m_K_kin.row(2));
+        }
+        vy += vySlip;
         //diff drive only: floor vx so the theta col remains nonzero (same as flooring omega_L + omega_R at 2 rad/s)
         if constexpr (!Drive::HOLONOMIC) {
             constexpr double OMEGA_SUM_EPS = 2.0;
@@ -243,7 +280,10 @@ void MPCController<Drive, V, F>::buildStageModels() {
         m_Ac.setZero();
         m_Ac(0, 2) =  c * vx + s * vy;
         m_Ac(1, 2) = -s * vx + c * vy;
-        m_Ac.template block<2, m_inputs>(0, 3) = P * m_K_kin.template topRows<2>();
+        // body speeds per group speed, the sideways row with the slide's change added
+        Eigen::Matrix<double, 2, m_inputs> bodyRows = m_K_kin.template topRows<2>();
+        bodyRows.row(1) += dVySlip;
+        m_Ac.template block<2, m_inputs>(0, 3) = P * bodyRows;
         //pose theta turns clockwise, the K rotation row is counterclockwise
         m_Ac.template block<1, m_inputs>(2, 3) = -m_K_kin.row(2);
         m_Ac.template bottomRightCorner<m_inputs, m_inputs>() = (-m_a_vec).asDiagonal();
@@ -260,6 +300,8 @@ void MPCController<Drive, V, F>::buildStageModels() {
         m_d_k[i] = m_x_ref.col(i + 1)
                  - m_A_k[i] * m_x_ref.col(i)
                  - m_B_k[i] * m_u_ref.col(i);
+        // add the slide the ref voltages give over the step
+        m_d_k[i].template head<2>() += m_params.h * P * Eigen::Vector2d(0.0, vySlip);
     }
 }
 
@@ -302,6 +344,9 @@ void MPCController<Drive, V, F>::buildReferenceStates() {
     for (std::size_t i = 0; i < F; i++) {
         m_u_ref.col(i) = ((m_x_ref.col(i + 1).template tail<m_inputs>().array()
                            - decay.array() * m_x_ref.col(i).template tail<m_inputs>().array()) / gain.array()).matrix();
+        //plus the friction voltage in the direction the group turns over the step, d_k then takes it off again
+        const VecM w_step = 0.5 * (m_x_ref.col(i).template tail<m_inputs>() + m_x_ref.col(i + 1).template tail<m_inputs>());
+        m_u_ref.col(i) += frictionVolts(w_step);
     }
 }
 
@@ -437,16 +482,33 @@ void MPCController<Drive, V, F>::assembleQP() {
     for (std::size_t i = 0; i < F; i++) {
         m_s(i * r_states + 2) = utils::wrapAngle(m_s(i * r_states + 2));
     }
+    // stages whose ref stopped at the path end weigh heading by end_theta_multiplier and sideways position by end_cross_multiplier
+    Eigen::Matrix<double, r_states*F, r_states*F> weights = m_W_four;
+    for (std::size_t i = 0; i < F; i++) {
+        const auto prev = m_z_desired.template segment<r_states>(r_states * i);
+        const auto ref = m_z_desired.template segment<r_states>(r_states * (i + 1));
+        if ((ref - prev).template head<2>().norm() > 1e-6) {
+            continue;
+        }
+        const double scale = i == F - 1 ? m_params.p_final_multiplier : 1.0;
+        // along the end heading (sin, cos) and across it (cos, -sin)
+        const Eigen::Vector2d along(std::sin(ref(2)), std::cos(ref(2)));
+        const Eigen::Vector2d across(std::cos(ref(2)), -std::sin(ref(2)));
+        const double pXy = 0.5 * (m_params.p_x + m_params.p_y);
+        weights.template block<2, 2>(r_states * i, r_states * i) =
+            scale * pXy * (along * along.transpose() + m_params.end_cross_multiplier * across * across.transpose());
+        weights(r_states * i + 2, r_states * i + 2) = scale * m_params.p_theta * m_params.end_theta_multiplier;
+    }
     //P = M^T*W_4*M (Hessian)
     Eigen::Matrix<double, r_states*F, m_inputs*V> m_W_four_M;
-    m_W_four_M.noalias() = m_W_four * m_M;
+    m_W_four_M.noalias() = weights * m_M;
     m_P.noalias() = m_M.transpose() * m_W_four_M + m_W_three;
     //regularization for stability
     m_P.diagonal().array() += 1e-2;
 
     //q = -M^T*W_4*s (linear term)
     Eigen::Matrix<double, r_states*F, 1> m_W_four_s;
-    m_W_four_s.noalias() = m_W_four * m_s;
+    m_W_four_s.noalias() = weights * m_s;
     m_q.noalias() = -m_M.transpose() * m_W_four_s;  
     //cross term so the first-move penalty measures u_0 - u_prev
     m_q.template segment<m_inputs>(0) -=
@@ -664,8 +726,18 @@ DriveCommand MPCController<Drive, V, F>::computeTrajectory(const Pose& currentPo
 
 //delay compensation: the brain's wheel speeds are drive.age old and the command applies command_delay after the solve
 template<class Drive, std::size_t V, std::size_t F>
-void MPCController<Drive, V, F>::predict(Pose& pose, DriveState& drive) const {
-    VecM omega = Eigen::Map<const VecM>(drive.omega.data());
+void MPCController<Drive, V, F>::predict(Pose& pose, DriveState& drive) {
+    VecM omega = observeOmega(Eigen::Map<const VecM>(drive.omega.data()), drive.batteryVolts);
+    // move the tank drive's slide one control step toward the slide at these wheel speeds
+    if constexpr (!Drive::HOLONOMIC) {
+        const Eigen::Vector3d xi = m_K_kin * omega;
+        const double target = slideTarget(xi);
+        m_slide_now = m_have_slide ? slideStep(m_slide_now, target, slideLag(xi(0)), m_params.h).second : target;
+        if (!m_have_slide) {
+            m_slide_start = target;
+            m_have_slide = true;
+        }
+    }
     predictState(pose, omega, drive.age, drive.batteryVolts, drive.poseAge);
     for (std::size_t j = 0; j < m_inputs; j++) {
         drive.omega[j] = omega(j);
@@ -674,24 +746,66 @@ void MPCController<Drive, V, F>::predict(Pose& pose, DriveState& drive) const {
     drive.poseAge = 0.0;
 }
 
+template<class Drive, std::size_t V, std::size_t F>
+typename MPCController<Drive, V, F>::VecM MPCController<Drive, V, F>::observeOmega(const VecM& measured, double batteryVolts) {
+    // keep the voltages sent, newest first, back to the one the drive applied over the last step
+    m_sent.push_front(m_u_prev);
+    const std::size_t delaySteps = static_cast<std::size_t>(std::lround(m_params.command_delay / m_params.h));
+    while (m_sent.size() > delaySteps + 1) {
+        m_sent.pop_back();
+    }
+
+    // if there is no estimate yet or the gain takes the whole reading use the reading
+    if (!m_have_omega_est || m_params.omega_observer_gain >= 1.0) {
+        m_omega_est = measured;
+        m_have_omega_est = true;
+        return m_omega_est;
+    }
+
+    // voltage the drive applied over the last step, capped by the battery
+    const double v_cap = batteryVolts > 0.0 ? std::min(m_params.V_max, batteryVolts) : m_params.V_max;
+    const VecM u = m_sent.back().cwiseMax(-v_cap).cwiseMin(v_cap);
+
+    // motor model step from the last estimate, friction takes its voltage off in the direction the group turns
+    const VecM decay = (-m_a_vec.array() * m_params.h).exp().matrix();
+    const VecM u_net = u - frictionVolts(m_omega_est);
+    const VecM predicted = (decay.array() * m_omega_est.array() + (1.0 - decay.array()) * (m_b_vec.array() / m_a_vec.array()) * u_net.array()).matrix();
+
+    // move the prediction toward the reading by the gain
+    m_omega_est = predicted + m_params.omega_observer_gain * (measured - predicted);
+    return m_omega_est;
+}
+
 //delay compensation for any drive: omega is age old and the command applies command_delay after the solve
 template<class Drive, std::size_t V, std::size_t F>
-void MPCController<Drive, V, F>::predictState(Pose& pose, VecM& omega, double age, double batteryVolts, double poseAge) const {
+void MPCController<Drive, V, F>::predictState(Pose& pose, VecM& omega, double age, double batteryVolts, double poseAge) {
     //longest measurement age to predict over (s)
     constexpr double MAX_AGE = 0.05;
-    //voltage the brain is applying: the last one sent, which the battery caps
+    //voltages the battery caps
     const double v_cap = batteryVolts > 0.0 ? std::min(m_params.V_max, batteryVolts) : m_params.V_max;
-    const VecM u = m_u_prev.cwiseMax(-v_cap).cwiseMin(v_cap);
-    //exact motor step over dt at a constant voltage, per group
-    auto motor = [this, &u](const VecM& w, double dt) -> VecM {
-        const VecM decay = (-m_a_vec.array() * dt).exp().matrix();
-        return (decay.array() * w.array() + (1.0 - decay.array()) * (m_b_vec.array() / m_a_vec.array()) * u.array()).matrix();
+    const auto capped = [v_cap](const VecM& u) -> VecM { return u.cwiseMax(-v_cap).cwiseMin(v_cap); };
+    //control steps in the command delay, the voltage sent k + 1 steps ago applies over step delaySteps - 1 - k of it
+    const std::size_t delaySteps = static_cast<std::size_t>(std::lround(m_params.command_delay / m_params.h));
+    //voltage sent k + 1 steps ago, the oldest kept if k is past it, m_u_prev if none were kept
+    const auto sentAgo = [this](std::size_t k) -> VecM {
+        if (m_sent.empty()) {
+            return m_u_prev;
+        }
+        return m_sent[std::min(k, m_sent.size() - 1)];
     };
-    //moves the pose over span at group speeds w, heading at the midpoint
-    auto advance = [this, &pose](const VecM& w, double span) {
+    //voltage the drive is applying now, the one sent delaySteps + 1 steps ago
+    const VecM u_applied = capped(sentAgo(delaySteps));
+    //exact motor step over dt at a constant voltage u, per group, friction from the speed at the start of the step
+    auto motor = [this](const VecM& w, const VecM& u, double dt) -> VecM {
+        const VecM decay = (-m_a_vec.array() * dt).exp().matrix();
+        const VecM u_net = u - frictionVolts(w);
+        return (decay.array() * w.array() + (1.0 - decay.array()) * (m_b_vec.array() / m_a_vec.array()) * u_net.array()).matrix();
+    };
+    //moves the pose over span at group speeds w plus a sideways slide (in/s, left positive), heading at the midpoint
+    auto advance = [this, &pose](const VecM& w, double span, double slide) {
         const Eigen::Vector3d xi = m_K_kin * w;
         const double vx = xi(0);
-        const double vy = xi(1);
+        const double vy = xi(1) + slide;
         //pose theta turns clockwise, the K rotation row is counterclockwise
         const double theta_dot = -xi(2);
         pose.theta += theta_dot * span / 2.0;
@@ -699,21 +813,62 @@ void MPCController<Drive, V, F>::predictState(Pose& pose, VecM& omega, double ag
         pose.y += (vx * std::cos(pose.theta) + vy * std::sin(pose.theta)) * span;
         pose.theta += theta_dot * span / 2.0;
     };
-    //group speeds now, then when the command applies
-    const double dt = m_params.command_delay;
+    //group speeds now, from the measured ones at the voltage being applied
     const double speedAge = std::clamp(age, 0.0, MAX_AGE);
-    const VecM w_now = motor(omega, speedAge);
-    const VecM w_end = motor(w_now, dt);
+    const VecM w_now = motor(omega, u_applied, speedAge);
     //the pose is poseAge old: move it up to now first. the speeds when it was estimated are the measured ones moved
     //forward if the pose is newer than them, or the measured ones if it's older (nothing earlier is known)
+    //a tank drive's slide over that span is the slide now
     const double poseDt = std::clamp(poseAge, 0.0, MAX_AGE);
     if (poseDt > 0.0) {
-        const VecM w_pose = motor(omega, std::max(0.0, speedAge - poseDt));
-        advance(0.5 * (w_pose + w_now), poseDt);
+        const VecM w_pose = motor(omega, u_applied, std::max(0.0, speedAge - poseDt));
+        double slide = 0.0;
+        if constexpr (!Drive::HOLONOMIC) {
+            slide = m_have_slide ? m_slide_now : slideTarget(m_K_kin * w_now);
+        }
+        advance(0.5 * (w_pose + w_now), poseDt, slide);
     }
-    //then over the command delay at the average of the two speeds
-    advance(0.5 * (w_now + w_end), dt);
-    omega = w_end;
+    //then over the command delay one control step at a time, each at the voltage sent for it, oldest first
+    //if the delay is under one step use the last voltage sent over all of it
+    //a tank drive's slide moves from m_slide_now toward the slide at each step's speeds, the slide when the command
+    //applies is kept for the solve
+    const std::size_t steps = std::max<std::size_t>(delaySteps, 1);
+    const double dt = m_params.command_delay / static_cast<double>(steps);
+    VecM w = w_now;
+    double slideNow = m_slide_now;
+    bool haveSlide = m_have_slide;
+    for (std::size_t i = 0; i < steps; i++) {
+        const VecM u = capped(delaySteps == 0 ? m_u_prev : sentAgo(delaySteps - 1 - i));
+        const VecM w_next = motor(w, u, dt);
+        const VecM w_mid = 0.5 * (w + w_next);
+        double slide = 0.0;
+        if constexpr (!Drive::HOLONOMIC) {
+            const Eigen::Vector3d xi = m_K_kin * w_mid;
+            const double target = slideTarget(xi);
+            const auto [average, end] = slideStep(haveSlide ? slideNow : target, target, slideLag(xi(0)), dt);
+            slide = average;
+            slideNow = end;
+            haveSlide = true;
+        }
+        advance(w_mid, dt, slide);
+        w = w_next;
+    }
+    if constexpr (!Drive::HOLONOMIC) {
+        m_slide_start = slideNow;
+    }
+    omega = w;
+}
+
+//keeps the voltages sent so the next step's motor model starts from them
+template<class Drive, std::size_t V, std::size_t F>
+void MPCController<Drive, V, F>::commandSent(const DriveCommand& command) {
+    if (command.input != ControlMode::INPUT_VOLTAGE) {
+        return;
+    }
+    // mV -> V
+    for (std::size_t j = 0; j < m_inputs; j++) {
+        m_u_prev(j) = command.value[j] / 1000.0;
+    }
 }
 
 //clears all dynamic data for a fresh start when the drive is stopped (chained paths use startPath(), which keeps u_prev)
@@ -732,6 +887,10 @@ void MPCController<Drive, V, F>::reset() {
     m_u_opt.setZero();
     //back to the constructor's starting voltages
     m_u_prev = Eigen::Map<const VecM>(m_params.V_applied.data());
+    // the next wheel speed reading starts a new estimate
+    m_have_omega_est = false;
+    m_sent.clear();
+    m_have_slide = false;
     m_reference.reset();
     //drop the OSQP workspace (warm start, adapted rho) so the next solve sets up fresh
     if (m_solver) {
@@ -744,10 +903,24 @@ template<class Drive, std::size_t V, std::size_t F>
 void MPCController<Drive, V, F>::startPath() {
     // last voltage sent, still applied by the drive
     const VecM uPrev = m_u_prev;
+    // the drive is still moving so keep the wheel speed estimate and the voltages sent
+    const VecM omegaEst = m_omega_est;
+    const bool haveOmegaEst = m_have_omega_est;
+    const std::deque<VecM> sent = m_sent;
+    // the robot can still be sliding so keep the slide too
+    const double slideNow = m_slide_now;
+    const double slideStart = m_slide_start;
+    const bool haveSlide = m_have_slide;
     // clear the old path's reference and warm start
     reset();
     // put the voltage back so the first move is limited from it, not from 0 V
     m_u_prev = uPrev;
+    m_omega_est = omegaEst;
+    m_have_omega_est = haveOmegaEst;
+    m_sent = sent;
+    m_slide_now = slideNow;
+    m_slide_start = slideStart;
+    m_have_slide = haveSlide;
 }
 
 template<class Drive, std::size_t V, std::size_t F>

@@ -29,7 +29,7 @@ case "${1:-}" in
         ;;
     fit)
         if [ -z "${2:-}" ]; then
-            echo "tune fit <imu_still|tracking_repeat|spin|ime_slip|latency> [closure in]"
+            echo "tune fit <imu_still|tracking_repeat|spin|ime_slip|latency|motor_step> [closure in]"
             exit 2
         fi
         shift

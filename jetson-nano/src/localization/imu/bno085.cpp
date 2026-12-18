@@ -214,7 +214,8 @@ bool BNO085::start() {
     m_haveYaw = false;
     m_errorStreak = 0;
     m_calibrationSaved = false;
-    m_calibrationSaveAttempts = 0;
+    m_saveAttempts = 0;
+    m_nextSaveCheck = 0;
 
     m_running = true;
 
@@ -394,12 +395,9 @@ void BNO085::checkSyncFaults(double seconds, uint32_t skippedNow, uint32_t clamp
 bool BNO085::resetAndConfigure() {
     using namespace std::chrono_literals;
 
-    // drain any queued boot/advertisement packets before writing the soft reset
-    Packet p;
-    for (int i = 0; i < 16 && m_running; ++i) {
-        if (!readPacket(p) || p.payload.empty()) {
-            break;
-        }
+    // drop what the chip queued before this reset, like the reset complete from its power-on boot
+    Packet stale;
+    for (int i = 0; i < NANO_IMU_DRAIN_MAX_PACKETS && m_running && readPacket(stale) && !stale.payload.empty(); ++i) {
     }
 
     // soft reset, retried for about 1s in case the chip is still booting and NAKs the write
@@ -419,13 +417,14 @@ bool BNO085::resetAndConfigure() {
         return false;
     }
 
-    // give the chip time to start resetting before polling for reset complete
-    std::this_thread::sleep_for(50ms);
+    // give the reset time to run so the wait below sees this reset's reset complete
+    std::this_thread::sleep_for(std::chrono::milliseconds(NANO_IMU_RESET_SETTLE_MS));
 
     // after booting, the chip sends its advertisement and then reset complete on the executable channel
     auto resetComplete = [](const Packet& q) {
         return q.channel == CH_EXECUTABLE && q.payload[0] == EXEC_RESET_COMPLETE;
     };
+    Packet p;
     if (!waitFor(1000, resetComplete, p)) {
         std::fprintf(stderr, "[bno085] chip didn't finish booting after reset\n");
         return false;
@@ -586,10 +585,16 @@ void BNO085::run() {
             checkSyncFaults(seconds, skippedNow, clampedNow);
 
             // the chip keeps calibration in its own flash, so the next boot starts calibrated
-            if (valid && m_cfg.saveCalibration && !m_calibrationSaved &&
-                m_calibrationSaveAttempts < MAX_CALIBRATION_SAVE_ATTEMPTS) {
-                ++m_calibrationSaveAttempts;
+            // if a save fails try again NANO_IMU_SAVE_RETRY_S later, up to NANO_IMU_SAVE_ATTEMPTS times
+            if (valid && m_cfg.saveCalibration && !m_calibrationSaved && m_saveAttempts < NANO_IMU_SAVE_ATTEMPTS &&
+                m_healthChecks >= m_nextSaveCheck) {
+                ++m_saveAttempts;
+                m_nextSaveCheck = m_healthChecks + NANO_IMU_SAVE_RETRY_S;
                 m_calibrationSaved = sendCommand(CMD_SAVE_DCD, {});
+                if (!m_calibrationSaved) {
+                    std::fprintf(stderr, "[bno085] calibration save didn't send, attempt %d of %d\n", m_saveAttempts,
+                                 NANO_IMU_SAVE_ATTEMPTS);
+                }
             }
         }
     }
@@ -603,8 +608,8 @@ void BNO085::recover() {
     }
     // headingIncrement() can't span the reset gap; re-arm calibration save after recovery
     invalidate();
+    // save the calibration again once the chip is trusted again, NANO_IMU_SAVE_ATTEMPTS still caps the run
     m_calibrationSaved = false;
-    m_calibrationSaveAttempts = 0;
 
     // reset and reconfigure, retrying up to NANO_IMU_RESET_ATTEMPTS times
     bool configured = false;
@@ -628,7 +633,6 @@ void BNO085::handlePacket(const Packet& p) {
                 }
                 invalidate();
                 m_calibrationSaved = false;
-                m_calibrationSaveAttempts = 0;
                 m_reconfigure = true;
                 std::fprintf(stderr, "[bno085] chip reset itself, reconfiguring\n");
             }
@@ -654,9 +658,16 @@ void BNO085::handlePacket(const Packet& p) {
             }
             // the only command run() sends is the calibration save, R0 (byte 5) is its status
             if (p.payload[0] == COMMAND_RESPONSE && p.payload.size() >= 6 && p.payload[2] == CMD_SAVE_DCD) {
-                if (p.payload[5] != 0) {
+                if (p.payload[5] == 0) {
+                    std::fprintf(stderr, "[bno085] calibration saved to flash, attempt %d of %d\n", m_saveAttempts,
+                                 NANO_IMU_SAVE_ATTEMPTS);
+                }
+                else {
+                    // if the chip refused the save let run() try again
                     m_calibrationSaved = false;
-                    std::fprintf(stderr, "[bno085] calibration save failed, status %u\n", p.payload[5]);
+                    std::fprintf(stderr, "[bno085] calibration save failed, status %u, attempt %d of %d%s\n", p.payload[5],
+                                 m_saveAttempts, NANO_IMU_SAVE_ATTEMPTS,
+                                 m_saveAttempts < NANO_IMU_SAVE_ATTEMPTS ? ", trying again" : ", giving up");
                 }
             }
             break;
@@ -948,8 +959,9 @@ bool BNO085::readPacket(Packet& out) {
     if (read(m_fd, buf.data(), len) != static_cast<ssize_t>(len)) {
         return false;
     }
-    // reject header mismatch or unexpected continuation so mid-transfer truncations aren't parsed as fresh reports
-    if (buf[0] != header[0] || buf[1] != header[1] || buf[2] != header[2] || continuation) {
+    // if the first header was a continuation or the channel changed this isn't the start of a fresh packet, so drop it
+    // the second read's header has the continuation bit set by the chip, so its length bytes aren't compared
+    if (buf[2] != header[2] || continuation) {
         return false;
     }
     out.channel = buf[2];

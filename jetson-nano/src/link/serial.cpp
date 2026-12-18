@@ -213,6 +213,20 @@ void SerialLink::onSample(std::function<void(const Sample&)> callback) {
     m_callbacks.push_back(std::move(callback));
 }
 
+void SerialLink::setStatusSource(std::function<packets::NanoStatus()> source) {
+    // wait for the writer to finish the old source, then replace it
+    std::lock_guard<std::mutex> lock(m_statusMutex);
+    m_statusSource = std::move(source);
+}
+
+std::vector<SerialLink::SentCommand> SerialLink::takeSentCommands() {
+    // lock and move out every command kept so far
+    std::lock_guard<std::mutex> lock(m_sentMutex);
+    std::vector<SentCommand> sent(std::make_move_iterator(m_sent.begin()), std::make_move_iterator(m_sent.end()));
+    m_sent.clear();
+    return sent;
+}
+
 std::optional<SerialLink::Sample> SerialLink::latestSample() const {
     // lock and return a copy of the latest Sample, or nullopt if there's none yet
     std::lock_guard<std::mutex> lock(m_sampleMutex);
@@ -303,6 +317,7 @@ void SerialLink::writerLoop() {
 
         // build the command payload in buf
         packets::PayloadWriter out{buf};
+        SentCommand sent;
         {
             // lock the mailbox and copy the fixed part from it
             std::lock_guard<std::mutex> lock(m_commandMutex);
@@ -315,11 +330,35 @@ void SerialLink::writerLoop() {
             for (const packets::GroupCmd& cmd : m_groupCmds) {
                 out.put(cmd);
             }
+            sent.groups = m_groupCmds;
         }
         // store when the command starts going out (t0 for time sync), by cmdSeq
-        m_cmdSentUs[m_cmdSeq % CMD_TIMES_SIZE] = nowUs();
+        sent.tUs = nowUs();
+        sent.cmdSeq = m_cmdSeq;
+        m_cmdSentUs[m_cmdSeq % CMD_TIMES_SIZE] = sent.tUs;
         // send the command
         m_serial.send(packets::COMMAND, out);
+
+        // if a status source is set and NANO_STATUS_PERIOD_MS passed send a status right after the command
+        const Clock::time_point now = Clock::now();
+        if (now - m_lastStatusSent >= std::chrono::milliseconds(NANO_STATUS_PERIOD_MS)) {
+            // hold the lock while the source runs
+            std::lock_guard<std::mutex> lock(m_statusMutex);
+            if (m_statusSource) {
+                const packets::NanoStatus status = m_statusSource();
+                m_serial.send(packets::STATUS, &status, static_cast<uint16_t>(sizeof(status)));
+                m_lastStatusSent = now;
+            }
+        }
+
+        // keep it for takeSentCommands(), if nobody takes them drop the oldest
+        {
+            std::lock_guard<std::mutex> lock(m_sentMutex);
+            m_sent.push_back(std::move(sent));
+            if (m_sent.size() > SENT_COMMANDS_MAX) {
+                m_sent.pop_front();
+            }
+        }
     }
 }
 

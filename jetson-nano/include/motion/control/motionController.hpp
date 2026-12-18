@@ -83,11 +83,22 @@ class MotionController {
          * @brief moves the measured pose and wheel speeds forward to when the next command will apply
          * @param pose robot pose, advanced in place
          * @param drive drivetrain measurements, advanced in place (age and poseAge become 0)
-         * @note optional for child classes: by default the measurements are used as they are
+         * @note optional for child classes: by default the measurements are used as they are.
+         * call it once per control step, a child class can keep an estimate across calls
          */
-        virtual void predict(Pose& pose, DriveState& drive) const {
+        virtual void predict(Pose& pose, DriveState& drive) {
             (void)pose;
             (void)drive;
+        }
+
+        /**
+         * @brief tells the controller the command the drive was sent this step, which can differ from the one it computed
+         * @param command command sent to the drive groups
+         * @note optional for child classes: by default it does nothing. call it after every drive command and before the
+         * next predict()
+         */
+        virtual void commandSent(const DriveCommand& command) {
+            (void)command;
         }
 
         /**
@@ -102,5 +113,13 @@ class MotionController {
          */
         virtual void startPath() {
             reset();
+        }
+
+        /**
+         * @brief sets the Coulomb/kinetic friction voltage used by the motor model (V)
+         * @param volts friction voltage (V)
+         */
+        virtual void setFrictionVolts(double volts) {
+            (void)volts;
         }
 };

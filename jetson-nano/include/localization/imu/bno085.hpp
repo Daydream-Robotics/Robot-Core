@@ -311,8 +311,9 @@ private:
     int64_t m_lastReportUs{0}; // when the last heading report was read, for the timeout
     int m_reportsSinceCheck{0};
     int m_errorStreak{0};
-    bool m_calibrationSaved{false}; // true once a save was sent this run
-    int m_calibrationSaveAttempts{0}; // save attempts since start() or last reset
+    bool m_calibrationSaved{false}; // true once a save was sent this run and the chip didn't refuse it
+    int m_saveAttempts{0}; ///< calibration saves sent this run
+    int m_nextSaveCheck{0}; ///< health check count at which the next calibration save can be sent
     bool m_reconfigure{false}; // the chip reset itself and needs its reports enabled again
 
 

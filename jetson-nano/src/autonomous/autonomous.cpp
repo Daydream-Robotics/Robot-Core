@@ -137,7 +137,8 @@ bool Autonomous::holdUntil(const std::function<bool()>& done, int timeoutMs, con
 bool Autonomous::runStep(const AutonStep& s) {
     // a move waits for the move before it
     const bool isMove = s.type == AutonStep::Type::PATH || s.type == AutonStep::Type::STRAIGHT_RELATIVE ||
-                        s.type == AutonStep::Type::STRAIGHT_ABSOLUTE || s.type == AutonStep::Type::TURN || s.type == AutonStep::Type::MEASURE_TRACK_WIDTH;
+                        s.type == AutonStep::Type::STRAIGHT_ABSOLUTE || s.type == AutonStep::Type::TURN || s.type == AutonStep::Type::TURN_BY ||
+                        s.type == AutonStep::Type::MEASURE_TRACK_WIDTH;
     if (isMove && !waitForMove()) {
         return false;
     }
@@ -203,6 +204,17 @@ bool Autonomous::runStep(const AutonStep& s) {
                 }
             }
             std::cerr << "Turn to " << s.value << " deg started\n";
+            return startMove("Turn", s.async);
+        case AutonStep::Type::TURN_BY:
+            // if there's no pose yet hold until there is one
+            while (!m_pathFollower.setTurnBy(s.value * M_PI / 180.0)) {
+                m_pathFollower.stop();
+                tick();
+                if (autonOver()) {
+                    return false;
+                }
+            }
+            std::cerr << "Turn by " << s.value << " deg started\n";
             return startMove("Turn", s.async);
         case AutonStep::Type::WAIT_UNTIL_DONE:
             return waitForMove();

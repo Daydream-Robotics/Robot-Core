@@ -18,6 +18,7 @@ Claw::Claw(
 
 void Claw::initialize() {
     m_motor.set_brake_mode(pros::E_MOTOR_BRAKE_BRAKE);
+    m_motor.set_current_limit(CLAW_CURRENT_LIMIT_MA);
     set(Direction::Stopped);
 }
 
@@ -51,6 +52,8 @@ void Claw::set(Direction direction) {
         std::lock_guard<pros::Mutex> lock(m_directionMutex);
         m_direction = direction;
     }
+    // if it spins out give it the out current limit, otherwise the normal one
+    m_motor.set_current_limit(direction == Direction::Out ? CLAW_OUT_CURRENT_LIMIT_MA : CLAW_CURRENT_LIMIT_MA);
     switch (direction) {
         case Direction::In:
             m_motor.move_voltage(CLAW_MV);

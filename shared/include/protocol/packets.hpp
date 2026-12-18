@@ -38,7 +38,8 @@ namespace packets {
         CONFIG = 0, ///< nano → brain. sent instead of command until the config is applied
         STATE = 1, ///< brain → nano. sent every tick. once it finishes sending, the nano may reply
         COMMAND = 2, ///< nano → brain. the reply to every state
-        LOG = 3 ///< brain → nano. logging text only, at most one per tick, before state
+        LOG = 3, ///< brain → nano. logging text only, at most one per tick, before state
+        STATUS = 4 ///< nano → brain. Nano readiness for the brain's screen, right after a command every NANO_STATUS_PERIOD_MS
     };
 
     /// @brief GroupCmd::mode. the meaning of GroupCmd::value and ::aux depends on the mode
@@ -98,6 +99,14 @@ namespace packets {
         constexpr uint8_t CONTROLLER = 1 << 5; ///< master controller connected
         constexpr uint8_t NO_EXPANDER = 1 << 6; ///< ADI expander configured but not detected
         constexpr uint8_t BOOTED = 1 << 7; ///< brain program just started. set until its first valid command
+    }
+
+    /// @brief bits of NanoStatus::flags
+    namespace nanoStatus {
+        constexpr uint8_t IMU_STARTED = 1 << 0; ///< the BNO085 started and sent heading reports in the last second
+        constexpr uint8_t IMU_VALID = 1 << 1; ///< the BNO085's heading is trusted (accuracy reached NANO_IMU_ACCURACY_TRUSTED)
+        constexpr uint8_t IMU_FAILED = 1 << 2; ///< the NANO_IMU_START_TRIES start tries are over and the BNO085 isn't reporting, it didn't start or it stopped later, the Nano runs without it
+        constexpr uint8_t EKF_READY = 1 << 3; ///< main_ekf_ has a fresh pose for the MPC
     }
 
     /// @brief bits of GroupState::flags and RotationState::flags
@@ -194,12 +203,19 @@ namespace packets {
         int16_t aux; ///< max rpm in position mode. unused otherwise
         float value; ///< see GroupMode
     };
+
+    /// @brief status payload (2 bytes). what the Nano has ready, shown on the brain's screen
+    struct NanoStatus {
+        uint8_t flags; ///< nanoStatus:: bits
+        uint8_t imuAccuracy; ///< BNO085 game rotation vector accuracy, 0 unreliable to 3 high
+    };
     #pragma pack(pop)
 
     // layout checks: fail the build if packing or a field type changes a wire size
     static_assert(sizeof(ConfigFixed) == 13 && sizeof(GroupCfg) == 11 && sizeof(RotationCfg) == 2);
     static_assert(sizeof(StateFixed) == 31 && sizeof(GroupState) == 13 && sizeof(RotationState) == 5);
     static_assert(sizeof(CommandFixed) == 17 && sizeof(GroupCmd) == 7);
+    static_assert(sizeof(NanoStatus) == 2);
     static_assert(sizeof(float) == 4, "float fields must be IEEE-754 binary32");
 
     /**
@@ -261,6 +277,8 @@ namespace packets {
                 return size >= commandSize(1)   && size <= commandSize(MAX_GROUPS);
             case LOG: // 1 level byte + 1–MAX_LOG_TEXT text bytes
                 return size >= 2 && size <= 1 + MAX_LOG_TEXT;
+            case STATUS: // fixed size
+                return size == sizeof(NanoStatus);
             default:
                 return false;
         }
@@ -301,6 +319,9 @@ namespace packets {
                 return appliedGroups == 0 || size == commandSize(appliedGroups);
             case LOG:
                 // 1 level byte + text of any length. sizeInRange() already bounded it to MAX_LOG_TEXT
+                return true;
+            case STATUS:
+                // sizeInRange() already checked the one legal size
                 return true;
             default:
                 return false;

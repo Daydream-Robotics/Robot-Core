@@ -95,8 +95,10 @@ int main() {
             continue;
         }
 
-        // tracking wheels: angle turned since the base times the wheel radius gives inches rolled
-        const double par = (sample->wheelRad[ODOM_PAR_WHEEL] - base->wheelRad[ODOM_PAR_WHEEL]) * diameters[0] / 2.0;
+        // tracking wheels: angle turned since the base times the wheel radius gives inches rolled, the parallel wheel
+        // uses PARALLEL_TRACKING_WHEEL_DIAMETER_BACK if it's behind the base
+        const double parRad = sample->wheelRad[ODOM_PAR_WHEEL] - base->wheelRad[ODOM_PAR_WHEEL];
+        const double par = parRad * (parRad >= 0.0 ? diameters[0] : PARALLEL_TRACKING_WHEEL_DIAMETER_BACK) / 2.0;
         const double perp = (sample->wheelRad[ODOM_PERP_WHEEL] - base->wheelRad[ODOM_PERP_WHEEL]) * diameters[1] / 2.0;
 
         // drive sides: motor shaft angle turned since the base times imeInPerRad gives inches of wheel travel

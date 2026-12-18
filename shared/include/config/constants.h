@@ -23,7 +23,8 @@ constexpr int RIGHT_DISTANCE_PORT = 9;
 /* - - - - - - - - - - - - - - [ODOMETRY] - - - - - - - - - - - - - - */
 
 // diameter of tracking wheels in inches
-constexpr double PARALLEL_TRACKING_WHEEL_DIAMETER = 2.0114; // 4 pushes along 96 in read 97.32 in at 2.03895 (15 in bot 2026-12-14)
+constexpr double PARALLEL_TRACKING_WHEEL_DIAMETER = 2.0086; // rolling forward, new wheel, 3 forward pushes along 96 in read 96.39 in at 2.0167 (15 in bot 2026-12-14)
+constexpr double PARALLEL_TRACKING_WHEEL_DIAMETER_BACK = 1.9840; // rolling backward, pushes read 0.94% more backward than forward, 3 tracking_repeat runs at 1.9820 read +0.10, -0.47, -0.54 in off the closure, mean 0.10% of the back travel too far forward (15 in bot 2026-12-14)
 constexpr double PERPENDICULAR_TRACKING_WHEEL_DIAMETER = 2.0104; // 2 sideways pushes along 96 in read 97.54 in at 2.0425 (15 in bot 2026-12-14)
 
 // distance from tracking center to wheels
@@ -40,8 +41,11 @@ constexpr double TRACK_WIDTH = 11.56; // drive wheel track width (in), also used
 
 constexpr int DEADZONE = 2;
 // current limit on every drive motor (mA), 2500 is the motor's max
-// with more than 8 motors VEXos lowers every motor's cap, lower limits here give the unlimited motors like the claw more
-constexpr int DRIVE_CURRENT_LIMIT_MA = 1500;
+// with more than 8 motors VEXos lowers every motor's cap, lower limits here give the unlimited motors like the cascade more
+// the 15 in bot reached about 34 rad/s at the wheel on 12 V at 1500, 34-38 at 2000 (2026-12-14)
+constexpr int DRIVE_CURRENT_LIMIT_MA = 2500;
+constexpr int DRIVE_LCD_LINE = 1; // brain screen line for the left drive motors' faults and temperatures, the right ones go on the next line
+constexpr uint32_t DRIVE_LCD_MS = 250; // minimum period between drive LCD prints (ms)
 
 /* - - - - - - - - - - - - - - [CASCADE] - - - - - - - - - - - - - - */
 
@@ -72,13 +76,15 @@ constexpr int TOGGLE_TAP_MS = 250; // a press released before this is a tap turn
 constexpr int TOGGLE_LCD_LINE = 5; // brain screen line for toggle fault messages
 constexpr uint32_t TOGGLE_LCD_MS = 100; // minimum period between toggle LCD prints (ms)
 constexpr int TOGGLE_LOOP_MS = 10; // control loop period (ms)
-constexpr int TOGGLE_CURRENT_LIMIT_MA = 1200; // current limit on the toggle motor (mA), 2500 is the motor's max, lower gives the claw more
+constexpr int TOGGLE_CURRENT_LIMIT_MA = 1200; // current limit on the toggle motor (mA), 2500 is the motor's max, lower gives the cascade more
 
 /* - - - - - - - - - - - - - - [CLAW] - - - - - - - - - - - - - - */
 
 constexpr int CLAW_MV = 12000; // voltage while in or out is held (mV)
 constexpr int CLAW_IDLE_MV = 3000; // voltage pulling in during driver control while neither button is held (mV)
 constexpr int CLAW_LOOP_MS = 10; // control loop period (ms)
+constexpr int CLAW_CURRENT_LIMIT_MA = 1500; // current limit on the claw motor (mA) while not spinning out, 2500 is the motor's max, lower gives the drive and cascade more
+constexpr int CLAW_OUT_CURRENT_LIMIT_MA = 2500; // current limit on the claw motor while spinning out (mA), driver control and auton
 
 /* - - - - - - - - - - - - - - [GENERAL] - - - - - - - - - - - - - - */
 
@@ -126,15 +132,28 @@ constexpr int NANO_IMU_MAX_EXTRAPOLATE_US = 15000; // minimum extrapolation wind
 constexpr double NANO_IMU_MIN_EXTRAPOLATE_SPAN = 0.5; // shortest span thetaAt() takes the extrapolation rate over, in report periods. closer samples would multiply a tiny step many times
 constexpr unsigned NANO_IMU_ACCURACY_TRUSTED = 2; // report accuracy needed for valid data (0 unreliable, 1 low, 2 medium, 3 high)
 constexpr bool NANO_IMU_SAVE_CALIBRATION = true; // save the chip's calibration to its own flash once it's trusted
+constexpr int NANO_IMU_SAVE_ATTEMPTS = 3; // calibration saves tried per run before giving up
+constexpr int NANO_IMU_SAVE_RETRY_S = 10; // wait between calibration save attempts (s)
+constexpr int NANO_IMU_DRAIN_MAX_PACKETS = 32; // most queued packets read and dropped before a soft reset
+constexpr int NANO_IMU_RESET_SETTLE_MS = 50; // wait after sending the soft reset before looking for its reset complete (ms), the first boot's reset complete answered the wait before the reset ran and the calibration setup and save then failed (2026-12-15)
 
 /* - - - - - - - - - - - - - - [PATH FOLLOWING] - - - - - - - - - - - - - - */
 constexpr double PATH_SEARCH_AHEAD = 6.0; // in, how far past the last progress the closest-point search looks
+constexpr double PATH_KICK_S = 0.2; // a path's robot counts as stuck once its measured pose hasn't moved PATH_KICK_MOVE_IN or turned PATH_KICK_TURN_RAD for this long (s)
+constexpr double PATH_KICK_MOVE_IN = 0.15; // least move that counts as not stuck for PATH_KICK_S (in)
+constexpr double PATH_KICK_TURN_RAD = 0.02; // least turn that counts as not stuck for PATH_KICK_S (rad, about 1.1 deg)
+constexpr double PATH_KICK_MV = 2600.0; // a stuck tank drive's MPC command is scaled up so its larger side gets at least this, growing by PATH_SETTLE_RAMP_MV_PER_S (mV), the 15 in bot sat at -1.1 / +2.1 V in a 2.6 in hook and breaks free at 2300-2900 (2026-12-15)
+constexpr double PATH_ABORT_S = 1.5; // a path stops if its progress doesn't grow by PATH_ABORT_PROGRESS_IN for this long before the end settle (s), the 15 in bot sat 8 s below breakaway voltage in a 2.6 in hook (2026-12-14)
+constexpr double PATH_ABORT_PROGRESS_IN = 0.5; // least growth in progress along the path that counts as moving for PATH_ABORT_S (in)
+constexpr double PATH_SEARCH_MARGIN_IN = 1.0; // the search also looks no further than the robot moved since the last step plus this (in), the 15 in bot's search jumped 11.7 in across a hook tip in 2 steps on the sharp curves path (2026-12-14)
 
 /* - - - - - - - - - - - - - - [NANO] - - - - - - - - - - - - - - */
 // brain <-> Nano link and Nano program settings, used by both sides. the link hardware isn't confirmed yet (docs/SERIAL_PROTOCOL_INTEGRATION_STATUS.md)
 
 constexpr bool NANO_LINK_USE_USB = true; // true: brain USB port, false: RS-485
 constexpr const char* NANO_LINK_DEVICE = "/dev/ttyACM1"; // brain USB port, or the RS-485 UART
+constexpr const char* NANO_LINK_BY_ID_MATCH = "V5"; // if NANO_LINK_DEVICE can't be reopened, the link opens the /dev/serial/by-id entry with this in its name that ends in -if02 (the brain's user port)
+constexpr int NANO_LINK_REOPEN_MS = 200; // wait between tries to reopen the link port after the brain went away (ms)
 constexpr int NANO_LINK_BAUD = 921600; // RS-485 baud, ignored over USB
 constexpr int NANO_DE_GPIO = -1; // sysfs GPIO for the RS-485 DE and /RE pins, -1 = none
 constexpr const char* NANO_PATH_FILE = "path.jerryio.txt"; // JerryIO path file, relative to where the program runs
@@ -143,6 +162,13 @@ constexpr int NANO_IMU_START_TRIES = 5; // tries to start the IMU (on its own th
 constexpr int BRAIN_LINK_PORT = 0; // brain smart port of the RS-485 link, ignored over USB. not confirmed yet
 constexpr int BRAIN_ROTATION_DATA_RATE_MS = 5; // tracking wheel rotation sensors refresh this often, under the link's 10 ms so every state has a new reading (ms)
 
+// Nano status on the brain's screen (STATUS packet, v5-brain/src/link/nanoStatusScreen.cpp)
+constexpr int NANO_STATUS_PERIOD_MS = 250; // the Nano sends a status right after a command at most this often (ms)
+constexpr int NANO_STATUS_TIMEOUT_MS = 1000; // if nothing comes from the Nano for this long the brain shows the link lost and the IMU and EKF unknown (ms)
+constexpr int NANO_STATUS_LCD_MS = 250; // the brain redraws the status lines this often (ms)
+constexpr int NANO_STATUS_LCD_LINE = 0; // brain screen line for the link and EKF status
+constexpr int NANO_STATUS_IMU_LCD_LINE = 3; // brain screen line for the IMU status, the "Nano link failed to open" line, which is only drawn when the status isn't
+
 /* - - - - - - - - - - - - - - [MPC] - - - - - - - - - - - - - - */
 // used by the Nano's MPC. wheel size, track width and gear ratio come from [ROBOT DIMS]. tuning notes in docs/MPC_DOCS.md
 
@@ -150,44 +176,93 @@ constexpr int BRAIN_ROTATION_DATA_RATE_MS = 5; // tracking wheel rotation sensor
 constexpr std::size_t MPC_PREDICTION_HORIZON = 15; // F, steps
 constexpr std::size_t MPC_CONTROL_HORIZON = 15; // V, steps
 constexpr double MPC_SAMPLE_PERIOD = 0.02; // control step (s)
-constexpr double MPC_COMMAND_DELAY = 0.01; // s from solving to the brain applying the command (it goes out with the next state)
+constexpr double MPC_COMMAND_DELAY = 0.10; // s from solving to the motors responding, motor_step fits about 50-60 ms plus the brain's speed reading lagging the IMEs, sim of the sharp curves run matched at about 90, smooth S with slip tracked best in sim at 0.10 (15 in bot 2026-12-14, retune after #314)
+constexpr double MPC_OMEGA_OBSERVER_GAIN = 0.25; // share of each wheel speed reading the MPC's estimate takes, the rest is the motor model's step from the voltages sent, 1 uses the readings as they are. the gentle S tracked the same at 0.25 and 1 (15 in bot 2026-12-14)
 
 // motor model at the wheel: omega_dot = -a*omega + b*V
 // a doesn't depend on the gear ratio, b scales with it (identifyMotorModel fits b on motor speed * gear ratio)
 // fit on the 450 rpm diff / H drive bot
-constexpr double MPC_MOTOR_A = 9.1; // motor time-constant (1/s)
-constexpr double MPC_MOTOR_B = 41.0; // motor gain constant (rad/s^2 per V)
+// motor_step fits A and B with its own dead time, which is the motor's and not MPC_COMMAND_DELAY (15 in bot 2026-12-14, 2-8 V)
+// the fits below searched dead times only up to 50 ms and the friction fit ended at 48 ms, refit with EKF_CALIB_MOTOR_DEAD_MAX_SEC
+// dead 10 ms: A 6.3, B 23.5 / 30 ms: A 7.1, B 26.3 / 50 ms: A 8.1, B 29.7 / 70 ms: A 9.5, B 34.5 (without friction)
+// with friction the 2-8 V steps fit 0.70 V on both runs, A 6.8 B 29.1 at 48 ms dead and A 4.8 B 21.4 at 16 ms, rms 1.13-1.21 rad/s against 1.64-1.70 without
+constexpr double MPC_MOTOR_A = 6.8; // motor time-constant (1/s), 147 ms, the 48 ms dead time fit with MPC_MOTOR_FRICTION_V
+constexpr double MPC_MOTOR_FRICTION_V = 0.7; // voltage the drive's friction cancels while the wheels turn (V), the MPC adds it in the direction each group's ref speed turns, the 15 in bot needs 2.3-2.9 V to start from rest (2026-12-15). motor_step fits it as voltage taken off the command, the MPC uses this * tanh(group speed / MPC_MOTOR_FRICTION_SMOOTH_RAD_S), which also slows the wheels while they coast at 0 V
+constexpr double MPC_MOTOR_FRICTION_SMOOTH_RAD_S = 1.0; // the MPC's friction voltage follows tanh(group speed / this) so it doesn't jump at 0 (rad/s)
+constexpr double MPC_MOTOR_B = 29.1; // motor gain constant (rad/s^2 per V), 4.3 rad/s per V steady above the friction, fit at a 1500 mA current limit where 12 V only reached about 30 rad/s on the ground, DRIVE_CURRENT_LIMIT_MA is 2500 now
 
 // reference generation
-constexpr double MPC_A_MAX = 85.0; // max accel/decel of the reference (in/s^2)
-constexpr double MPC_REF_MAX_LAG_IN = 1.0; // robot more than this far behind the reference: move the trajectory clock back so the plan is only this far ahead (in)
+constexpr double MPC_A_MAX = 80.0; // max accel/decel of the reference (in/s^2)
+constexpr double MPC_REF_WHEEL_FRAC = 0.76; // the reference plans each group up to this fraction of MPC_REF_WHEEL_TOP_RAD_S, the rest is left for steering
+constexpr double MPC_REF_WHEEL_TOP_RAD_S = 41.0; // top speed a drive group reaches on the ground at 12 V (rad/s), the motor model fits up to about 8.5 V then flattens to 40-43, the model's 51 made the reference plan 39 and the outer group sat at 11.3 V and 30 rad/s on a curve exit (15 in bot 2026-12-15)
+constexpr double MPC_REF_MAX_LAG_IN = 1.5; // robot more than this far behind the reference: move the trajectory clock back so the plan is only this far ahead (in), at 1.0 the 15 in bot froze 3 in off a reverse 2.6 in hook with heading and position pulling against each other, sim at 2.0 made reverse ends worse (2026-12-15)
 constexpr double MPC_REF_REPLAN_DV = 15.0; // planned speed this far above the measured speed: replan from the robot's speed (in/s)
-constexpr double MPC_A_LAT_MAX = 80.0; // max sideways accel in corners (in/s^2), every drive and heading mode: caps corner speed at sqrt(a_lat / curvature)
+// the 15 in bot slides about 5x as far in forward left turns as in forward right turns whichever curve comes first, backward the two sides are closer and right turns slid more at higher turn rates (2026-12-15)
+constexpr double MPC_SLIP_FORWARD_LEFT = 0.10; // tank drive sideways slide the MPC predicts driving forward in a left turn (s): outward speed (in/s) per in/s^2 of sideways accel, omni wheels, tight S and mirror fit 0.104-0.109 (15 in bot 2026-12-15)
+constexpr double MPC_SLIP_FORWARD_RIGHT = 0.04; // tank drive sideways slide the MPC predicts driving forward in a right turn (s), first curves fit 0.005-0.027 but the mirrored S's last curve fit 0.021-0.055 over 5 runs and at 0.02 it ended 0.7-1.5 in outward (15 in bot 2026-12-15)
+constexpr double MPC_SLIP_REVERSE_LEFT = 0.18; // tank drive sideways slide the MPC predicts driving backward in a left turn (counterclockwise) (s), 13 tight S runs fit 0.190 +- 0.019, the last 4 0.176 (15 in bot 2026-12-15)
+constexpr double MPC_SLIP_RATE_FORWARD_LEFT = 0.0; // tank drive slip the MPC adds per rad/s of turn rate driving forward in a left turn (s per rad/s), each MPC_SLIP_* plus this * |turn rate| is the slip, at 0.065 with no constant part it predicted half the slide at the slow end of the tight S's last curve and ended 1.1-1.7 in outward (15 in bot 2026-12-15)
+constexpr double MPC_SLIP_RATE_FORWARD_RIGHT = 0.0; // like MPC_SLIP_RATE_FORWARD_LEFT in a right turn (s per rad/s)
+constexpr double MPC_SLIP_RATE_REVERSE_LEFT = 0.0; // like MPC_SLIP_RATE_FORWARD_LEFT driving backward in a left turn (s per rad/s), slip growing with turn rate didn't fit backward better than MPC_SLIP_REVERSE_LEFT alone (2026-12-15)
+constexpr double MPC_SLIP_RATE_REVERSE_RIGHT = 0.0; // like MPC_SLIP_RATE_REVERSE_LEFT in a right turn (s per rad/s)
+constexpr double MPC_SLIDE_LAG_FORWARD_S = 0.0; // time constant the MPC's predicted slide follows the slip term with driving forward (s), 17 tight S runs fit 0.08-0.13 but at 0.07 the 15 in bot turned 4-6 deg past the path heading in the last curve and ended 0.9-1.5 in outward (2026-12-15)
+constexpr double MPC_SLIDE_LAG_REVERSE_S = 0.05; // time constant the MPC's predicted slide follows the slip term with driving backward (s), fits 0.07-0.10 and cut the reverse slide's rms 26-35 percent against no lag, at 0.08 sim ended 1.1 in off if the robot's lag was half (15 in bot 2026-12-15)
+constexpr double MPC_SLIP_REVERSE_RIGHT = 0.14; // tank drive sideways slide the MPC predicts driving backward in a right turn (clockwise) (s), 13 tight S runs fit 0.098 +- 0.036 but 0.138 and 0.203 at 2.2-2.5 rad/s, the last 4 0.139 (15 in bot 2026-12-15)
+constexpr double MPC_A_LAT_MAX = 34.0; // max sideways accel in corners (in/s^2), every drive and heading mode: caps corner speed at sqrt(a_lat / curvature). at 80 the 15 in bot slid about 4 in wide on a 20 in radius at 39 in/s (2026-12-14), at 40 it pulled 47-64 in/s^2 while tracking and lost grip above about 50 on a 15 in radius, 34 costs about 0.1 s per path in sim (2026-12-15)
 
 // cost weights
-constexpr double MPC_P_X = 300.0; // output weight for x
-constexpr double MPC_P_Y = 300.0; // output weight for y
-constexpr double MPC_P_THETA = 60.0; // output weight for theta
-constexpr double MPC_Q_U = 0.1; // input change penalty
+constexpr double MPC_P_X = 150.0; // output weight for x, field frame so keep it equal to MPC_P_Y
+constexpr double MPC_P_Y = 150.0; // output weight for y
+constexpr double MPC_P_THETA = 2500.0; // output weight for theta, 10 deg off costs about as much as 0.7 in off
+constexpr double MPC_Q_U = 5.0; // input change penalty
 constexpr double MPC_Q_ZERO_MULT = 2.0; // multiplier for the first input change penalty
 constexpr double MPC_Q_FINAL_MULT = 1.0; // multiplier for the last input change penalty
 constexpr double MPC_P_FINAL_MULT = 20.0; // multiplier for the last output weight
+constexpr double MPC_END_THETA_MULT = 5.0; // heading weight multiplier for stages whose ref stopped at the path end, 20 made the commands chatter 4x in sim
+constexpr double MPC_END_CROSS_MULT = 0.5; // multiplier for the position weight across the end heading for stages whose ref stopped at the path end, at 0.2 the 15 in bot straightened in the last 3 in and ended 0.5-1.3 in to the side (2026-12-14), at 1.0 reverse ends hooked 5-17 deg off the end heading for 0-0.35 in less side error (2026-12-15)
 
 // limits
 constexpr double MPC_V_MAX = 12.0; // max drive voltage (V)
-constexpr double MPC_DELTA_U_MAX = 8.0; // max voltage increase per step (V)
-constexpr double MPC_DELTA_U_MIN = -8.0; // max voltage decrease per step (V)
+constexpr double MPC_DELTA_U_MAX = 2.0; // max voltage increase per step (V)
+constexpr double MPC_DELTA_U_MIN = -2.0; // max voltage decrease per step (V)
 constexpr double MPC_X_FIELD_MAX = 200.0; // max |x| from field center (in), past the 72in field edge so the bound stays inactive
 constexpr double MPC_Y_FIELD_MAX = 200.0; // max |y| from field center (in), past the 72in field edge so the bound stays inactive
-constexpr double MPC_OMEGA_WHEEL_MAX = 100.0; // max wheel speed (rad/s)
+constexpr double MPC_OMEGA_WHEEL_MAX = 45.0; // max wheel speed (rad/s), hard constraint, above the 42 measured at 12 V and under the 47.1 free speed of a 450 rpm wheel
 
 /* - - - - - - - - - - - - - - [AUTON] - - - - - - - - - - - - - - */
 // turns in place (PathFollower::setTurn) and straights (PathFollower::setStraight) on the Nano
-constexpr double AUTON_TURN_OMEGA_MAX = 8.0; // fastest turn rate of the turn profile (rad/s)
-constexpr double AUTON_TURN_ALPHA_MAX = 16.0; // turn accel and decel of the profile (rad/s^2), about MPC_A_MAX at the wheels
-constexpr double AUTON_TURN_TOLERANCE_RAD = 0.02; // heading within this of the target counts as there (rad, about 1.1 deg)
+constexpr double AUTON_TURN_OMEGA_MAX = 7.5; // fastest turn rate of the turn profile (rad/s)
+constexpr double AUTON_TURN_ALPHA_MAX = 14.0; // turn accel and decel of the profile (rad/s^2)
+constexpr double AUTON_TURN_FRICTION_V = 1.4; // friction voltage for turning in place (V), higher than MPC_MOTOR_FRICTION_V because all wheels scrub laterally
+constexpr double AUTON_TURN_TOLERANCE_RAD = 0.0175; // heading within this of the target counts as there (rad, about 1.0 deg)
 constexpr double AUTON_TURN_SETTLE_RAD_S = 0.2; // turn rate under this counts as stopped (rad/s)
 constexpr double AUTON_TURN_TIMEOUT_S = 1.0; // a turn ends this long after its profile does even if it isn't there (s)
+constexpr double AUTON_TURN_SETTLE_HANDOVER_S = 0.25; // a tank drive turn that isn't there this long after its profile ends hands over to the path settle (s)
+constexpr double AUTON_TURN_PUSH_MAX_RAD = 0.5; // a tank drive turn gets at least PATH_SETTLE_MIN_MV per side while its heading error is under this (rad, about 29 deg)
+constexpr double AUTON_TURN_COAST_LEAD_S = 0.065; // that least voltage stops once the turn rate reaches the target within this (s)
+constexpr double PATH_SETTLE_TOLERANCE_RAD = 0.014; // a path ends once its measured heading is within this of the end heading (rad, about 0.8 deg), until then the MPC turns in place to it
+constexpr double PATH_SETTLE_FLIP_TOLERANCE_RAD = 0.0175; // if the settle's turning direction flipped once a stop within this of the end heading also ends the path (rad, about 1.0 deg), the 15 in bot rocked 1-2.4 deg each way for 1.2 s at PATH_SETTLE_TOLERANCE_RAD (2026-12-15)
+constexpr double PATH_SETTLE_STALL_IN = 1.5; // the settle also starts if the robot stopped within this of the path end (in), the 15 in bot sat 0.3 s at 1 in short with too little voltage to move (2026-12-14)
+constexpr double PATH_SETTLE_STALL_S = 0.3; // the robot counts as stopped for PATH_SETTLE_STALL_IN once its distance to the end hasn't dropped for this long (s), wheel speed noise kept a 0.5 rad/s check from seeing a 1.7 s stall (2026-12-14)
+constexpr double PATH_SETTLE_STALL_PROGRESS_IN = 0.25; // least drop in the distance to the end that counts as still moving (in), the path samples are 0.25 in apart
+constexpr double PATH_SETTLE_RATE_RAD_S = 0.1; // a path ends only once its measured turn rate is under this (rad/s)
+constexpr double PATH_SETTLE_MIN_MV = 1850.0; // least voltage each tank drive side gets in the turning direction when a settle starts or flips direction (mV), the 15 in bot stalled 9 deg off at 800 and 5-8 deg off at 1500, starts turning in place at 1860-1980 and turned at 3000 (2026-12-15)
+constexpr double PATH_SETTLE_RAMP_MV_PER_S = 6000.0; // how fast the settle's least voltage grows while the heading isn't there (mV/s), from PATH_SETTLE_MIN_MV it reaches 3000 after about 0.19 s and 3350 after 0.25 s
+constexpr double PATH_SETTLE_LEAD_S = 0.12; // the settle stops pushing once the turn rate reaches the end heading within this (s), at 0.1 it rocked 1.5 deg each way for 0.8 s (2026-12-14), with the friction model it coasts 0.6-1.1 deg from 20 deg/s and at 0.2 stopped 1 deg short and needed a second push (2026-12-15)
+constexpr double PATH_SETTLE_LEAD_SLOW_S = 0.1; // the settle's turn lead when it turns slower than PATH_SETTLE_LEAD_SLOW_RAD_S (s), the 15 in bot coasted 0.4-1.0 deg from 10-17 deg/s and stopped 1 deg short at 0.2 (2026-12-14)
+constexpr double PATH_SETTLE_PULSE_RAD = 0.052; // under this heading error the settle stops its push once the turn rate passes PATH_SETTLE_PULSE_RATE_RAD_S (rad, about 3 deg), the 15 in bot's least push reached 31-42 deg/s and coasted 1.7-2.6 deg past a 1.2 deg error 6 times in 1.1 s (2026-12-15)
+constexpr double PATH_SETTLE_PULSE_RATE_RAD_S = 0.15; // turn rate toward the end heading that ends a push under PATH_SETTLE_PULSE_RAD (rad/s, about 9 deg/s)
+constexpr double PATH_SETTLE_PULSE_S = 0.06; // longest push under PATH_SETTLE_PULSE_RAD (s), 3 steps, the 15 in bot only started turning at the third step and pushes cut by PATH_SETTLE_PULSE_RATE_RAD_S still coasted 2.3-3 deg (2026-12-15)
+constexpr double PATH_SETTLE_PULSE_WAIT_S = 0.12; // least coast after a pulse before the next push (s), about the command delay so the pulse acts first
+constexpr double PATH_SETTLE_LEAD_SLOW_RAD_S = 0.15; // turn rate under this uses PATH_SETTLE_LEAD_SLOW_S (rad/s, about 9 deg/s), at 0.35 the 15 in bot broke free at 2.2-2.4 V and coasted 1-2.4 deg past the end heading (2026-12-15)
+constexpr double PATH_SETTLE_TIMEOUT_S = 1.2; // a path ends this long after reaching its end even if the robot isn't on the end point and heading (s), long enough to drive the last inch, turn about 25 deg in place and settle under 1 deg
+constexpr double PATH_SETTLE_ALONG_TOLERANCE_IN = 0.3; // the settle drives forward or back until the robot is within this of the end point along the end heading (in), the 15 in bot stopped 0.8-1.2 in short without it, rocked 0.6-0.9 in each way at 0.25 before the slide lead (2026-12-14) and stopped 0.1-0.4 in short at 0.5 (2026-12-15)
+constexpr double PATH_SETTLE_ALONG_FORWARD_MV = 2600.0; // least voltage both tank drive sides get forward when the along push starts (mV), the 15 in bot breaks free at 2850-3200 forward (2026-12-14)
+constexpr double PATH_SETTLE_ALONG_REVERSE_MV = 2000.0; // least voltage both tank drive sides get back when the along push starts (mV), the 15 in bot breaks free at 2250-2350 back (2026-12-14)
+constexpr double PATH_SETTLE_ALONG_ROLL_IN_S = 4.0; // the settle starts once the robot closes on the end slower than this within PATH_SETTLE_STALL_IN, and a robot coasting in slower than this gets the least along push so it doesn't stop short (in/s), the 15 in bot slows about 70 in/s^2 at low voltage, responds about 50 ms late and stopped 1 in short 0.15-0.2 s before the stall rule fired (2026-12-14)
+constexpr double PATH_SETTLE_ALONG_OVERSHOOT_IN = 0.75; // a robot stopped within this past the end point in the direction of the last along push counts as on it (in), the 15 in bot slid 0.53-0.8 in after a push (2026-12-14)
+constexpr double PATH_SETTLE_ALONG_SLIDE_IN = 0.3; // the along push also stops this much early once the robot moves (in), the 15 in bot slid 0.43-0.6 in after a push stopped (2026-12-14)
+constexpr double PATH_SETTLE_ALONG_STOPPED_IN_S = 1.0; // speed along the end heading under this counts as stopped on the end point (in/s)
 constexpr double AUTON_STRAIGHT_SPACING_IN = 0.25; // sample spacing of the path a straight builds (in)
 constexpr int AUTON_TRACK_WIDTH_SETTLE_MS = 250; // step::measureTrackWidth() holds still this long before and after each turn (ms)
 
@@ -237,7 +312,7 @@ constexpr double ODOM_EKF_OMEGA_DECAY_SEC = 0.1; // time constant omega decays t
 constexpr double ODOM_EKF_MAX_DT = 0.1; // longer gap between cycles or since last step is a link stall (s), velocity uncertainty is reopened
 
 // measurement noise per row, sigma = SIGMA_PER_IN * |ds| + FLOOR (+ IME turn term)
-constexpr double ODOM_EKF_TRACKING_SIGMA_PER_IN = 0.047; // tracking wheel error per inch of travel, rms of 3 tracking_repeat fits 0.050, 0.044, 0.048, mostly the wheel reading 0.35% more forward than backward (15 in bot 2026-12-14)
+constexpr double ODOM_EKF_TRACKING_SIGMA_PER_IN = 0.026; // tracking wheel error per inch of travel, rms of 3 tracking_repeat fits 0.0045, 0.0289, 0.0337 with the split forward and back diameters (15 in bot 2026-12-14)
 constexpr double ODOM_EKF_TRACKING_SIGMA_FLOOR = 0.001; // tracking wheel error when still (in), rms of 3 tracking_repeat fits 0.00072, 0.00094, 0.00132 (15 in bot 2026-12-14)
 constexpr double ODOM_EKF_IME_SIGMA_PER_IN = 0.077; // drive IME error per inch of travel, drive wheels slip, ime_slip fit (15 in bot 2026-12-14)
 constexpr double ODOM_EKF_IME_SIGMA_PER_OMEGA = 0.001; // extra IME error per rad/s of turn rate (in), wheel scrub in turns, ime_slip fit 0 kept small (15 in bot 2026-12-14)
@@ -311,6 +386,11 @@ constexpr int EKF_PREDICT_ONLY_MAX_CYCLES = 10; // odom_ekf_ cycles in a row wit
 
 constexpr const char* EKF_LOG_ROOT = "logs/ekf"; // each run gets its own folder under this, relative to the working directory
 constexpr double EKF_CALIB_LEG_GAP_SEC = 0.1; // ekf_calib ends a tracking_repeat leg after the wheel is still this long (s)
+constexpr double EKF_CALIB_MOTOR_SKIP_SEC = 0.1; // ekf_calib's motor_step fit leaves out this much of each leg's start, the drive's slack makes the wheels jump there (s)
+constexpr double EKF_CALIB_MOTOR_FRICTION_MAX_V = 1.5; // largest friction voltage ekf_calib's motor_step fit tries (V)
+constexpr double EKF_CALIB_MOTOR_DEAD_MAX_SEC = 0.16; // longest dead time ekf_calib's motor_step fit tries, in 4 ms steps (s)
+constexpr double EKF_CALIB_MOTOR_GLITCH_RAD_S = 3.0; // ekf_calib's motor_step fit drops a wheel speed this far from the median of its 5 neighbours (rad/s)
+constexpr double EKF_CALIB_MOTOR_MIN_LEG_SEC = 0.3; // ekf_calib's motor_step fit skips voltage legs shorter than this (s)
 constexpr int EKF_CALIB_SEARCH_RUNS = 10; // ekf_calib without a folder searches this many of the newest runs for one with the routine armed
 constexpr std::size_t EKF_LOG_QUEUE_MAX = 8192; // lines waiting for the writer thread, more are dropped and counted
 constexpr uint64_t EKF_LOG_MAX_BYTES = 300ull * 1024 * 1024; // one run folder stops growing past this, about 25 min of enabled logging
@@ -334,6 +414,10 @@ constexpr int TUNING_SLIP_MV[] = {3000, 6000, 9000}; // step voltages for the IM
 constexpr double TUNING_SLIP_STEP_SEC = 1.0; // longest each slip step drives out, the return gets twice this (s)
 constexpr double TUNING_SLIP_MAX_IN = 30.0; // slip steps stop driving out once the parallel wheel moves this far, then drive back to where they started (in)
 constexpr double TUNING_SLIP_STOP_SEC = 0.5; // slip steps ramp their voltage down to 0 over this long before they brake, so the robot doesn't tip (s)
+constexpr int TUNING_MOTOR_STEP_MV[] = {2000, 4000, 6000, 8000}; // straight step voltages for the motor model fit (mV), 10000 and 12000 tipped the 15 in bot braking on the return
+constexpr double TUNING_MOTOR_STEP_SEC = 1.5; // longest each motor step drives out, long enough for the speed to level off, the return gets twice this (s)
+constexpr double TUNING_MOTOR_STEP_MAX_IN = 40.0; // motor steps stop driving out once the parallel wheel moves this far, then drive back to where they started (in)
+constexpr double TUNING_MOTOR_STEP_STOP_SEC = 0.8; // motor steps ramp their voltage down to 0 over this long before they brake, longer than ime_slip's (s)
 constexpr double TUNING_FACE_KP = 100.0; // turning in place back to a heading uses this per degree off (mV/deg)
 constexpr int TUNING_FACE_MIN_MV = 1500; // smallest voltage turning in place uses, enough to get the robot turning (mV)
 constexpr int TUNING_FACE_MAX_MV = 4000; // largest voltage turning in place uses (mV)
@@ -356,6 +440,7 @@ constexpr double TUNING_SPIN_IMU_GAP_SEC = 0.9; // the spin brakes while the IMU
 constexpr double TUNING_TRACKING_SLOW_IN = 12.0; // tracking_repeat's back leg drops to TUNING_TRACKING_SLOW_MV this far before the start reading (in)
 constexpr double TUNING_BACK_STOP_LEAD_IN = 2.3; // back legs brake this far before the start reading, the robot slides the rest (in)
 constexpr double TUNING_STRAIGHT_RAMP_SEC = 0.3; // straight legs ramp their voltage up from 0 over this long so both sides start together (s)
+constexpr double TUNING_TRACKING_STOP_SEC = 0.6; // tracking_repeat's forward leg ramps its voltage down to 0 over this before braking, a hard brake tipped the 15 in bot at 2500 mA (s)
 constexpr int TUNING_TRACKING_SLOW_MV = 2500; // tracking_repeat's back leg voltage close to the start reading (mV)
 constexpr double TUNING_STRAIGHT_KP = 150.0; // straight legs steer by this per degree off their start heading, by the IMU (mV/deg)
 constexpr int TUNING_STRAIGHT_MAX_MV = 1500; // largest steering voltage a straight leg adds to one side and takes from the other (mV)

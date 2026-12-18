@@ -27,7 +27,7 @@ bool SerialProtocol::setUpVexSerial() {
 }
 
 bool SerialProtocol::isValidPacketType(uint16_t type) {
-    return type == packets::CONFIG || type == packets::COMMAND;
+    return type == packets::CONFIG || type == packets::COMMAND || type == packets::STATUS;
 }
 
 int SerialProtocol::readBytes() {

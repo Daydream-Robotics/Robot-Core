@@ -17,6 +17,7 @@ enum class TuningId : uint8_t {
     IME_SLIP, ///< voltage steps for the IME noise
     LATENCY, ///< voltage steps timed to the first wheel movement
     FWD_REV_STOP_GO, ///< drives for the NIS consistency sweeps
+    MOTOR_STEP, ///< straight voltage steps for the MPC motor model
     COUNT ///< number of ids, NONE included
 };
 
@@ -29,6 +30,7 @@ constexpr const char* TUNING_NAMES[] = {
     "ime_slip",
     "latency",
     "fwd_rev_stop_go",
+    "motor_step",
 };
 
 static_assert(sizeof(TUNING_NAMES) / sizeof(TUNING_NAMES[0]) == static_cast<std::size_t>(TuningId::COUNT),

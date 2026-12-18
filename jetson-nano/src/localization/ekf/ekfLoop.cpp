@@ -123,6 +123,29 @@ std::optional<StampedPose> EkfLoop::mainPose(int64_t nowUs) const {
     return latest;
 }
 
+packets::NanoStatus EkfLoop::brainStatus(bool imuTriesDone) const {
+    packets::NanoStatus status{};
+    const BNO085::Health health = m_imu.health();
+    const bool reporting = health.lastRateHz > 0.0;
+    if (reporting) {
+        status.flags |= packets::nanoStatus::IMU_STARTED;
+    }
+    if (health.valid) {
+        status.flags |= packets::nanoStatus::IMU_VALID;
+    }
+    // if the start tries are over and the IMU isn't reporting it failed
+    if (imuTriesDone && !reporting && !health.valid) {
+        status.flags |= packets::nanoStatus::IMU_FAILED;
+    }
+    const int64_t nowUs = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (mainPose(nowUs).has_value()) {
+        status.flags |= packets::nanoStatus::EKF_READY;
+    }
+    status.imuAccuracy = health.accuracy;
+    return status;
+}
+
 Twist EkfLoop::odomTwist() const {
     return m_odom.twist();
 }
@@ -157,6 +180,14 @@ void EkfLoop::cycle(const SerialLink::Sample& sample) {
         if (m_log != nullptr) {
             m_log->setPaused((sample.status & packets::status::DISABLED) != 0, sample.tNanoUs);
             m_log->logSample(sample);
+        }
+    }
+
+    // the commands sent since the last cycle, written to the log if there is one
+    const std::vector<SerialLink::SentCommand> sent = m_link.takeSentCommands();
+    if (m_log != nullptr) {
+        for (const SerialLink::SentCommand& cmd : sent) {
+            m_log->logCommand(cmd);
         }
     }
 

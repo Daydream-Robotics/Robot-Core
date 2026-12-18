@@ -1,6 +1,7 @@
 #include "main.h"
 
 #include "config/subsystems.hpp"
+#include "link/nanoStatusScreen.hpp"
 #include "tuning/tuningMenu.hpp"
 
 void initialize() {
@@ -18,8 +19,12 @@ void initialize() {
     // the brain keeps the drive until autonomous hands it to the Nano.
     // started after the last printf: over USB the link sends its frames on stdout
     nanoLink.setNanoControl(false);
-    if (!nanoLink.start()) {
-        pros::lcd::print(3, "Nano link failed to open");
+    // if the link opens show the Nano's link, IMU and EKF status, otherwise show that it failed on the IMU status line
+    if (nanoLink.start()) {
+        nanoStatusScreen::start(nanoLink);
+    }
+    else {
+        pros::lcd::print(NANO_STATUS_IMU_LCD_LINE, "Nano link failed to open");
     }
 
     // screen menu that arms a tuning routine for the Nano's next auton

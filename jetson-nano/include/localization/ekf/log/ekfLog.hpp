@@ -35,10 +35,11 @@ enum class EkfLogStream : uint8_t {
     UPDATE, ///< update.csv, every measurement main_ekf_ took off its queue and the gate decision
     RESET, ///< reset.csv, every setPose() on main_ekf_
     TRUTH, ///< truth.csv, true pose, simulated runs only
-    EVENT ///< event.csv, logging paused or resumed, and the size cap
+    EVENT, ///< event.csv, logging paused or resumed, and the size cap
+    COMMAND ///< command.csv, every command sent to the brain
 };
 
-constexpr std::size_t EKF_LOG_STREAM_COUNT = 9; ///< number of EkfLogStream values
+constexpr std::size_t EKF_LOG_STREAM_COUNT = 10; ///< number of EkfLogStream values
 
 /**
  * @brief Why a row was written to event.csv.
@@ -223,6 +224,13 @@ public:
      * @param event What happened.
      */
     void logEvent(int64_t tUs, EkfLogEvent event);
+
+    /**
+     * @brief Logs one command sent to the brain (command.csv).
+     *
+     * @param cmd The command, its send time and every group's mode and value.
+     */
+    void logCommand(const SerialLink::SentCommand& cmd);
 
 private:
     /**

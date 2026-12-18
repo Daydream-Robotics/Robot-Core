@@ -96,10 +96,16 @@ typename MPCReference<Drive, F>::ZRef MPCReference<Drive, F>::build(const Pose& 
 
     //sample period (s)
     const double h = m_params.h;
-    //top speed each group plans for: 90% of its 12 V steady state (rad/s)
+    //top speed each group plans for (rad/s): a tank drive's is MPC_REF_WHEEL_FRAC of the top speed measured on the
+    //ground at 12 V, other drives have none measured so theirs is 90% of each group's 12 V steady state
     std::array<double, N> wheel_max{};
     for (std::size_t j = 0; j < N; j++) {
-        wheel_max[j] = 0.9 * 12.0 * m_params.b[j] / m_params.a[j];
+        if constexpr (!Drive::HOLONOMIC) {
+            wheel_max[j] = MPC_REF_WHEEL_FRAC * MPC_REF_WHEEL_TOP_RAD_S;
+        }
+        else {
+            wheel_max[j] = 0.9 * 12.0 * m_params.b[j] / m_params.a[j];
+        }
     }
     // max feasible heading rate derate to 90%: the slowest group that spins to rotate the robot sets it
     double W_REF_MAX = INF;

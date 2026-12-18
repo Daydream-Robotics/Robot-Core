@@ -4,7 +4,7 @@
 //
 // Reads a run folder from one of the Nano's tuning routines (jetson-nano/src/tuning/) and prints the
 // constants.h values it fits. routine is the TUNING_ROUTINES name: imu_still, tracking_repeat, spin,
-// ime_slip or latency. fwd_rev_stop_go logs are fit with ekf_sweep instead. Without logDir it searches the
+// ime_slip, latency or motor_step. fwd_rev_stop_go logs are fit with ekf_sweep instead. Without logDir it searches the
 // newest EKF_CALIB_SEARCH_RUNS runs under EKF_LOG_ROOT for one that had that routine armed on the brain.
 //
 // The closure is for tracking_repeat: the robot's signed distance from its start mark along the
@@ -472,6 +472,309 @@ bool fitLatency(const EkfLog& log) {
 }
 
 /**
+ * @brief One command from command.csv, reduced to the drive's mean voltage.
+ */
+struct DriveCommand {
+    double t = 0.0; ///< when it was sent, Nano steady_clock (s)
+    std::optional<double> volts; ///< mean of the left and right voltages (V), nothing if either side isn't in VOLTAGE mode
+};
+
+/**
+ * @brief Reads command.csv's drive commands.
+ *
+ * @param dir Run folder.
+ * @return std::vector<DriveCommand> The commands in order, empty if the file is missing or has no rows.
+ */
+std::vector<DriveCommand> readDriveCommands(const std::string& dir) {
+    std::vector<DriveCommand> out;
+    std::ifstream file(dir + "/command.csv");
+    std::string line;
+    // skip the header
+    if (!std::getline(file, line)) {
+        return out;
+    }
+
+    // one list column split on ';'
+    const auto numbers = [](const std::string& text) {
+        std::vector<double> v;
+        std::stringstream in(text);
+        for (std::string part; std::getline(in, part, ';');) {
+            v.push_back(std::atof(part.c_str()));
+        }
+        return v;
+    };
+
+    const std::size_t left = packets::driveSlot(0);
+    const std::size_t right = packets::driveSlot(1);
+    while (std::getline(file, line)) {
+        // tUs,cmdSeq,modes,values,aux
+        std::stringstream row(line);
+        std::string tUs, seq, modes, values;
+        if (!std::getline(row, tUs, ',') || !std::getline(row, seq, ',') || !std::getline(row, modes, ',') ||
+            !std::getline(row, values, ',')) {
+            continue;
+        }
+        const std::vector<double> m = numbers(modes);
+        const std::vector<double> v = numbers(values);
+
+        DriveCommand cmd;
+        cmd.t = std::atof(tUs.c_str()) * 1e-6;
+        // if both sides are voltages keep their mean in volts
+        const double voltage = static_cast<double>(packets::GroupMode::VOLTAGE);
+        if (m.size() > std::max(left, right) && v.size() > std::max(left, right) && m[left] == voltage &&
+            m[right] == voltage) {
+            cmd.volts = (v[left] + v[right]) / 2000.0;
+        }
+        out.push_back(cmd);
+    }
+    return out;
+}
+
+/**
+ * @brief Speed of the drive at the motor model's wheel, from the IME positions.
+ */
+struct DriveSpeed {
+    double t = 0.0; ///< sample time, Nano steady_clock (s)
+    double w = 0.0; ///< mean of the left and right wheel speeds (rad/s)
+};
+
+/**
+ * @brief Wheel speeds from the drive IME positions, a centered difference, with single-sample glitches dropped.
+ *
+ * @param log Run log.
+ * @return std::vector<DriveSpeed> Speeds in time order.
+ */
+std::vector<DriveSpeed> driveSpeeds(const EkfLog& log) {
+    const std::size_t left = packets::driveSlot(0);
+    const std::size_t right = packets::driveSlot(1);
+
+    // mean wheel position of the two sides (rad)
+    std::vector<double> t;
+    std::vector<double> pos;
+    for (const SerialLink::Sample& s : log.samples) {
+        if (!s.positionsKnown || s.imeRad.size() <= std::max(left, right)) {
+            continue;
+        }
+        t.push_back(static_cast<double>(s.tNanoUs) * 1e-6);
+        pos.push_back((s.imeRad[left] * driveGearRatio(0) + s.imeRad[right] * driveGearRatio(1)) / 2.0);
+    }
+
+    // centered difference over the two neighbouring samples
+    std::vector<DriveSpeed> raw;
+    for (std::size_t i = 1; i + 1 < t.size(); ++i) {
+        const double dt = t[i + 1] - t[i - 1];
+        if (dt > 0.0 && dt <= 5.0 * MPC_SAMPLE_PERIOD) {
+            raw.push_back(DriveSpeed{t[i], (pos[i + 1] - pos[i - 1]) / dt});
+        }
+    }
+
+    // if a speed is far from the median of its 5 neighbours drop it
+    std::vector<DriveSpeed> out;
+    for (std::size_t i = 2; i + 2 < raw.size(); ++i) {
+        std::vector<double> near;
+        for (std::size_t j = i - 2; j <= i + 2; ++j) {
+            near.push_back(raw[j].w);
+        }
+        std::nth_element(near.begin(), near.begin() + 2, near.end());
+        if (std::abs(raw[i].w - near[2]) <= EKF_CALIB_MOTOR_GLITCH_RAD_S) {
+            out.push_back(raw[i]);
+        }
+    }
+    return out;
+}
+
+/**
+ * @brief One motor_step leg and the speeds the fit compares against.
+ */
+struct MotorLeg {
+    std::vector<DriveCommand> cmds; ///< voltage commands from the first nonzero one to the one that ends the leg
+    std::vector<DriveSpeed> speeds; ///< speeds from EKF_CALIB_MOTOR_SKIP_SEC after the start to the last voltage command
+    double peakVolts = 0.0; ///< largest |voltage| of the leg, with its sign (V)
+};
+
+/**
+ * @brief Speeds the model gives for a leg with b = 1, the voltage held between commands and delayed by deadSec.
+ *
+ * Exact for a piecewise constant input: w <- e^(-a h) w + (1 - e^(-a h)) u / a over each stretch of length h.
+ * Friction takes frictionVolts off each command's size, a command smaller than that gives 0.
+ *
+ * @param leg Leg to simulate from rest.
+ * @param a Motor time constant (1/s).
+ * @param deadSec Delay from sending a command to the motor acting on it (s).
+ * @param frictionVolts Voltage the friction cancels while the wheels turn (V).
+ * @return std::vector<double> Model speed at each of the leg's speeds.
+ */
+std::vector<double> simulateLeg(const MotorLeg& leg, double a, double deadSec, double frictionVolts) {
+    std::vector<double> out;
+    double w = 0.0;
+    double u = 0.0;
+    double t = leg.cmds.front().t + deadSec;
+    std::size_t k = 0;
+    for (const DriveSpeed& s : leg.speeds) {
+        // apply every command that reached the motor before this speed
+        while (k < leg.cmds.size() && leg.cmds[k].t + deadSec <= s.t) {
+            const double h = leg.cmds[k].t + deadSec - t;
+            const double e = std::exp(-a * h);
+            w = e * w + (1.0 - e) * u / a;
+            t = leg.cmds[k].t + deadSec;
+            const double volts = leg.cmds[k].volts.value_or(0.0);
+            u = std::copysign(std::max(std::abs(volts) - frictionVolts, 0.0), volts);
+            ++k;
+        }
+        const double e = std::exp(-a * (s.t - t));
+        out.push_back(e * w + (1.0 - e) * u / a);
+    }
+    return out;
+}
+
+/**
+ * @brief Fits MPC_MOTOR_A, MPC_MOTOR_B and MPC_MOTOR_FRICTION_V to the motor_step legs, w' = -a w + b (u - f sign(u)),
+ * against command.csv.
+ *
+ * Searches a, the dead time up to EKF_CALIB_MOTOR_DEAD_MAX_SEC and f on a grid, b is the least squares fit for each
+ * set. It warns if the dead time or f ends at the edge of its search. The first
+ * EKF_CALIB_MOTOR_SKIP_SEC of each leg is left out, the drive's slack makes the wheels jump there first.
+ *
+ * @param dir Run folder, for command.csv.
+ * @param log Run log.
+ * @return bool false if command.csv is missing or has no legs.
+ */
+bool fitMotorStep(const std::string& dir, const EkfLog& log) {
+    const std::vector<DriveCommand> cmds = readDriveCommands(dir);
+    if (cmds.empty()) {
+        std::printf("motor_step: no command.csv in %s, it needs a run from a build that logs commands\n", dir.c_str());
+        return false;
+    }
+    const std::vector<DriveSpeed> speeds = driveSpeeds(log);
+
+    // legs: runs of same-sign voltages, ended by a 0 V or non-voltage command
+    std::vector<MotorLeg> legs;
+    MotorLeg cur;
+    for (const DriveCommand& c : cmds) {
+        const bool driving = c.volts && std::abs(*c.volts) > 0.05;
+        // if the sign flips end the leg there
+        if (driving && !cur.cmds.empty() && *cur.cmds.back().volts * *c.volts < 0.0) {
+            legs.push_back(cur);
+            cur = MotorLeg{};
+        }
+        if (driving || !cur.cmds.empty()) {
+            cur.cmds.push_back(c);
+        }
+        if (!driving && !cur.cmds.empty()) {
+            legs.push_back(cur);
+            cur = MotorLeg{};
+        }
+    }
+
+    // speeds for each leg, from after the slack to the last voltage command
+    std::vector<MotorLeg> fitLegs;
+    for (MotorLeg& leg : legs) {
+        const double start = leg.cmds.front().t;
+        double end = start;
+        for (const DriveCommand& c : leg.cmds) {
+            if (c.volts) {
+                end = c.t;
+            }
+            if (c.volts && std::abs(*c.volts) > std::abs(leg.peakVolts)) {
+                leg.peakVolts = *c.volts;
+            }
+        }
+        if (end - start < EKF_CALIB_MOTOR_MIN_LEG_SEC) {
+            continue;
+        }
+        for (const DriveSpeed& s : speeds) {
+            if (s.t >= start + EKF_CALIB_MOTOR_SKIP_SEC && s.t <= end) {
+                leg.speeds.push_back(s);
+            }
+        }
+        if (leg.speeds.size() > 10) {
+            fitLegs.push_back(leg);
+        }
+    }
+    if (fitLegs.empty()) {
+        std::printf("motor_step: no voltage legs in command.csv\n");
+        return false;
+    }
+
+    // grid over a, the dead time and the friction, b by least squares, keep the smallest squared error
+    double bestSse = -1.0;
+    double bestA = 0.0;
+    double bestB = 0.0;
+    double bestDead = 0.0;
+    double bestFriction = 0.0;
+    for (double friction = 0.0; friction <= EKF_CALIB_MOTOR_FRICTION_MAX_V + 1e-9; friction += 0.05) {
+        for (double a = 1.0; a <= 25.0; a += 0.2) {
+            for (double dead = 0.0; dead <= EKF_CALIB_MOTOR_DEAD_MAX_SEC + 1e-9; dead += 0.004) {
+                double num = 0.0;
+                double den = 0.0;
+                std::vector<std::vector<double>> sims;
+                for (const MotorLeg& leg : fitLegs) {
+                    sims.push_back(simulateLeg(leg, a, dead, friction));
+                    for (std::size_t i = 0; i < leg.speeds.size(); ++i) {
+                        num += sims.back()[i] * leg.speeds[i].w;
+                        den += sims.back()[i] * sims.back()[i];
+                    }
+                }
+                if (den <= 0.0) {
+                    continue;
+                }
+                const double b = num / den;
+                double sse = 0.0;
+                for (std::size_t k = 0; k < fitLegs.size(); ++k) {
+                    for (std::size_t i = 0; i < fitLegs[k].speeds.size(); ++i) {
+                        const double e = fitLegs[k].speeds[i].w - b * sims[k][i];
+                        sse += e * e;
+                    }
+                }
+                if (bestSse < 0.0 || sse < bestSse) {
+                    bestSse = sse;
+                    bestA = a;
+                    bestB = b;
+                    bestDead = dead;
+                    bestFriction = friction;
+                }
+            }
+        }
+    }
+
+    // per leg error at the fit, + if the robot was faster than the model
+    std::size_t points = 0;
+    std::printf("motor_step: %zu legs\n", fitLegs.size());
+    std::printf("   volts   top w   model top w   mean err   rms (rad/s)\n");
+    for (const MotorLeg& leg : fitLegs) {
+        const std::vector<double> sim = simulateLeg(leg, bestA, bestDead, bestFriction);
+        double sum = 0.0;
+        double sq = 0.0;
+        std::size_t top = 0;
+        for (std::size_t i = 0; i < leg.speeds.size(); ++i) {
+            const double e = leg.speeds[i].w - bestB * sim[i];
+            sum += e;
+            sq += e * e;
+            if (std::abs(leg.speeds[i].w) > std::abs(leg.speeds[top].w)) {
+                top = i;
+            }
+        }
+        const double n = static_cast<double>(leg.speeds.size());
+        points += leg.speeds.size();
+        std::printf("  %+6.1f  %+7.2f      %+7.2f     %+6.2f     %5.2f\n", leg.peakVolts, leg.speeds[top].w,
+                    bestB * sim[top], sum / n, std::sqrt(sq / n));
+    }
+    std::printf("time constant %.0f ms, %.2f rad/s per V at steady speed, dead time %.0f ms from sending, friction %.2f V, rms %.2f rad/s\n",
+                1000.0 / bestA, bestB / bestA, bestDead * 1000.0, bestFriction, std::sqrt(bestSse / static_cast<double>(points)));
+    // if a value is at the edge of its search the real one can be past it
+    if (bestDead + 0.004 > EKF_CALIB_MOTOR_DEAD_MAX_SEC) {
+        std::printf("warning: dead time is at the EKF_CALIB_MOTOR_DEAD_MAX_SEC edge, raise it and fit again\n");
+    }
+    if (bestFriction + 0.05 > EKF_CALIB_MOTOR_FRICTION_MAX_V) {
+        std::printf("warning: friction is at the EKF_CALIB_MOTOR_FRICTION_MAX_V edge, raise it and fit again\n");
+    }
+    suggest("MPC_MOTOR_A", bestA, MPC_MOTOR_A, "1/s");
+    suggest("MPC_MOTOR_B", bestB, MPC_MOTOR_B, "rad/s^2 per V");
+    suggest("MPC_MOTOR_FRICTION_V", bestFriction, MPC_MOTOR_FRICTION_V, "V");
+    return true;
+}
+
+/**
  * @brief Natural-order comparison so numeric suffixes (e.g. _10 vs _2) sort numerically.
  *
  * @param a First run folder path.
@@ -584,7 +887,7 @@ int main(int argc, char** argv) {
     // need the routine
     if (argc < 2) {
         std::fprintf(stderr,
-                     "usage: %s <imu_still|tracking_repeat|spin|ime_slip|latency> [logDir] [closure in]\n"
+                     "usage: %s <imu_still|tracking_repeat|spin|ime_slip|latency|motor_step> [logDir] [closure in]\n"
                      "  logDir      run folder, the newest one under %s if left out\n"
                      "  closure in  tracking_repeat only, the robot's signed distance from its start mark along the\n"
                      "              drive direction (in), + if it ended ahead of the mark (forward), - if behind,\n"
@@ -683,6 +986,9 @@ int main(int argc, char** argv) {
     }
     else if (std::strcmp(routine, "latency") == 0) {
         fitted = fitLatency(*log);
+    }
+    else if (std::strcmp(routine, "motor_step") == 0) {
+        fitted = fitMotorStep(logDir, *log);
     }
     else {
         std::fprintf(stderr, "unknown routine %s\n", routine);

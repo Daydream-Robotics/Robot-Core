@@ -222,11 +222,28 @@ public:
         uint8_t tuningId = 0; ///< StateFixed::tuningId, the TuningId armed on the brain's screen
     };
 
+    /// @brief one command as it was sent to the brain
+    struct SentCommand {
+        int64_t tUs = 0; ///< when it started going out, on the Nano's steady_clock, in µs
+        uint16_t cmdSeq = 0; ///< CommandFixed::cmdSeq
+        std::vector<packets::GroupCmd> groups; ///< every group's command, by slot
+    };
+
     std::atomic<uint32_t> skippedReplies{0}; ///< ticks where the reply couldn't start within REPLY_START_MAX_US
     std::atomic<uint32_t> unknownBases{0}; ///< states whose delta base wasn't in the history
     #endif
 
     #ifdef __v5_brain__
+    /// @brief what the brain has heard from the Nano, for the status screen
+    struct NanoHealth {
+        bool heard = false; ///< a valid frame came from the Nano since start()
+        uint32_t frameAgeMs = 0; ///< ms since the last valid frame from the Nano. 0 if none yet
+        bool haveStatus = false; ///< a status came from the Nano since start()
+        uint32_t statusAgeMs = 0; ///< ms since the last status. 0 if none yet
+        packets::NanoStatus status{}; ///< the last status
+        bool quiet = false; ///< driver control with the robot enabled, no state goes out so the Nano doesn't reply
+    };
+
     /**
      * @brief creates the link with nothing open until start()
      *
@@ -303,9 +320,28 @@ public:
      * @param id TuningId value. 0 = none, the Nano runs the paths
      */
     void setTuningId(uint8_t id);
+
+    /**
+     * @brief what the brain has heard from the Nano: when the last frame and status came, and the last status
+     *
+     * safe to call from any task
+     *
+     * @return NanoHealth the link and status ages and the last status
+     */
+    NanoHealth nanoHealth() const;
     #endif
 
     #ifdef __jetson_nano__
+    /**
+     * @brief sets the function that builds the status sent to the brain every NANO_STATUS_PERIOD_MS
+     *
+     * it runs on the writer thread right after a command goes out, so keep it short. safe to call at any time,
+     * and once it returns the old function isn't running and doesn't run again
+     *
+     * @param source returns the Nano's current status. empty (nullptr) sends no status
+     */
+    void setStatusSource(std::function<packets::NanoStatus()> source);
+
     /**
      * @brief Keeps trying to open the brain link until it opens or stopRequested returns true.
      *
@@ -368,6 +404,14 @@ public:
     std::optional<Sample> latestSample() const;
 
     /**
+     * @brief takes the commands sent since the last call, oldest first. keeps at most SENT_COMMANDS_MAX, dropping
+     * the oldest
+     *
+     * @return std::vector<SentCommand> the commands, empty if none were sent
+     */
+    std::vector<SentCommand> takeSentCommands();
+
+    /**
      * @brief whether state is arriving
      *
      * @return bool false if no state arrived in the last 5 state periods
@@ -419,7 +463,7 @@ private:
         char text[packets::MAX_LOG_TEXT + 1] = {}; ///< text, +1 for vsnprintf's terminator
     };
 
-    /// @brief reader task: applies every config and command as it arrives
+    /// @brief reader task: applies every config and command as it arrives and stores each status
     void readerLoop();
 
     /// @brief writer task: every tick, checks the watchdog, samples, sends one log if queued, then state. in driver control only the log
@@ -535,12 +579,20 @@ private:
     uint32_t m_cmdRxMs = 0; ///< when the last valid command arrived, or the config was applied if none since, pros::millis()
 
     std::atomic<bool> m_nanoControl{true}; ///< the Nano drives the motors and pneumatics. see setNanoControl()
+    std::atomic<int8_t> m_clawLimitOut{-1}; ///< 1 if the claw has the out current limit from a command, 0 the normal one, -1 not set since the Nano took control
     std::atomic<uint8_t> m_tuningId{0}; ///< StateFixed::tuningId. see setTuningId()
 
     pros::Mutex m_logMutex; ///< guards the log queue
     std::array<LogEntry, LOG_QUEUE_SIZE> m_logQueue; ///< ring buffer of queued lines
     size_t m_logHead = 0; ///< index of the oldest queued line
     size_t m_logCount = 0; ///< lines queued
+
+    std::atomic<bool> m_heardNano{false}; ///< a valid frame came from the Nano since start()
+    std::atomic<uint32_t> m_nanoRxMs{0}; ///< when the last valid frame from the Nano arrived, pros::millis()
+    std::atomic<bool> m_haveStatus{false}; ///< a status came from the Nano since start()
+    std::atomic<uint32_t> m_statusRxMs{0}; ///< when the last status arrived, pros::millis()
+    std::atomic<uint8_t> m_statusFlags{0}; ///< NanoStatus::flags of the last status
+    std::atomic<uint8_t> m_statusImuAccuracy{0}; ///< NanoStatus::imuAccuracy of the last status
     #endif
 
     #ifdef __jetson_nano__
@@ -568,7 +620,7 @@ private:
     /// @brief reader thread: takes state and log, wakes the writer on each state
     void readerLoop();
 
-    /// @brief writer thread: after each state, waits GUARD_US and sends config or the latest command
+    /// @brief writer thread: after each state, waits GUARD_US and sends config or the latest command, then a status every NANO_STATUS_PERIOD_MS
     void writerLoop();
 
     /**
@@ -649,5 +701,13 @@ private:
     mutable std::mutex m_sampleMutex; ///< guards m_latest and m_callbacks
     std::optional<Sample> m_latest; ///< most recent Sample
     std::vector<std::function<void(const Sample&)>> m_callbacks; ///< onSample() callbacks
+
+    static constexpr std::size_t SENT_COMMANDS_MAX = 64; ///< sent commands kept until takeSentCommands()
+    std::mutex m_sentMutex; ///< guards m_sent
+    std::deque<SentCommand> m_sent; ///< commands sent since the last takeSentCommands(), oldest first
+
+    std::mutex m_statusMutex; ///< guards m_statusSource, held while it runs
+    std::function<packets::NanoStatus()> m_statusSource; ///< builds each status, empty = no status sent. see setStatusSource()
+    Clock::time_point m_lastStatusSent{}; ///< when the last status went out. writer only
     #endif
 };
