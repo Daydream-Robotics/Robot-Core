@@ -809,7 +809,7 @@ bool tuneImeSlip(TuningContext& ctx) {
 }
 
 bool tuneMotorStep(TuningContext& ctx) {
-    // fit: wheel speed against the logged command voltages -> MPC_MOTOR_A, MPC_MOTOR_B
+    // fit: wheel speed against the logged command voltages -> MPC_MOTOR_A, MPC_MOTOR_B, MPC_MOTOR_FRICTION_V
     // every leg is a straight voltage step from rest, out and back, steering the same amount up and down on each side
     ImuTurn turn(ctx.imu);
     if (!driveImu(ctx, turn, 0, 0, TUNING_SETTLE_SEC)) {
@@ -977,7 +977,7 @@ const TuningRoutine TUNING_ROUTINES[] = {
     {TuningId::IME_SLIP, "ODOM_EKF_IME_SIGMA_*", &tuneImeSlip},
     {TuningId::LATENCY, "EKF_POSE_MAX_AGE_US, EKF_STALE_US", &tuneLatency},
     {TuningId::FWD_REV_STOP_GO, "FULL_EKF_Q_EXTRA_* (ekf_sweep, needs ICP in the log)", &tuneFwdRevStopGo},
-    {TuningId::MOTOR_STEP, "MPC_MOTOR_A, MPC_MOTOR_B (command.csv)", &tuneMotorStep},
+    {TuningId::MOTOR_STEP, "MPC_MOTOR_A, MPC_MOTOR_B, MPC_MOTOR_FRICTION_V (command.csv)", &tuneMotorStep},
 };
 
 const std::size_t TUNING_ROUTINE_COUNT = std::size(TUNING_ROUTINES);

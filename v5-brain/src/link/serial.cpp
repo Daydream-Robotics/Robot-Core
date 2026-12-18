@@ -144,6 +144,8 @@ void SerialLink::setNanoControl(bool enabled) {
     if (!enabled && m_nanoControl) {
         log(0, "nano control off: driver control on the brain");
     }
+    // driver control sets the claw's own current limit, so the next Nano command sets it again
+    m_clawLimitOut = -1;
     m_nanoControl = enabled;
 }
 
@@ -158,16 +160,21 @@ bool SerialLink::linkQuiet() const {
 
 SerialLink::NanoHealth SerialLink::nanoHealth() const {
     NanoHealth health;
+    // the reader task can store a newer time at any point, so read the stored times before now
+    const uint32_t nanoRxMs = m_nanoRxMs;
+    const uint32_t statusRxMs = m_statusRxMs;
     const uint32_t now = pros::millis();
+    // ages, 0 if a time is newer than now
+    const auto age = [now](uint32_t t) { return static_cast<int32_t>(now - t) > 0 ? now - t : 0u; };
     // age of the last valid frame of any type
     health.heard = m_heardNano;
     if (health.heard) {
-        health.frameAgeMs = now - m_nanoRxMs;
+        health.frameAgeMs = age(nanoRxMs);
     }
     // age and contents of the last status
     health.haveStatus = m_haveStatus;
     if (health.haveStatus) {
-        health.statusAgeMs = now - m_statusRxMs;
+        health.statusAgeMs = age(statusRxMs);
         health.status.flags = m_statusFlags;
         health.status.imuAccuracy = m_statusImuAccuracy;
     }
@@ -572,10 +579,14 @@ packets::Error SerialLink::applyCommand(const uint8_t* payload, uint16_t size) {
         for (size_t i = 0; i < m_groups.size(); i++) {
             pros::MotorGroup& motors = *m_groups[i].motors;
             const packets::GroupCmd& cmd = cmds[i];
-            // if the claw spins out give it the out current limit, otherwise the normal one
+            // if the claw spins out give it the out current limit, otherwise the normal one, only when that changes
             if (i == packets::CLAW_SLOT) {
                 const bool out = static_cast<packets::GroupMode>(cmd.mode) == packets::GroupMode::VOLTAGE && cmd.value < 0.0f;
-                motors.set_current_limit_all(out ? CLAW_OUT_CURRENT_LIMIT_MA : CLAW_CURRENT_LIMIT_MA);
+                const int8_t want = out ? 1 : 0;
+                if (m_clawLimitOut != want) {
+                    motors.set_current_limit_all(out ? CLAW_OUT_CURRENT_LIMIT_MA : CLAW_CURRENT_LIMIT_MA);
+                    m_clawLimitOut = want;
+                }
             }
             switch (static_cast<packets::GroupMode>(cmd.mode)) {
                 case packets::GroupMode::VOLTAGE:

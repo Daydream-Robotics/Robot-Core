@@ -224,6 +224,8 @@ void PathFollower::sendCommand(const DriveCommand& command) {
     for (std::size_t j = 0; j < packets::DRIVE_GROUPS; j++) {
         m_link.setGroup(packets::driveSlot(j), mode, static_cast<float>(command.value[j]));
     }
+    // the controller's motor model steps from what was sent, kicks and pushes included
+    m_controller.commandSent(command);
 
     // the drive is running a command again
     m_driveStopped = false;
@@ -631,8 +633,8 @@ bool PathFollower::stepTurn() {
             m_isFinished = true;
             return true;
         }
-        // if a tank drive still isn't done 0.25 s after the profile ends, hand over to settle
-        if (RobotDrive::MODE == kinematics::DriveMode::DIFF && elapsed >= duration + 0.25) {
+        // if a tank drive still isn't done AUTON_TURN_SETTLE_HANDOVER_S after the profile ends, hand over to settle
+        if (RobotDrive::MODE == kinematics::DriveMode::DIFF && elapsed >= duration + AUTON_TURN_SETTLE_HANDOVER_S) {
             startSettle(Pose{currentPose.x, currentPose.y, m_turnTarget}, nowUs, true);
             return stepSettle(currentPose, drive, nowUs);
         }
@@ -654,10 +656,10 @@ bool PathFollower::stepTurn() {
     DriveCommand command = m_controller.computeTrajectory(currentPose, drive, referenceAt);
     // keep differential voltage above turning breakaway near the end while outside tolerance and not coasting in
     if constexpr (RobotDrive::MODE == kinematics::DriveMode::DIFF) {
-        if (command.input == ControlMode::INPUT_VOLTAGE && std::abs(error) > AUTON_TURN_TOLERANCE_RAD && std::abs(error) < 0.5) {
+        if (command.input == ControlMode::INPUT_VOLTAGE && std::abs(error) > AUTON_TURN_TOLERANCE_RAD &&
+            std::abs(error) < AUTON_TURN_PUSH_MAX_RAD) {
             const double turnSign = error > 0.0 ? 1.0 : -1.0;
-            constexpr double TURN_COAST_LEAD_S = 0.065;
-            const bool coastsIn = m_turnRate * turnSign > 0.0 && std::abs(error) <= std::abs(m_turnRate) * TURN_COAST_LEAD_S;
+            const bool coastsIn = m_turnRate * turnSign > 0.0 && std::abs(error) <= std::abs(m_turnRate) * AUTON_TURN_COAST_LEAD_S;
             if (!coastsIn) {
                 const std::array<double, 2> sideSign{turnSign, -turnSign};
                 for (std::size_t j = 0; j < 2; j++) {

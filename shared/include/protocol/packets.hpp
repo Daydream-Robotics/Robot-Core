@@ -105,7 +105,7 @@ namespace packets {
     namespace nanoStatus {
         constexpr uint8_t IMU_STARTED = 1 << 0; ///< the BNO085 started and sent heading reports in the last second
         constexpr uint8_t IMU_VALID = 1 << 1; ///< the BNO085's heading is trusted (accuracy reached NANO_IMU_ACCURACY_TRUSTED)
-        constexpr uint8_t IMU_FAILED = 1 << 2; ///< the BNO085 didn't start after NANO_IMU_START_TRIES tries, the Nano runs without it
+        constexpr uint8_t IMU_FAILED = 1 << 2; ///< the NANO_IMU_START_TRIES start tries are over and the BNO085 isn't reporting, it didn't start or it stopped later, the Nano runs without it
         constexpr uint8_t EKF_READY = 1 << 3; ///< main_ekf_ has a fresh pose for the MPC
     }
 

@@ -631,7 +631,8 @@ std::vector<double> simulateLeg(const MotorLeg& leg, double a, double deadSec, d
  * @brief Fits MPC_MOTOR_A, MPC_MOTOR_B and MPC_MOTOR_FRICTION_V to the motor_step legs, w' = -a w + b (u - f sign(u)),
  * against command.csv.
  *
- * Searches a, the dead time and f on a grid, b is the least squares fit for each set. The first
+ * Searches a, the dead time up to EKF_CALIB_MOTOR_DEAD_MAX_SEC and f on a grid, b is the least squares fit for each
+ * set. It warns if the dead time or f ends at the edge of its search. The first
  * EKF_CALIB_MOTOR_SKIP_SEC of each leg is left out, the drive's slack makes the wheels jump there first.
  *
  * @param dir Run folder, for command.csv.
@@ -703,7 +704,7 @@ bool fitMotorStep(const std::string& dir, const EkfLog& log) {
     double bestFriction = 0.0;
     for (double friction = 0.0; friction <= EKF_CALIB_MOTOR_FRICTION_MAX_V + 1e-9; friction += 0.05) {
         for (double a = 1.0; a <= 25.0; a += 0.2) {
-            for (double dead = 0.0; dead <= 0.05; dead += 0.004) {
+            for (double dead = 0.0; dead <= EKF_CALIB_MOTOR_DEAD_MAX_SEC + 1e-9; dead += 0.004) {
                 double num = 0.0;
                 double den = 0.0;
                 std::vector<std::vector<double>> sims;
@@ -760,6 +761,13 @@ bool fitMotorStep(const std::string& dir, const EkfLog& log) {
     }
     std::printf("time constant %.0f ms, %.2f rad/s per V at steady speed, dead time %.0f ms from sending, friction %.2f V, rms %.2f rad/s\n",
                 1000.0 / bestA, bestB / bestA, bestDead * 1000.0, bestFriction, std::sqrt(bestSse / static_cast<double>(points)));
+    // if a value is at the edge of its search the real one can be past it
+    if (bestDead + 0.004 > EKF_CALIB_MOTOR_DEAD_MAX_SEC) {
+        std::printf("warning: dead time is at the EKF_CALIB_MOTOR_DEAD_MAX_SEC edge, raise it and fit again\n");
+    }
+    if (bestFriction + 0.05 > EKF_CALIB_MOTOR_FRICTION_MAX_V) {
+        std::printf("warning: friction is at the EKF_CALIB_MOTOR_FRICTION_MAX_V edge, raise it and fit again\n");
+    }
     suggest("MPC_MOTOR_A", bestA, MPC_MOTOR_A, "1/s");
     suggest("MPC_MOTOR_B", bestB, MPC_MOTOR_B, "rad/s^2 per V");
     suggest("MPC_MOTOR_FRICTION_V", bestFriction, MPC_MOTOR_FRICTION_V, "V");
