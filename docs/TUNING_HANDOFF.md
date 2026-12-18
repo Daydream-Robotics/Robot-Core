@@ -55,7 +55,7 @@ L=$(ls -td ~/Robot-Core-ekf/jetson-nano/logs/ekf/ekf_* | head -1); echo $L
 
 The Nano drives the robot during autonomous. In driver control the brain drives and the Nano logs nothing.
 
-1. Plug in the competition switch. Set it to **disabled** and **autonomous**. Don't use field control, tuning routines don't run with it plugged in.
+1. Plug in the competition switch. Set it to **disabled** and **autonomous**. Use the switch rather than field control, so you start and stop each run by hand. Nothing blocks field control, but every disabled or driver period it passes through disarms a tuning routine (see below).
 2. Turn on the brain and start its program.
 3. Put the robot on its start pose (see "Start poses" below).
 4. On the Nano:
@@ -199,7 +199,7 @@ Switch on **disabled** for all of this.
    ls -l /dev/serial/by-id/
    ```
 
-2. Brain link: set `NANO_LINK_BY_ID_MATCH` to part of the brain's name in that list.
+2. Brain link: set `NANO_LINK_DEVICE` to the brain's user port. That's the `...V5...-if02` entry in that list, so use its by-id path or the `/dev/ttyACM*` it points to. `NANO_LINK_BY_ID_MATCH` is only the fallback when that port can't be reopened, and it only needs changing if the brain's name doesn't contain `V5`.
 3. LiDAR ports: set `LIDAR_0_DEVICE` and `LIDAR_1_DEVICE` to the two `usb-Silicon_Labs_CP2102N...` paths. Use by-id, not by-path, by-path changes with the USB port.
 4. Run `lidar_bench which`. It prints each C1's serial. Set `LIDAR_0_SERIAL` and `LIDAR_1_SERIAL`. Unplug one C1 and run it again to see which is which on the robot.
 5. Build, then `tune run` with the robot still for 10 s and Ctrl+C. Both C1s should print `scan started`, `first SDK batch` and `first revolution sync observed` with their serial, and no `unexpected sensor serial` or stale warnings. ICP rejects every frame on the tiles with no walls, that's expected.
@@ -245,7 +245,7 @@ Redo this if the 24 in bot has a different BNO085 unit or mount.
 
 1. Room in front, the full 8 tiles if you can. Arm `motor_step`, run it. It drives straight voltage steps.
 2. `tune fit motor_step`. It prints `MPC_MOTOR_A`, `MPC_MOTOR_B` and `MPC_MOTOR_FRICTION_V`.
-3. Set `MPC_REF_WHEEL_TOP_RAD_S` to the top wheel speed the fit shows at 12 V, and `MPC_OMEGA_WHEEL_MAX` a little above it. Build.
+3. Set `MPC_REF_WHEEL_TOP_RAD_S` to the top wheel speed the fit gives at 12 V, and `MPC_OMEGA_WHEEL_MAX` a little above it. Build. The fit prints `top wheel speed at 12 V` at the end of its summary line. The steps stop short of 12 V, so that number is the model's extrapolation.
 
 ### 10. MPC and auton moves
 

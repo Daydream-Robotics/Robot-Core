@@ -516,9 +516,9 @@ std::optional<IcpResult> LidarPipeline::relocalize(const std::vector<Eigen::Vect
         return std::nullopt;
     }
 
-    // if a fit that ended more than a seed step away scores within LIDAR_AMBIGUITY_MARGIN of the best, return nothing
+    // if a fit that ended more than LIDAR_RELOC_AMBIGUOUS_IN / _RAD away scores within LIDAR_AMBIGUITY_MARGIN of the best, return nothing
     for (const IcpResult& fit : fits) {
-        const bool farAway = std::hypot(fit.pose.x - best->pose.x, fit.pose.y - best->pose.y) > LIDAR_RELOC_STEP_IN || std::abs(utils::wrapAngle(fit.pose.theta - best->pose.theta)) > LIDAR_RELOC_STEP_RAD;
+        const bool farAway = std::hypot(fit.pose.x - best->pose.x, fit.pose.y - best->pose.y) > LIDAR_RELOC_AMBIGUOUS_IN || std::abs(utils::wrapAngle(fit.pose.theta - best->pose.theta)) > LIDAR_RELOC_AMBIGUOUS_RAD;
         if (&fit != best && fit.converged && farAway && fitScore(fit) > fitScore(*best) - LIDAR_AMBIGUITY_MARGIN) {
             return std::nullopt;
         }

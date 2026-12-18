@@ -758,8 +758,11 @@ bool fitMotorStep(const std::string& dir, const EkfLog& log) {
         std::printf("  %+6.1f  %+7.2f      %+7.2f     %+6.2f     %5.2f\n", leg.peakVolts, leg.speeds[top].w,
                     bestB * sim[top], sum / n, std::sqrt(sq / n));
     }
-    std::printf("time constant %.0f ms, %.2f rad/s per V at steady speed, dead time %.0f ms from sending, friction %.2f V, rms %.2f rad/s\n",
-                1000.0 / bestA, bestB / bestA, bestDead * 1000.0, bestFriction, std::sqrt(bestSse / static_cast<double>(points)));
+    // steady speed is b (V - f) / a, the legs stop short of 12 V so the top speed is the model's extrapolation, for MPC_REF_WHEEL_TOP_RAD_S
+    std::printf("time constant %.0f ms, %.2f rad/s per V at steady speed, dead time %.0f ms from sending, friction %.2f V, rms %.2f rad/s, "
+                "top wheel speed at 12 V %.1f rad/s (extrapolated)\n",
+                1000.0 / bestA, bestB / bestA, bestDead * 1000.0, bestFriction, std::sqrt(bestSse / static_cast<double>(points)),
+                bestB / bestA * std::max(12.0 - bestFriction, 0.0));
     suggest("MPC_MOTOR_A", bestA, MPC_MOTOR_A, "1/s");
     suggest("MPC_MOTOR_B", bestB, MPC_MOTOR_B, "rad/s^2 per V");
     suggest("MPC_MOTOR_FRICTION_V", bestFriction, MPC_MOTOR_FRICTION_V, "V");

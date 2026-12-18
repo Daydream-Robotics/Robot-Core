@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 
 #include "config/constants.h"
 #include "utils/helpers.hpp"
@@ -94,8 +95,9 @@ LidarLocalization::LidarLocalization() : m_drivers(std::make_unique<Drivers>()) 
         turnOff("LIDAR_ENABLED is false");
         return;
     }
-    // if ROBOTCORE_LIDAR_OFF is set leave the C1 ports free, so lidar_record can record them during the run
-    if (std::getenv("ROBOTCORE_LIDAR_OFF") != nullptr) {
+    // if ROBOTCORE_LIDAR_OFF is set to anything but empty or 0 leave the C1 ports free, so lidar_record can record them during the run
+    const char* lidarOff = std::getenv("ROBOTCORE_LIDAR_OFF");
+    if (lidarOff != nullptr && lidarOff[0] != '\0' && std::string(lidarOff) != "0") {
         turnOff("ROBOTCORE_LIDAR_OFF is set");
         return;
     }
