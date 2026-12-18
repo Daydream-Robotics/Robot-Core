@@ -2,7 +2,7 @@
 
 #include "config/constants/robotSelect.hpp"
 
-// the #else of each ROBOT_15IN block holds the 24 in bot's values, not tuned yet: the 15 in bot's values unless noted
+// the #else of each ROBOT_15IN block holds the 24 in bot's values, not tuned yet: the 15 in bot's values unless noted, so their comments describe the 15 in bot's measurements
 
 /* - - - - - - - - - - - - - - [TUNING] - - - - - - - - - - - - - - */
 // on-robot EKF tuning routines, armed on the brain's screen (v5-brain/src/tuning/) and run by the Nano in the

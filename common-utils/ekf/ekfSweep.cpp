@@ -7,8 +7,8 @@
 // (#193). Use the fwd_rev_stop_go tuning runs and full autons.
 //
 // Only FULL_EKF_Q_EXTRA_* are swept. The ICP floor (FULL_EKF_ICP_MIN_*) and odom_ekf_'s
-// ODOM_EKF_ACCEL_SIGMA and ODOM_EKF_ANG_ACCEL_SIGMA are read straight from constants/, sweep them
-// by editing constants/ and running again.
+// ODOM_EKF_ACCEL_SIGMA and ODOM_EKF_ANG_ACCEL_SIGMA are read straight from ekfConstants.hpp and
+// odomConstants.hpp, sweep them by editing those and running again.
 //
 // Robot runs are judged by the NIS of ICP (LiDAR) updates and need them in the log. The robot's
 // main.cpp feeds LiDAR into main_ekf_, so a run logged with the LiDAR on gives a result. Simulated
@@ -32,7 +32,7 @@ namespace {
 constexpr double SWEEP_SCALES[] = {0.25, 0.5, 1.0, 2.0, 4.0};
 
 /**
- * @brief One grid point: the scales on the constants/ sigmas and the noise they make.
+ * @brief One grid point: the scales on the ekfConstants.hpp sigmas and the noise they make.
  */
 struct GridPoint {
     double xyScale = 1.0; ///< scale on FULL_EKF_Q_EXTRA_XY_SIGMA
@@ -186,6 +186,6 @@ int main(int argc, char** argv) {
                 FULL_EKF_Q_EXTRA_XY_SIGMA);
     std::printf("  FULL_EKF_Q_EXTRA_THETA_SIGMA         %.6g (now %.6g) rad\n",
                 FULL_EKF_Q_EXTRA_THETA_SIGMA * grid[best].thetaScale, FULL_EKF_Q_EXTRA_THETA_SIGMA);
-    std::printf("  if the best point is on the edge of the grid, set it in constants/ and run again\n");
+    std::printf("  if the best point is on the edge of the grid, set it in ekfConstants.hpp and run again\n");
     return 0;
 }

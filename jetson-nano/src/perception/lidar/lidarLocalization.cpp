@@ -44,7 +44,7 @@ struct LidarLocalization::Drivers {
     static constexpr bool BUILT = true; ///< the Slamtec driver is linked
 
     /**
-     * @brief Starts a driver for every sensor with a port in constants/. Either can fail, the pipeline runs on one.
+     * @brief Starts a driver for every sensor with a port in lidarConstants.hpp. Either can fail, the pipeline runs on one.
      *
      * @param pipeline Gets every sweep. Must outlive the drivers.
      * @param transforms One per sensor. Must outlive the drivers.
@@ -71,7 +71,7 @@ struct LidarLocalization::Drivers {
 
             // started anyway, the driver keeps retrying until it's plugged in
             if (!std::filesystem::exists(cfg.device)) {
-                std::cerr << "LiDAR " << name << " port " << cfg.device << " doesn't exist yet, check ls -l /dev/serial/by-path/\n";
+                std::cerr << "LiDAR " << name << " port " << cfg.device << " doesn't exist yet, check ls -l /dev/serial/by-id/\n";
             }
 
             auto driver = std::make_unique<LidarDriver>(cfg);
@@ -127,14 +127,14 @@ LidarLocalization::LidarLocalization() : m_drivers(std::make_unique<Drivers>()) 
         return;
     }
 
-    // static field map, the slice at the LiDARs' scan height (settings in config/constants/ [LIDAR])
+    // static field map, the slice at the LiDARs' scan height (settings in config/constants/lidarConstants.hpp)
     if (!m_staticMap.load(LIDAR_0_HEIGHT_IN)) {
         turnOff(std::string("the static field map didn't load from ") + LIDAR_STATIC_MAP_FILE
                 + " (reason above, looked for from where the program runs and from the program's folder up)");
         return;
     }
 
-    // one transform per mount, a bad mount in constants/ throws
+    // one transform per mount, a bad mount in lidarConstants.hpp throws
     try {
         for (const LidarMount& mount : lidarMounts()) {
             m_transforms.emplace_back(mount);
@@ -142,7 +142,7 @@ LidarLocalization::LidarLocalization() : m_drivers(std::make_unique<Drivers>()) 
     }
     catch (const std::invalid_argument& e) {
         m_transforms.clear();
-        turnOff(std::string("a LiDAR mount in constants/ is invalid: ") + e.what());
+        turnOff(std::string("a LiDAR mount in lidarConstants.hpp is invalid: ") + e.what());
     }
 }
 

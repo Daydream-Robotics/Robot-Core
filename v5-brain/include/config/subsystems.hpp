@@ -44,6 +44,6 @@ inline daydream::Toggle toggle(
 inline daydream::Claw claw(
     controller, clawMotor, pros::E_CONTROLLER_DIGITAL_R1, pros::E_CONTROLLER_DIGITAL_R2);
 
-// link to the Nano, which drives during autonomous. settings in config/constants/ ([NANO])
+// link to the Nano, which drives during autonomous. settings in config/constants/nanoConstants.hpp
 inline SerialLink nanoLink(BRAIN_LINK_PORT, NANO_LINK_BAUD, packets::buildLinkConfig(),
                            NANO_LINK_USE_USB ? SerialProtocol::Transport::USB : SerialProtocol::Transport::RS485);

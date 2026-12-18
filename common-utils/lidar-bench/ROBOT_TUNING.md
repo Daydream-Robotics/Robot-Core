@@ -89,7 +89,7 @@ Checks that the footprint and masks drop the robot's own returns and nothing pas
    lidar_record --label self --on-robot --seconds 30
    ```
 
-3. Run it with the masks already in `constants/`, so it lists only the ones still missing:
+3. Run it with the masks already in `lidarConstants.hpp`, so it lists only the ones still missing:
 
    ```
    lidar_bench mask --masks-deg -135:-96,-91:-78,173:-161,-6:3 --masks-deg-1 -122:-117,-107:-95,-89:-80,-70:-62,170:-166 ~/runs/self_A_<stamp> ~/runs/self_B_<stamp>
@@ -138,7 +138,7 @@ Gives `LIDAR_n_X_IN`, `LIDAR_n_Y_IN` and `LIDAR_n_PSI_RAD` for both sensors, and
    ```
 
 4. In another terminal run `ROBOTCORE_LIDAR_OFF=1 tune run` and start autonomous.
-5. Run `lidar_bench spin --ekf-log <newest EKF log>` and put each sensor's mount into `constants/`.
+5. Run `lidar_bench spin --ekf-log <newest EKF log>` and put each sensor's mount into `lidarConstants.hpp`.
 6. It warns if the turn covers under 270°, there are fewer than 6 stops, or the fit rms is over 0.5 in or 0.5°. Redo the run if it warns.
 7. Redo tiles step 2 (mask) now that the mounts are real, and set `LIDAR_R_MIN_IN` from it.
 

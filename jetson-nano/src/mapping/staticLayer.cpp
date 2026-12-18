@@ -20,7 +20,7 @@ namespace {
 /**
  * @brief Finds a relative data file from where the program runs, then from the program's folder and each folder above it.
  *
- * @param path File path from constants/, "" for none.
+ * @param path File path from lidarConstants.hpp, "" for none.
  * @return std::string The first path that exists, or path unchanged if it's empty, absolute, found from where the
  * program runs or not found anywhere.
  */

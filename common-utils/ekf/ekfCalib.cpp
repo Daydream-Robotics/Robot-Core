@@ -438,7 +438,7 @@ bool fitImeSlip(const EkfLog& log) {
         coef[j] = use[j] ? coef[j] : 0.0;
     }
 
-    std::printf("ime_slip: %zu cycles, uses TRACK_WIDTH %.3f and PARALLEL_TRACKING_WHEEL_OFFSET %.3f from constants/, fit spin first\n\n",
+    std::printf("ime_slip: %zu cycles, uses TRACK_WIDTH %.3f and PARALLEL_TRACKING_WHEEL_OFFSET %.3f from driveConstants.hpp and odomConstants.hpp, fit spin first\n\n",
                 rows.size() / 2, TRACK_WIDTH, PARALLEL_TRACKING_WHEEL_OFFSET);
     suggest("ODOM_EKF_IME_SIGMA_PER_IN", coef[0], ODOM_EKF_IME_SIGMA_PER_IN, "");
     suggest("ODOM_EKF_IME_SIGMA_PER_OMEGA", coef[1], ODOM_EKF_IME_SIGMA_PER_OMEGA, "in per rad/s");

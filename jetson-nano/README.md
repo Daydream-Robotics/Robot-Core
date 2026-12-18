@@ -30,12 +30,13 @@ git submodule update --init --recursive
 
 ## Build and run program
 cd jetson-nano
-cmake -B build
+cmake -B build -DROBOTCORE_ROBOT=15
 cmake --build build -j4
+(ROBOTCORE_ROBOT picks the robot's constants, 15 or 24, 15 if left out. The build folder keeps it, so it's only needed when setting up build/ or switching robots)
 ./build/MPCController
 
-The link (USB or RS-485, device, baud, DE GPIO) and the JerryIO path file are set in the [NANO] section of
-shared/include/config/constants/ (the path file is relative to where the program runs).
+The link (USB or RS-485, device, baud, DE GPIO) and the JerryIO path file are set in
+shared/include/config/constants/nanoConstants.hpp (the path file is relative to where the program runs).
 The program runs the file's paths in order during each enabled autonomous period.
 The MPC drives from main_ekf_'s pose (EkfLoop). While the EKF is unhealthy (link down, no samples) the drive holds 0 V.
 
@@ -49,9 +50,9 @@ buffer, the pipeline, both C1 drivers and the 10 Hz registration thread. It runs
 `LIDAR_ENABLED` is on, the static map loads and the driver is built (Slamtec SDK
 present), and prints at startup whether LiDAR localization is on, or why not.
 
-Set `LIDAR_0_DEVICE` (sensor A) and `LIDAR_1_DEVICE` (sensor B) in the [LIDAR]
-section of constants/ to the links from `ls -l /dev/serial/by-path/`. An empty
-device skips that sensor. Keep each mount on its assigned USB port.
+Set `LIDAR_0_DEVICE` (sensor A) and `LIDAR_1_DEVICE` (sensor B) in
+lidarConstants.hpp to the links from `ls -l /dev/serial/by-id/`. An empty
+device skips that sensor. A by-id link follows its C1's adapter to whichever USB port it's in.
 For an additional identity check, set `LIDAR_0_SERIAL` / `LIDAR_1_SERIAL` to the
 32 hex digits logged by the driver for the physical C1. Verify the mount assignment first.
 Linux requires this check when using a numbered ttyUSB or ttyACM device.

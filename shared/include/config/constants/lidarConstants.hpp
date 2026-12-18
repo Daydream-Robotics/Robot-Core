@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
-// the #else of each ROBOT_15IN block holds the 24 in bot's values, not tuned yet: the 15 in bot's values unless noted
+// the #else of each ROBOT_15IN block holds the 24 in bot's values, not tuned yet: the 15 in bot's values unless noted, so their comments describe the 15 in bot's measurements
 
 /* - - - - - - - - - - - - - - [LIDAR] - - - - - - - - - - - - - - */
 // starting values from the LiDAR plan's parameter table; tune with the simulator and robot logs
@@ -181,7 +181,7 @@ constexpr double LIDAR_COV_FLOOR_RAD = 0.012; // smallest heading std dev a LiDA
 #if defined(ROBOT_15IN)
 constexpr bool LIDAR_RELOC_ENABLED = true; // re-localization from nearby seeds after repeated rejections, the search takes up to 224 ms on the Nano (about 2 sweeps of LIDAR_SWEEP_US with no LiDAR frames)
 #else
-constexpr bool LIDAR_RELOC_ENABLED = true; // re-localization from nearby seeds after repeated rejections, the search takes up to 224 ms on the Nano (about 2 sweeps of LIDAR_SWEEP_US with no LiDAR frames)
+constexpr bool LIDAR_RELOC_ENABLED = true; // re-localization from nearby seeds after repeated rejections, the search takes up to 224 ms on the 15 in bot's Nano (about 2 sweeps of LIDAR_SWEEP_US with no LiDAR frames)
 #endif
 
 constexpr int LIDAR_RELOC_REJECTS = 10; // guess-off rejections before re-localization is tried, about 1 s

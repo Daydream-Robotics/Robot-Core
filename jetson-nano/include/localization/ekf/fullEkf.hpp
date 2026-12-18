@@ -86,7 +86,7 @@ struct UpdateRecord {
 };
 
 /**
- * @brief Noise settings for FullEkf. Starting values go in constants/ ([FULL EKF] section).
+ * @brief Noise settings for FullEkf. Starting values go in ekfConstants.hpp ([FULL EKF] section).
  */
 struct FullEkfNoise {
     ///< extra inflation per predict for what odometry can't see, such as collisions

@@ -22,7 +22,7 @@
 // following controller and sends drive commands back in COMMAND. the brain only does I/O.
 
 int main() {
-    // link and path file settings are in config/constants/ ([NANO])
+    // link and path file settings are in config/constants/nanoConstants.hpp
     Pose startPose{0.0, 0.0, 0.0};
     std::vector<PathFlag> pathFlags;
     const std::vector<ALS_Path> paths = Path::buildAllPathsFromJerryIO(NANO_PATH_FILE, startPose, pathFlags);

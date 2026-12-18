@@ -6,15 +6,17 @@
 #include "localization/odometry.hpp"
 #include "localization/mcl.hpp"
 #include "localization/rangeSensing.hpp"
+#include "config/constants/driveConstants.hpp"
 #include "config/constants/mathConstants.hpp"
 #include <cmath>
 #include <algorithm>
 
+// ports from driveConstants.hpp, 22 is no port: its readings come back PROS_ERR and read as NAN
 RangeSensors distanceSensors = {
-    pros::Distance(3),
-    pros::Distance(2),
-    pros::Distance(8),
-    pros::Distance(9)
+    pros::Distance(FRONT_DISTANCE_PORT),
+    pros::Distance(LEFT_DISTANCE_PORT),
+    pros::Distance(BACK_DISTANCE_PORT),
+    pros::Distance(RIGHT_DISTANCE_PORT)
 };
 RangeReadings distanceReadings;
 

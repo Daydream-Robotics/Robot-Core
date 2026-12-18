@@ -186,7 +186,7 @@ public:
     }
 
     /**
-     * @brief A sweep's points as the pipeline's P_hat, with the constants/ voxel settings.
+     * @brief A sweep's points as the pipeline's P_hat, with the lidarConstants.hpp voxel settings.
      *
      * @param run The run the sweep is from.
      * @param sweep Recorded sweep.

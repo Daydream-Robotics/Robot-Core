@@ -2,7 +2,7 @@
 
 #include "config/constants/robotSelect.hpp"
 
-// the #else of each ROBOT_15IN block holds the 24 in bot's values, not tuned yet: the 15 in bot's values unless noted
+// the #else of each ROBOT_15IN block holds the 24 in bot's values, not tuned yet: the 15 in bot's values unless noted, so their comments describe the 15 in bot's measurements
 
 /* - - - - - - - - - - - - - - [NANO] - - - - - - - - - - - - - - */
 // brain <-> Nano link and Nano program settings, used by both sides. the link hardware isn't confirmed yet (docs/SERIAL_PROTOCOL_INTEGRATION_STATUS.md)
