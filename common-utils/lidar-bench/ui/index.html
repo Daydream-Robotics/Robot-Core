@@ -444,7 +444,7 @@ canvas.dragging { cursor: grabbing; }
     </div></details>
 
     <details data-id="ekf_imeslip"><summary><input type="checkbox"><span class="t">22. Drive IME slip (<code>ime_slip</code>)</span><span class="tag ready">ready</span></summary><div class="body">
-      <p>Straight and half-speed arc legs from rest, out and back, at 3, 6, 9 and 12 V. <code>ekf_calib ime_slip &lt;logDir&gt;</code> fits the IME error against the tracking wheel and IMU. It uses <code>TRACK_WIDTH</code> and <code>PARALLEL_TRACKING_WHEEL_OFFSET</code> from <code>constants.h</code>, so do test 20 first.</p>
+      <p>Straight and half-speed arc legs from rest, out and back, at 3, 6, 9 and 12 V. <code>ekf_calib ime_slip &lt;logDir&gt;</code> fits the IME error against the tracking wheel and IMU. It uses <code>TRACK_WIDTH</code> and <code>PARALLEL_TRACKING_WHEEL_OFFSET</code> from <code>driveConstants.hpp</code> and <code>odomConstants.hpp</code>, so do test 20 first.</p>
       <p class="consts">Sets: <code>ODOM_EKF_IME_SIGMA_PER_IN</code> (0.05), <code>_PER_OMEGA</code> (0.01), <code>_PER_ACCEL</code> (1e-4), <code>_FLOOR</code> (0.005 in).</p>
     </div></details>
 
@@ -454,14 +454,14 @@ canvas.dragging { cursor: grabbing; }
     </div></details>
 
     <details data-id="ekf_q"><summary><input type="checkbox"><span class="t">24. Process noise (<code>fwd_rev_stop_go</code>)</span><span class="tag todo">needs tool</span></summary><div class="body">
-      <p>Forward and back legs with no settle, then short drives with hard stops. Fit by replaying with <code>ekf_sweep &lt;logDir&gt;...</code> once 19 to 23 are in. <code>ekf_sweep</code> judges by the NIS of the LiDAR updates, so like test 17 it needs the LiDAR pipeline in the Nano's <code>main.cpp</code> first. It sweeps <code>FULL_EKF_Q_EXTRA_*</code> only: for <code>ODOM_EKF_ACCEL_SIGMA</code> and <code>ODOM_EKF_ANG_ACCEL_SIGMA</code> edit <code>constants.h</code>, rebuild and replay again.</p>
+      <p>Forward and back legs with no settle, then short drives with hard stops. Fit by replaying with <code>ekf_sweep &lt;logDir&gt;...</code> once 19 to 23 are in. <code>ekf_sweep</code> judges by the NIS of the LiDAR updates, so like test 17 it needs the LiDAR pipeline in the Nano's <code>main.cpp</code> first. It sweeps <code>FULL_EKF_Q_EXTRA_*</code> only: for <code>ODOM_EKF_ACCEL_SIGMA</code> and <code>ODOM_EKF_ANG_ACCEL_SIGMA</code> edit <code>odomConstants.hpp</code>, rebuild and replay again.</p>
       <p class="consts">Sets: <code>ODOM_EKF_ACCEL_SIGMA</code> (600 in/s²), <code>ODOM_EKF_ANG_ACCEL_SIGMA</code> (200 rad/s²), <code>FULL_EKF_Q_EXTRA_XY_SIGMA</code> (0.01 in), <code>FULL_EKF_Q_EXTRA_THETA_SIGMA</code> (0.0005 rad).</p>
     </div></details>
   </div>
 
   <div class="card plan">
     <h2>G. Every LiDAR and EKF constant<span id="constProgress"></span></h2>
-    <p class="hint" style="margin-top:0">Every constant in the <code>[LIDAR]</code>, <code>[ODOM EKF]</code>, <code>[ODOM INPUTS]</code> and <code>[FULL EKF]</code> sections of <code>constants.h</code>, with its value now and where its final value comes from. Tick one once it's set for this robot, a <span class="tag">keep</span> one once you've checked the default holds. LiDAR values are from <code>dev/LiDAR</code>, EKF values from <code>dev/integration</code>, as of 2026-12-13 (<code>a751a80</code>).</p>
+    <p class="hint" style="margin-top:0">Every constant in the <code>[LIDAR]</code>, <code>[ODOM EKF]</code>, <code>[ODOM INPUTS]</code> and <code>[FULL EKF]</code> sections of <code>lidarConstants.hpp</code>, <code>odomConstants.hpp</code> and <code>ekfConstants.hpp</code>, with its value now and where its final value comes from. Tick one once it's set for this robot, a <span class="tag">keep</span> one once you've checked the default holds. LiDAR values are from <code>dev/LiDAR</code>, EKF values from <code>dev/integration</code>, as of 2026-12-13 (<code>a751a80</code>).</p>
     <p class="hint"><span class="tag ctag-test">test</span> a robot test above sets it, <span class="tag ctag-replay">replay</span> fit from logs with <code>ekf_sweep</code> or the NIS, <span class="tag ctag-logs">logs</span> check against robot or field logs and change only if they show a problem, <span class="tag">keep</span> a design choice or a statistic, no tuning.</p>
     <div id="constList"></div>
   </div>
@@ -678,7 +678,7 @@ const CONSTS = [
     ["LIDAR_GATE_MAX_CORRECTION_IN", "6.0", "logs", "15, rejections while driving"],
     ["LIDAR_GATE_MAX_CORRECTION_RAD", "0.1745", "logs", "15"],
     ["LIDAR_GATE_MIN_STATIC", "30", "logs", "8 and 15, bench static counts were well above"],
-    ["LIDAR_GATE_MIN_INLIER_RATIO", "0.3", "logs", "15, TODO in constants.h"],
+    ["LIDAR_GATE_MIN_INLIER_RATIO", "0.3", "logs", "15, TODO in lidarConstants.hpp"],
     ["LIDAR_NOT_CONVERGED_COV_SCALE", "4.0", "replay", "17, NIS of the unconverged updates"],
     ["LIDAR_THRESHOLD_WIDEN", "0.3", "logs", "15"],
     ["LIDAR_RECOVERY_FRAMES", "5", "logs", "field runs with a bump or a kidnap"],
@@ -723,7 +723,7 @@ const CONSTS = [
     ["ODOM_EKF_ROW_GATE", "6.63", "keep", "chi-squared 1 DOF at 99%"],
   ]],
   ["Odom inputs", [
-    ["ODOM_LEFT_GROUP", "0", "test", "18, check against the link config (TODO in constants.h)"],
+    ["ODOM_LEFT_GROUP", "0", "test", "18, check against the link config (TODO in odomConstants.hpp)"],
     ["ODOM_RIGHT_GROUP", "1", "test", "18, check against the link config"],
     ["ODOM_PAR_WHEEL", "0", "test", "18, check against the link config"],
     ["ODOM_PERP_WHEEL", "1", "test", "18, check against the link config"],

@@ -3,7 +3,7 @@
 
 #include "motion/pathing/arclengthSplining.hpp"
 #include "motion/control/velocityProfile.hpp"
-#include "config/constants.h"
+#include "config/constants/mpcConstants.hpp"
 #include "localization/odometry.hpp"
 #include "mpc/drivetrain.hpp"
 

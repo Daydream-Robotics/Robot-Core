@@ -3,12 +3,13 @@
 #include <numbers>
 #include "motion/pathing/arclengthSplining.hpp"
 #include "localization/odometry.hpp"
+#include "config/constants/mathConstants.hpp"
 
 //STANLEY CONSTANTS
 constexpr double STANLEY_K = 4.0; //tuning constant
 constexpr double STANLEY_K_SOFT = 0.5; //Soft K value to prevent divide by zero errors
 constexpr double STANLEY_TURN_SCALE = 150.0;
-constexpr double STANLEY_MAX_STEER = (std::numbers::pi/180) * 90; //converts degrees to radians for the ease of the brain
+constexpr double STANLEY_MAX_STEER = (RAD_PER_DEG) * 90; //converts degrees to radians for the ease of the brain
 
 //END CONDITIONS
 constexpr double STANLEY_END_TOL = 1.5; //distance from end of path

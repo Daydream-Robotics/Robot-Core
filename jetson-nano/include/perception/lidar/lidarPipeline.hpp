@@ -11,7 +11,7 @@
 
 #include <Eigen/Dense>
 
-#include "config/constants.h"
+#include "config/constants/lidarConstants.hpp"
 #include "localization/ekf/ekfInterface.hpp"
 #include "localization/odometry.hpp"
 #include "mapping/dynamicLayer.hpp"

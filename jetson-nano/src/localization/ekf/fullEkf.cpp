@@ -4,6 +4,7 @@
 #include <cmath>
 #include <mutex>
 
+#include "config/constants/odomConstants.hpp"
 #include "utils/mathHelpers.hpp"
 
 FullEkf::FullEkf(const FullEkfNoise& noise) : m_noise(noise) {}

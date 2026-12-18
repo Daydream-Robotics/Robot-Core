@@ -8,8 +8,9 @@
 #include <stdexcept>
 #include <string>
 
-#include "config/constants.h"
+#include "config/constants/lidarConstants.hpp"
 #include "utils/helpers.hpp"
+#include "config/constants/mathConstants.hpp"
 
 #ifdef ROBOTCORE_HAVE_LIDAR_DRIVER
 #include <filesystem>
@@ -23,7 +24,7 @@ struct LidarLocalization::Drivers {
     static constexpr bool BUILT = true; ///< the Slamtec driver is linked
 
     /**
-     * @brief Starts a driver for every sensor with a port in constants.h. Either can fail, the pipeline runs on one.
+     * @brief Starts a driver for every sensor with a port in lidarConstants.hpp. Either can fail, the pipeline runs on one.
      *
      * @param pipeline Gets every sweep. Must outlive the drivers.
      * @param transforms One per sensor. Must outlive the drivers.
@@ -50,7 +51,7 @@ struct LidarLocalization::Drivers {
 
             // started anyway, the driver keeps retrying until it's plugged in
             if (!std::filesystem::exists(cfg.device)) {
-                std::cerr << "LiDAR " << name << " port " << cfg.device << " doesn't exist yet, check ls -l /dev/serial/by-path/\n";
+                std::cerr << "LiDAR " << name << " port " << cfg.device << " doesn't exist yet, check ls -l /dev/serial/by-id/\n";
             }
 
             auto driver = std::make_unique<LidarDriver>(cfg);
@@ -106,14 +107,14 @@ LidarLocalization::LidarLocalization() : m_drivers(std::make_unique<Drivers>()) 
         return;
     }
 
-    // static field map, the slice at the LiDARs' scan height (settings in config/constants.h [LIDAR])
+    // static field map, the slice at the LiDARs' scan height (settings in config/constants/lidarConstants.hpp)
     if (!m_staticMap.load(LIDAR_0_HEIGHT_IN)) {
         turnOff(std::string("the static field map didn't load from ") + LIDAR_STATIC_MAP_FILE
                 + " (reason above, looked for from where the program runs and from the program's folder up)");
         return;
     }
 
-    // one transform per mount, a bad mount in constants.h throws
+    // one transform per mount, a bad mount in lidarConstants.hpp throws
     try {
         for (const LidarMount& mount : lidarMounts()) {
             m_transforms.emplace_back(mount);
@@ -121,7 +122,7 @@ LidarLocalization::LidarLocalization() : m_drivers(std::make_unique<Drivers>()) 
     }
     catch (const std::invalid_argument& e) {
         m_transforms.clear();
-        turnOff(std::string("a LiDAR mount in constants.h is invalid: ") + e.what());
+        turnOff(std::string("a LiDAR mount in lidarConstants.hpp is invalid: ") + e.what());
     }
 }
 
@@ -213,12 +214,12 @@ void LidarLocalization::run() {
             char poses[128];
             if (last.guess) {
                 std::snprintf(poses, sizeof(poses), ", ekf (%.1f, %.1f) %.1f deg", last.guess->x, last.guess->y,
-                              last.guess->theta * 180.0 / M_PI);
+                              last.guess->theta * DEG_PER_RAD);
                 std::cerr << poses;
             }
             if (last.result) {
                 std::snprintf(poses, sizeof(poses), ", lidar (%.1f, %.1f) %.1f deg", last.result->pose.x, last.result->pose.y,
-                              last.result->pose.theta * 180.0 / M_PI);
+                              last.result->pose.theta * DEG_PER_RAD);
                 std::cerr << poses;
             }
             std::cerr << "\n";

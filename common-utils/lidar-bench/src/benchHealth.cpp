@@ -3,7 +3,7 @@
 #include <cstdio>
 
 #include "benchCommon.hpp"
-#include "config/constants.h"
+#include "config/constants/lidarConstants.hpp"
 
 namespace {
 

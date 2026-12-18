@@ -2,7 +2,7 @@
 
 #include <mutex>
 
-#include "config/constants.h"
+#include "config/constants/mechanismConstants.hpp"
 
 namespace daydream {
 

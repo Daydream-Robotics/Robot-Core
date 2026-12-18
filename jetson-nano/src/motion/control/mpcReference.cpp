@@ -124,7 +124,7 @@ typename MPCReference<Drive, F>::ZRef MPCReference<Drive, F>::build(const Pose& 
             return hold_theta;
         }
         //TANGENT: if driving backwards, face opposite to path tangent
-        return reverse ? utils::wrapAngle(smp.theta + M_PI) : smp.theta;
+        return reverse ? utils::wrapAngle(smp.theta + PI) : smp.theta;
     };
 
     //prev stages unrawped ref theta

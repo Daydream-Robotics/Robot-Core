@@ -7,7 +7,7 @@
 #include <optional>
 #include <tuple>
 
-#include "config/constants.h"
+#include "config/constants/ekfConstants.hpp"
 #include "utils/mathHelpers.hpp"
 
 namespace {

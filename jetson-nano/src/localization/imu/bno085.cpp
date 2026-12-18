@@ -1,6 +1,7 @@
 #include "localization/imu/bno085.hpp"
 
-#include "config/constants.h"
+#include "config/constants/nanoConstants.hpp"
+#include "config/constants/odomConstants.hpp"
 #include "utils/mathHelpers.hpp"
 
 #include <algorithm>

@@ -5,7 +5,7 @@
 #include <mutex>
 #include <optional>
 
-#include "config/constants.h"
+#include "config/constants/lidarConstants.hpp"
 #include "localization/ekf/ekfInterface.hpp"
 #include "localization/odometry.hpp"
 

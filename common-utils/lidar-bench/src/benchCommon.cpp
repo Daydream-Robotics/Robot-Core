@@ -7,7 +7,7 @@
 #include <sstream>
 #include <unordered_set>
 
-#include "config/constants.h"
+#include "config/constants/lidarConstants.hpp"
 #include "perception/lidar/lidarPipeline.hpp"
 #include "perception/lidar/voxelDownsample.hpp"
 #include "utils/mathHelpers.hpp"
@@ -88,11 +88,11 @@ Stats describe(std::vector<double> values) {
 }
 
 double toRad(double deg) {
-    return deg * utils::PI / 180.0;
+    return deg * RAD_PER_DEG;
 }
 
 double toDeg(double rad) {
-    return rad * 180.0 / utils::PI;
+    return rad * DEG_PER_RAD;
 }
 
 std::optional<std::vector<Run>> readRuns(const Options& opts, bool withSweeps) {
@@ -261,7 +261,7 @@ std::vector<BearingMask> parseMasks(const std::string& text) {
 
 bool inMask(double bearingRad, const BearingMask& mask) {
     // a -180 to 180 mask blocks the whole circle
-    if (std::abs(mask.startRad) == utils::PI && std::abs(mask.endRad) == utils::PI && mask.startRad != mask.endRad) {
+    if (std::abs(mask.startRad) == PI && std::abs(mask.endRad) == PI && mask.startRad != mask.endRad) {
         return true;
     }
     const double angle = utils::wrapAngle(bearingRad);

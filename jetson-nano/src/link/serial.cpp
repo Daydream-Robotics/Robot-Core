@@ -12,7 +12,7 @@
 #include <pthread.h>
 #include <sched.h>
 
-#include "config/constants.h"
+#include "config/constants/nanoConstants.hpp"
 
 /**
  * @brief current steady_clock time

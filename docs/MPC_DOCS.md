@@ -49,23 +49,23 @@ The MPC runs a diff drive, an X-drive or an H-drive. `RobotDrive` in shared/incl
 
 Each drivetrain is described in shared/include/mpc/drivetrain.hpp (namespace `kinematics`) by its motor groups and two matrices: G gives each group's wheel speed from the robot's motion (forward, left, counterclockwise turn), and K gives the robot's motion from the group speeds. The controller and reference builder are generic over them.
 
-| Drive | Groups (link slot order) | Constants in constants.h |
+| Drive | Groups (link slot order) | Constants |
 |---|---|---|
-| `kinematics::DiffDrive` | L, R | `[ROBOT DIMS]`, `MPC_MOTOR_A/B` |
-| `kinematics::XDrive` | FL, FR, BL, BR | `[MPC X DRIVE]` |
-| `kinematics::HDrive` | L, R, strafe | `[MPC H DRIVE]` |
+| `kinematics::DiffDrive` | L, R | `[ROBOT DIMS]` in driveConstants.hpp, `MPC_MOTOR_A/B` in mpcConstants.hpp |
+| `kinematics::XDrive` | FL, FR, BL, BR | `[MPC X DRIVE]` in mpcConstants.hpp |
+| `kinematics::HDrive` | L, R, strafe | `[MPC H DRIVE]` in mpcConstants.hpp |
 
-A motor group is the set of motors that always gets the same voltage, so a 3-motor side is one group. Motor ports are in shared/include/config/linkConstants.hpp. The X and H drive ports, geometry and motor constants are placeholders until those robots are built. X and H drives can use `Params::heading = HeadingMode::HOLD` to keep their starting heading instead of facing along the path. Positive group voltage must drive each group its positive way: forward on every X wheel and H side, left on the H strafe wheel.
+A motor group is the set of motors that always gets the same voltage, so a 3-motor side is one group. Drive motor ports are in shared/include/config/constants/driveConstants.hpp and mechanism ports in mechanismConstants.hpp, the 24 in bot's in the #else of its ROBOT_15IN blocks. The X and H drive ports, geometry and motor constants are placeholders until those robots are built. X and H drives can use `Params::heading = HeadingMode::HOLD` to keep their starting heading instead of facing along the path. Positive group voltage must drive each group its positive way: forward on every X wheel and H side, left on the H strafe wheel.
 
 ## Steps
-All MPC constants are in shared/include/config/constants.h: the `[MPC]` section (horizons, sample period, motor model, reference limits, cost weights, voltage/field/speed limits) and `[ROBOT DIMS]` (DRIVE_WHEEL_DIAMETER_INCHES, TRACK_WIDTH, DRIVE_GEAR_RATIO). `MPCController::Params()` builds the controller from them.
+All MPC constants are in shared/include/config/constants/mpcConstants.hpp (horizons, sample period, motor model, reference limits, cost weights, voltage/field/speed limits), and the drive geometry in the `[ROBOT DIMS]` section of driveConstants.hpp (DRIVE_WHEEL_DIAMETER_INCHES, TRACK_WIDTH, DRIVE_GEAR_RATIO). `MPCController::Params()` builds the controller from them.
 
 1. Get the motor model a and b (the old brain-side `MPCSerial::identifyMotorModel()` is in archive/v5-brain/src/motion/control/mpcSerial.cpp) and set MPC_MOTOR_A and MPC_MOTOR_B
 2. Check DRIVE_WHEEL_DIAMETER_INCHES, TRACK_WIDTH and DRIVE_GEAR_RATIO
 3. If wanted change MPC_P_X, MPC_P_Y, MPC_P_THETA, MPC_Q_U, MPC_Q_ZERO_MULT, MPC_Q_FINAL_MULT, MPC_P_FINAL_MULT, MPC_DELTA_U_MAX, MPC_DELTA_U_MIN, and the reference limits MPC_A_MAX, MPC_A_LAT_MAX, MPC_REF_MAX_LAG_IN, MPC_REF_REPLAN_DV (tuning steps below)
 4. Pose source: done (#191). jetson-nano/src/main.cpp passes `ekfLoop.poseSource()` to the `PathFollower`, which returns `main_ekf_`'s pose (frame above), see State input below
 5. read over jetson-nano/README.md to set up the Nano, copy over jetson-nano/ and shared/ (or clone the repo there) and build
-6. set the link and path file in the `[NANO]` section of shared/include/config/constants.h, then run `./build/MPCController` on the Nano
+6. set the link and path file in shared/include/config/constants/nanoConstants.hpp, then run `./build/MPCController` on the Nano
 7. the brain starts its SerialLink in `initialize()` and hands the drive to the Nano in `autonomous()`; the Nano drives during autonomous
 
 The brain and the Nano must be built from the same shared/ folder (packet layouts and the built-in link config). Changing only the `[MPC]` constants needs just the Nano rebuilt.

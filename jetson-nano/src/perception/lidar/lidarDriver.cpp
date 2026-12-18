@@ -7,7 +7,7 @@
 #include <ctime>
 #include <utility>
 
-#include "config/constants.h"
+#include "config/constants/lidarConstants.hpp"
 #include "utils/mathHelpers.hpp"
 
 #ifdef __jetson_nano__
@@ -19,10 +19,8 @@
 #include <unistd.h>
 #endif
 
-constexpr double PI = 3.14159265358979323846;
 
 namespace {
-constexpr double INCHES_PER_MM = 1.0 / 25.4;
 
 uint64_t nowUs() {
     #ifdef _WIN32
@@ -392,7 +390,7 @@ void LidarDriver::onSamples(const sl_lidar_response_measurement_node_hq_t* nodes
         const uint64_t index = m_sampleIndex++;
         const auto& n = nodes[i];
         const double angleCw = static_cast<double>(n.angle_z_q14) *
-                               (90.0 / 16384.0) * (PI / 180.0);
+                               (90.0 / 16384.0) * (RAD_PER_DEG);
 
         if (n.flag & SL_LIDAR_RESP_HQ_FLAG_SYNCBIT) {
             const uint64_t syncUs = fitSyncTime(index, stamps[i]);
@@ -420,7 +418,7 @@ void LidarDriver::onSamples(const sl_lidar_response_measurement_node_hq_t* nodes
         }
 
         m_building.push_back({angleCw,
-            static_cast<double>(n.dist_mm_q2) * 0.25 * INCHES_PER_MM, n.quality, index});
+            static_cast<double>(n.dist_mm_q2) * 0.25 * IN_PER_MM, n.quality, index});
     }
 }
 

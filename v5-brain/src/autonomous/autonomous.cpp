@@ -1,6 +1,7 @@
 #include "autonomous/autonomous.hpp"
-#include "config/constants.h"
+#include "config/constants/pidConstants.hpp"
 #include "utils/helpers.hpp"
+#include "config/constants/mathConstants.hpp"
 #include <cmath>
 #include <numbers>
 
@@ -83,7 +84,7 @@ void Autonomous::turnTo(double targetHeading) {
 		
 		m_drivetrain.setVelocity(turnSpeed, -turnSpeed);
 		
-		double currentVelocity = (std::fabs(angleDiffDeg(targetHeading, filteredHeading)) < (1.0 * std::numbers::pi / 180)) ? angleDiffDeg(rawHeading, prevHeading) / dt : 999.0;
+		double currentVelocity = (std::fabs(angleDiffDeg(targetHeading, filteredHeading)) < (1.0 * RAD_PER_DEG)) ? angleDiffDeg(rawHeading, prevHeading) / dt : 999.0;
 		if (turnPID.exit_condition(currentVelocity) != PID::RUNNING)
 			break;
 		prevHeading = rawHeading;
@@ -106,8 +107,8 @@ double Autonomous::travel(double distance, double speed, double targetHeading, d
     };
 
     auto normalizeDeg = [](double a) {
-        while (a >= std::numbers::pi) a -= (2 * std::numbers::pi);
-        while (a < -std::numbers::pi) a += (2 * std::numbers::pi);
+        while (a >= PI) a -= (TWO_PI);
+        while (a < -PI) a += (TWO_PI);
         return a;
     };
 	// int count = 0;
@@ -228,8 +229,8 @@ bool Autonomous::travelToPoint(double targetX, double targetY, double maxSpeed, 
 	double targetHeading = std::atan2(dy, dx);
 	
 	if (reverse) {
-		targetHeading += std::numbers::pi;
-		if (targetHeading > std::numbers::pi) targetHeading -= (2 * std::numbers::pi);
+		targetHeading += PI;
+		if (targetHeading > PI) targetHeading -= (TWO_PI);
 		
 		distance = -distance;
 	}

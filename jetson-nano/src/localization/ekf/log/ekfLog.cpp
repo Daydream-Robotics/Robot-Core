@@ -9,7 +9,7 @@
 #include <system_error>
 #include <type_traits>
 
-#include "config/constants.h"
+#include "config/constants/ekfConstants.hpp"
 #include "utils/fieldCount.hpp"
 
 const char* ekfLogFileName(EkfLogStream stream) {

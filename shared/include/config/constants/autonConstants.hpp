@@ -1,0 +1,97 @@
+#pragma once
+
+#include "config/constants/robotSelect.hpp"
+
+// the #else of each ROBOT_15IN block holds the 24 in bot's values, not tuned yet: the 15 in bot's values unless noted, so their comments describe the 15 in bot's measurements
+
+/* - - - - - - - - - - - - - - [PATH FOLLOWING] - - - - - - - - - - - - - - */
+constexpr double PATH_SEARCH_AHEAD = 6.0; // in, how far past the last progress the closest-point search looks
+#if defined(ROBOT_15IN)
+constexpr double PATH_KICK_S = 0.2; // a path's robot counts as stuck once its measured pose hasn't moved PATH_KICK_MOVE_IN or turned PATH_KICK_TURN_RAD for this long (s)
+constexpr double PATH_KICK_MOVE_IN = 0.15; // least move that counts as not stuck for PATH_KICK_S (in)
+constexpr double PATH_KICK_TURN_RAD = 0.02; // least turn that counts as not stuck for PATH_KICK_S (rad, about 1.1 deg)
+constexpr double PATH_KICK_MV = 2600.0; // a stuck tank drive's MPC command is scaled up so its larger side gets at least this, growing by PATH_SETTLE_RAMP_MV_PER_S (mV), the 15 in bot sat at -1.1 / +2.1 V in a 2.6 in hook and breaks free at 2300-2900 (2026-12-15)
+constexpr double PATH_ABORT_S = 1.5; // a path stops if its progress doesn't grow by PATH_ABORT_PROGRESS_IN for this long before the end settle (s), the 15 in bot sat 8 s below breakaway voltage in a 2.6 in hook (2026-12-14)
+constexpr double PATH_ABORT_PROGRESS_IN = 0.5; // least growth in progress along the path that counts as moving for PATH_ABORT_S (in)
+constexpr double PATH_SEARCH_MARGIN_IN = 1.0; // the search also looks no further than the robot moved since the last step plus this (in), the 15 in bot's search jumped 11.7 in across a hook tip in 2 steps on the sharp curves path (2026-12-14)
+#else
+constexpr double PATH_KICK_S = 0.2; // a path's robot counts as stuck once its measured pose hasn't moved PATH_KICK_MOVE_IN or turned PATH_KICK_TURN_RAD for this long (s)
+constexpr double PATH_KICK_MOVE_IN = 0.15; // least move that counts as not stuck for PATH_KICK_S (in)
+constexpr double PATH_KICK_TURN_RAD = 0.02; // least turn that counts as not stuck for PATH_KICK_S (rad, about 1.1 deg)
+constexpr double PATH_KICK_MV = 2600.0; // a stuck tank drive's MPC command is scaled up so its larger side gets at least this, growing by PATH_SETTLE_RAMP_MV_PER_S (mV), the 15 in bot sat at -1.1 / +2.1 V in a 2.6 in hook and breaks free at 2300-2900 (2026-12-15)
+constexpr double PATH_ABORT_S = 1.5; // a path stops if its progress doesn't grow by PATH_ABORT_PROGRESS_IN for this long before the end settle (s), the 15 in bot sat 8 s below breakaway voltage in a 2.6 in hook (2026-12-14)
+constexpr double PATH_ABORT_PROGRESS_IN = 0.5; // least growth in progress along the path that counts as moving for PATH_ABORT_S (in)
+constexpr double PATH_SEARCH_MARGIN_IN = 1.0; // the search also looks no further than the robot moved since the last step plus this (in), the 15 in bot's search jumped 11.7 in across a hook tip in 2 steps on the sharp curves path (2026-12-14)
+#endif
+
+/* - - - - - - - - - - - - - - [AUTON] - - - - - - - - - - - - - - */
+// turns in place (PathFollower::setTurn) and straights (PathFollower::setStraight) on the Nano
+#if defined(ROBOT_15IN)
+constexpr double AUTON_TURN_OMEGA_MAX = 7.5; // fastest turn rate of the turn profile (rad/s)
+constexpr double AUTON_TURN_ALPHA_MAX = 14.0; // turn accel and decel of the profile (rad/s^2)
+constexpr double AUTON_TURN_FRICTION_V = 1.4; // friction voltage for turning in place (V), higher than MPC_MOTOR_FRICTION_V because all wheels scrub laterally
+constexpr double AUTON_TURN_TOLERANCE_RAD = 0.0175; // heading within this of the target counts as there (rad, about 1.0 deg)
+constexpr double AUTON_TURN_SETTLE_RAD_S = 0.2; // turn rate under this counts as stopped (rad/s)
+constexpr double AUTON_TURN_TIMEOUT_S = 1.0; // a turn ends this long after its profile does even if it isn't there (s)
+constexpr double AUTON_TURN_SETTLE_HANDOVER_S = 0.25; // a tank drive turn that isn't there this long after its profile ends hands over to the path settle (s)
+constexpr double AUTON_TURN_PUSH_MAX_RAD = 0.5; // a tank drive turn gets at least PATH_SETTLE_MIN_MV per side while its heading error is under this (rad, about 29 deg)
+constexpr double AUTON_TURN_COAST_LEAD_S = 0.065; // that least voltage stops once the turn rate reaches the target within this (s)
+constexpr double PATH_SETTLE_TOLERANCE_RAD = 0.014; // a path ends once its measured heading is within this of the end heading (rad, about 0.8 deg), until then the MPC turns in place to it
+constexpr double PATH_SETTLE_FLIP_TOLERANCE_RAD = 0.0175; // if the settle's turning direction flipped once a stop within this of the end heading also ends the path (rad, about 1.0 deg), the 15 in bot rocked 1-2.4 deg each way for 1.2 s at PATH_SETTLE_TOLERANCE_RAD (2026-12-15)
+constexpr double PATH_SETTLE_STALL_IN = 1.5; // the settle also starts if the robot stopped within this of the path end (in), the 15 in bot sat 0.3 s at 1 in short with too little voltage to move (2026-12-14)
+constexpr double PATH_SETTLE_STALL_S = 0.3; // the robot counts as stopped for PATH_SETTLE_STALL_IN once its distance to the end hasn't dropped for this long (s), wheel speed noise kept a 0.5 rad/s check from seeing a 1.7 s stall (2026-12-14)
+constexpr double PATH_SETTLE_STALL_PROGRESS_IN = 0.25; // least drop in the distance to the end that counts as still moving (in), the path samples are 0.25 in apart
+constexpr double PATH_SETTLE_RATE_RAD_S = 0.1; // a path ends only once its measured turn rate is under this (rad/s)
+constexpr double PATH_SETTLE_MIN_MV = 1850.0; // least voltage each tank drive side gets in the turning direction when a settle starts or flips direction (mV), the 15 in bot stalled 9 deg off at 800 and 5-8 deg off at 1500, starts turning in place at 1860-1980 and turned at 3000 (2026-12-15)
+constexpr double PATH_SETTLE_RAMP_MV_PER_S = 6000.0; // how fast the settle's least voltage grows while the heading isn't there (mV/s), from PATH_SETTLE_MIN_MV it reaches 3000 after about 0.19 s and 3350 after 0.25 s
+constexpr double PATH_SETTLE_LEAD_S = 0.12; // the settle stops pushing once the turn rate reaches the end heading within this (s), at 0.1 it rocked 1.5 deg each way for 0.8 s (2026-12-14), with the friction model it coasts 0.6-1.1 deg from 20 deg/s and at 0.2 stopped 1 deg short and needed a second push (2026-12-15)
+constexpr double PATH_SETTLE_LEAD_SLOW_S = 0.1; // the settle's turn lead when it turns slower than PATH_SETTLE_LEAD_SLOW_RAD_S (s), the 15 in bot coasted 0.4-1.0 deg from 10-17 deg/s and stopped 1 deg short at 0.2 (2026-12-14)
+constexpr double PATH_SETTLE_PULSE_RAD = 0.052; // under this heading error the settle stops its push once the turn rate passes PATH_SETTLE_PULSE_RATE_RAD_S (rad, about 3 deg), the 15 in bot's least push reached 31-42 deg/s and coasted 1.7-2.6 deg past a 1.2 deg error 6 times in 1.1 s (2026-12-15)
+constexpr double PATH_SETTLE_PULSE_RATE_RAD_S = 0.15; // turn rate toward the end heading that ends a push under PATH_SETTLE_PULSE_RAD (rad/s, about 9 deg/s)
+constexpr double PATH_SETTLE_PULSE_S = 0.06; // longest push under PATH_SETTLE_PULSE_RAD (s), 3 steps, the 15 in bot only started turning at the third step and pushes cut by PATH_SETTLE_PULSE_RATE_RAD_S still coasted 2.3-3 deg (2026-12-15)
+constexpr double PATH_SETTLE_PULSE_WAIT_S = 0.12; // least coast after a pulse before the next push (s), about the command delay so the pulse acts first
+constexpr double PATH_SETTLE_LEAD_SLOW_RAD_S = 0.15; // turn rate under this uses PATH_SETTLE_LEAD_SLOW_S (rad/s, about 9 deg/s), at 0.35 the 15 in bot broke free at 2.2-2.4 V and coasted 1-2.4 deg past the end heading (2026-12-15)
+constexpr double PATH_SETTLE_TIMEOUT_S = 1.2; // a path ends this long after reaching its end even if the robot isn't on the end point and heading (s), long enough to drive the last inch, turn about 25 deg in place and settle under 1 deg
+constexpr double PATH_SETTLE_ALONG_TOLERANCE_IN = 0.3; // the settle drives forward or back until the robot is within this of the end point along the end heading (in), the 15 in bot stopped 0.8-1.2 in short without it, rocked 0.6-0.9 in each way at 0.25 before the slide lead (2026-12-14) and stopped 0.1-0.4 in short at 0.5 (2026-12-15)
+constexpr double PATH_SETTLE_ALONG_FORWARD_MV = 2600.0; // least voltage both tank drive sides get forward when the along push starts (mV), the 15 in bot breaks free at 2850-3200 forward (2026-12-14)
+constexpr double PATH_SETTLE_ALONG_REVERSE_MV = 2000.0; // least voltage both tank drive sides get back when the along push starts (mV), the 15 in bot breaks free at 2250-2350 back (2026-12-14)
+constexpr double PATH_SETTLE_ALONG_ROLL_IN_S = 4.0; // the settle starts once the robot closes on the end slower than this within PATH_SETTLE_STALL_IN, and a robot coasting in slower than this gets the least along push so it doesn't stop short (in/s), the 15 in bot slows about 70 in/s^2 at low voltage, responds about 50 ms late and stopped 1 in short 0.15-0.2 s before the stall rule fired (2026-12-14)
+constexpr double PATH_SETTLE_ALONG_OVERSHOOT_IN = 0.75; // a robot stopped within this past the end point in the direction of the last along push counts as on it (in), the 15 in bot slid 0.53-0.8 in after a push (2026-12-14)
+constexpr double PATH_SETTLE_ALONG_SLIDE_IN = 0.3; // the along push also stops this much early once the robot moves (in), the 15 in bot slid 0.43-0.6 in after a push stopped (2026-12-14)
+constexpr double PATH_SETTLE_ALONG_STOPPED_IN_S = 1.0; // speed along the end heading under this counts as stopped on the end point (in/s)
+#else
+constexpr double AUTON_TURN_OMEGA_MAX = 7.5; // fastest turn rate of the turn profile (rad/s)
+constexpr double AUTON_TURN_ALPHA_MAX = 14.0; // turn accel and decel of the profile (rad/s^2)
+constexpr double AUTON_TURN_FRICTION_V = 1.4; // friction voltage for turning in place (V), higher than MPC_MOTOR_FRICTION_V because all wheels scrub laterally
+constexpr double AUTON_TURN_TOLERANCE_RAD = 0.0175; // heading within this of the target counts as there (rad, about 1.0 deg)
+constexpr double AUTON_TURN_SETTLE_RAD_S = 0.2; // turn rate under this counts as stopped (rad/s)
+constexpr double AUTON_TURN_TIMEOUT_S = 1.0; // a turn ends this long after its profile does even if it isn't there (s)
+constexpr double AUTON_TURN_SETTLE_HANDOVER_S = 0.25; // a tank drive turn that isn't there this long after its profile ends hands over to the path settle (s)
+constexpr double AUTON_TURN_PUSH_MAX_RAD = 0.5; // a tank drive turn gets at least PATH_SETTLE_MIN_MV per side while its heading error is under this (rad, about 29 deg)
+constexpr double AUTON_TURN_COAST_LEAD_S = 0.065; // that least voltage stops once the turn rate reaches the target within this (s)
+constexpr double PATH_SETTLE_TOLERANCE_RAD = 0.014; // a path ends once its measured heading is within this of the end heading (rad, about 0.8 deg), until then the MPC turns in place to it
+constexpr double PATH_SETTLE_FLIP_TOLERANCE_RAD = 0.0175; // if the settle's turning direction flipped once a stop within this of the end heading also ends the path (rad, about 1.0 deg), the 15 in bot rocked 1-2.4 deg each way for 1.2 s at PATH_SETTLE_TOLERANCE_RAD (2026-12-15)
+constexpr double PATH_SETTLE_STALL_IN = 1.5; // the settle also starts if the robot stopped within this of the path end (in), the 15 in bot sat 0.3 s at 1 in short with too little voltage to move (2026-12-14)
+constexpr double PATH_SETTLE_STALL_S = 0.3; // the robot counts as stopped for PATH_SETTLE_STALL_IN once its distance to the end hasn't dropped for this long (s), wheel speed noise kept a 0.5 rad/s check from seeing a 1.7 s stall (2026-12-14)
+constexpr double PATH_SETTLE_STALL_PROGRESS_IN = 0.25; // least drop in the distance to the end that counts as still moving (in), the path samples are 0.25 in apart
+constexpr double PATH_SETTLE_RATE_RAD_S = 0.1; // a path ends only once its measured turn rate is under this (rad/s)
+constexpr double PATH_SETTLE_MIN_MV = 1850.0; // least voltage each tank drive side gets in the turning direction when a settle starts or flips direction (mV), the 15 in bot stalled 9 deg off at 800 and 5-8 deg off at 1500, starts turning in place at 1860-1980 and turned at 3000 (2026-12-15)
+constexpr double PATH_SETTLE_RAMP_MV_PER_S = 6000.0; // how fast the settle's least voltage grows while the heading isn't there (mV/s), from PATH_SETTLE_MIN_MV it reaches 3000 after about 0.19 s and 3350 after 0.25 s
+constexpr double PATH_SETTLE_LEAD_S = 0.12; // the settle stops pushing once the turn rate reaches the end heading within this (s), at 0.1 it rocked 1.5 deg each way for 0.8 s (2026-12-14), with the friction model it coasts 0.6-1.1 deg from 20 deg/s and at 0.2 stopped 1 deg short and needed a second push (2026-12-15)
+constexpr double PATH_SETTLE_LEAD_SLOW_S = 0.1; // the settle's turn lead when it turns slower than PATH_SETTLE_LEAD_SLOW_RAD_S (s), the 15 in bot coasted 0.4-1.0 deg from 10-17 deg/s and stopped 1 deg short at 0.2 (2026-12-14)
+constexpr double PATH_SETTLE_PULSE_RAD = 0.052; // under this heading error the settle stops its push once the turn rate passes PATH_SETTLE_PULSE_RATE_RAD_S (rad, about 3 deg), the 15 in bot's least push reached 31-42 deg/s and coasted 1.7-2.6 deg past a 1.2 deg error 6 times in 1.1 s (2026-12-15)
+constexpr double PATH_SETTLE_PULSE_RATE_RAD_S = 0.15; // turn rate toward the end heading that ends a push under PATH_SETTLE_PULSE_RAD (rad/s, about 9 deg/s)
+constexpr double PATH_SETTLE_PULSE_S = 0.06; // longest push under PATH_SETTLE_PULSE_RAD (s), 3 steps, the 15 in bot only started turning at the third step and pushes cut by PATH_SETTLE_PULSE_RATE_RAD_S still coasted 2.3-3 deg (2026-12-15)
+constexpr double PATH_SETTLE_PULSE_WAIT_S = 0.12; // least coast after a pulse before the next push (s), about the command delay so the pulse acts first
+constexpr double PATH_SETTLE_LEAD_SLOW_RAD_S = 0.15; // turn rate under this uses PATH_SETTLE_LEAD_SLOW_S (rad/s, about 9 deg/s), at 0.35 the 15 in bot broke free at 2.2-2.4 V and coasted 1-2.4 deg past the end heading (2026-12-15)
+constexpr double PATH_SETTLE_TIMEOUT_S = 1.2; // a path ends this long after reaching its end even if the robot isn't on the end point and heading (s), long enough to drive the last inch, turn about 25 deg in place and settle under 1 deg
+constexpr double PATH_SETTLE_ALONG_TOLERANCE_IN = 0.3; // the settle drives forward or back until the robot is within this of the end point along the end heading (in), the 15 in bot stopped 0.8-1.2 in short without it, rocked 0.6-0.9 in each way at 0.25 before the slide lead (2026-12-14) and stopped 0.1-0.4 in short at 0.5 (2026-12-15)
+constexpr double PATH_SETTLE_ALONG_FORWARD_MV = 2600.0; // least voltage both tank drive sides get forward when the along push starts (mV), the 15 in bot breaks free at 2850-3200 forward (2026-12-14)
+constexpr double PATH_SETTLE_ALONG_REVERSE_MV = 2000.0; // least voltage both tank drive sides get back when the along push starts (mV), the 15 in bot breaks free at 2250-2350 back (2026-12-14)
+constexpr double PATH_SETTLE_ALONG_ROLL_IN_S = 4.0; // the settle starts once the robot closes on the end slower than this within PATH_SETTLE_STALL_IN, and a robot coasting in slower than this gets the least along push so it doesn't stop short (in/s), the 15 in bot slows about 70 in/s^2 at low voltage, responds about 50 ms late and stopped 1 in short 0.15-0.2 s before the stall rule fired (2026-12-14)
+constexpr double PATH_SETTLE_ALONG_OVERSHOOT_IN = 0.75; // a robot stopped within this past the end point in the direction of the last along push counts as on it (in), the 15 in bot slid 0.53-0.8 in after a push (2026-12-14)
+constexpr double PATH_SETTLE_ALONG_SLIDE_IN = 0.3; // the along push also stops this much early once the robot moves (in), the 15 in bot slid 0.43-0.6 in after a push stopped (2026-12-14)
+constexpr double PATH_SETTLE_ALONG_STOPPED_IN_S = 1.0; // speed along the end heading under this counts as stopped on the end point (in/s)
+#endif
+constexpr double AUTON_STRAIGHT_SPACING_IN = 0.25; // sample spacing of the path a straight builds (in)
+constexpr int AUTON_TRACK_WIDTH_SETTLE_MS = 250; // step::measureTrackWidth() holds still this long before and after each turn (ms)

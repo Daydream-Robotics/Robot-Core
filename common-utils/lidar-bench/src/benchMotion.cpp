@@ -10,7 +10,7 @@
 
 #include "benchCommon.hpp"
 #include "benchOdom.hpp"
-#include "config/constants.h"
+#include "config/constants/lidarConstants.hpp"
 #include "icpBench.hpp"
 #include "localization/ekf/ekfInterface.hpp"
 #include "localization/ekf/se2.hpp"
@@ -509,7 +509,7 @@ int cmdReplay(const Options& opts) {
         std::printf("WARNING: a frame took longer than a sweep on this machine\n");
     }
     std::printf("\nmain_ekf_ here is odometry pulled toward each measurement by --gain, not FullEkf. pipeline constants "
-                "are compiled in: change constants.h, rebuild and replay again\n");
+                "are compiled in: change lidarConstants.hpp, rebuild and replay again\n");
     return 0;
 }
 
@@ -552,16 +552,16 @@ double headingCoverage(const std::vector<SpinFit>& fits) {
     // every heading in [0, 2 pi), sorted
     std::vector<double> headings;
     for (const SpinFit& f : fits) {
-        headings.push_back(std::remainder(f.odom.theta, 2.0 * utils::PI) + utils::PI);
+        headings.push_back(std::remainder(f.odom.theta, TWO_PI) + PI);
     }
     std::sort(headings.begin(), headings.end());
 
     // the widest gap between neighbors, starting with the one across 0
-    double gap = headings.front() + 2.0 * utils::PI - headings.back();
+    double gap = headings.front() + TWO_PI - headings.back();
     for (std::size_t i = 1; i < headings.size(); ++i) {
         gap = std::max(gap, headings[i] - headings[i - 1]);
     }
-    return 2.0 * utils::PI - gap;
+    return TWO_PI - gap;
 }
 
 /**
@@ -801,7 +801,7 @@ int cmdSpin(const Options& opts) {
                 std::optional<IcpResult> best;
                 for (double dx = -searchIn; dx <= searchIn + 1e-9; dx += searchStepIn) {
                     for (double dy = -searchIn; dy <= searchIn + 1e-9; dy += searchStepIn) {
-                        for (double dpsi = -utils::PI; dpsi < utils::PI - 1e-9; dpsi += searchStepRad) {
+                        for (double dpsi = -PI; dpsi < PI - 1e-9; dpsi += searchStepRad) {
                             const Pose m{mountGuess.x + dx, mountGuess.y + dy, mountGuess.theta + dpsi};
                             const IcpResult r = settledFit(*icp, cloud, se2::compose(robot, m), tau);
                             if (r.converged && r.staticCorrespondences >= LIDAR_GATE_MIN_STATIC &&

@@ -6,11 +6,16 @@
 
 #include <cstddef>
 
-#include "config/constants.h"
+#include "config/constants/driveConstants.hpp"
+#include "config/constants/mpcConstants.hpp"
 #include "mpc/drivetrain.hpp"
 
 //the robot's drivetrain: kinematics::DiffDrive, kinematics::XDrive or kinematics::HDrive
+#if defined(ROBOT_15IN)
 using RobotDrive = kinematics::DiffDrive;
+#else
+using RobotDrive = kinematics::DiffDrive; // 24 in bot, not set yet
+#endif
 
 /**
  * @brief external gear ratio of one of RobotDrive's motor groups

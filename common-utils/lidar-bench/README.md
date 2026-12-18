@@ -3,7 +3,7 @@
 Two programs measure the LiDAR constants, first on a bare sensor and then with it mounted on the robot:
 
 - **`lidar_record`** runs on the Nano with the sensor plugged in. It saves every sweep, the driver's health counters and a note of the setup (taped distance, pose…) to a run folder.
-- **`lidar_bench`** runs on the desktop, or on the Nano for timing. It reads run folders and prints the constants with their current values in `constants.h`.
+- **`lidar_bench`** runs on the desktop, or on the Nano for timing. It reads run folders and prints the constants with their current values in `lidarConstants.hpp`.
 
 They use the LiDAR branch's own code: `LidarDriver`, `StaticLayer`, `Icp`, the field map, and the same voxel and covariance math as `LidarPipeline`. That makes the numbers match what the robot code will do.
 
@@ -343,13 +343,13 @@ Every sweep goes through the robot's own `LidarPipeline` in time order: `ScanMer
 
 `main_ekf_` is stood in for: odometry moved to the start pose (`--start`, or the last pose reset in the log's `reset.csv`), and each published measurement pulls it `--gain` (0.5) of the way to itself. Resets in `reset.csv` during the drive are applied at their time. It isn't `FullEkf`, so it checks the LiDAR side, not the filter's tuning.
 
-It prints how many frames ended in each outcome, the correction size on passing frames, the longest stretch without a passing frame, wide retries, frame time on the machine it runs on, and the end pose against `--end`. `--csv` writes one row per frame for plotting (`outcome` is the `FrameOutcome` number). The pipeline's constants are compiled in, so to try a value change `constants.h`, rebuild the bench and replay again.
+It prints how many frames ended in each outcome, the correction size on passing frames, the longest stretch without a passing frame, wide retries, frame time on the machine it runs on, and the end pose against `--end`. `--csv` writes one row per frame for plotting (`outcome` is the `FrameOutcome` number). The pipeline's constants are compiled in, so to try a value change `lidarConstants.hpp`, rebuild the bench and replay again.
 
 Give sensor A's masks with `--masks-deg` and sensor B's with `--masks-deg-1`. Without `--masks-deg-1`, sensor B uses `--masks-deg` too.
 
 ## Writing the results down
 
-Put every number in `shared/include/config/constants.h` on the LiDAR branch, in its `[LIDAR]` section. Note the run folders in the PR so the numbers can be traced. The `range` noise goes to the simulator as `SIM_LIDAR_RANGE_NOISE_IN`.
+Put every number in `shared/include/config/constants/lidarConstants.hpp` on the LiDAR branch. Note the run folders in the PR so the numbers can be traced. The `range` noise goes to the simulator as `SIM_LIDAR_RANGE_NOISE_IN`.
 
 ## Troubleshooting
 

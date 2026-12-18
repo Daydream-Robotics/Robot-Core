@@ -35,7 +35,7 @@ Do not mirror or rotate the frame itself. It stays tied to the red driver statio
 
 Each auton's start pose is the first point of its jerryio path, with that point's heading. Blue autons are to use the same pose rotated 180° (above, not implemented yet), then `setPose()` with the start covariance below.
 
-Start covariance is `FULL_EKF_INIT_XY_SIGMA` (1 in) and `FULL_EKF_INIT_THETA_SIGMA` (about 2°) in `constants.h`.
+Start covariance is `FULL_EKF_INIT_XY_SIGMA` (1 in) and `FULL_EKF_INIT_THETA_SIGMA` (about 2°) in `ekfConstants.hpp`.
 
 ## odom_ekf_
 

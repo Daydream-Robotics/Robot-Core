@@ -3,6 +3,7 @@
 #include "motion/control/stanley.hpp"
 #include "utils/helpers.hpp"
 #include "config/subsystems.hpp"
+#include "config/constants/mathConstants.hpp"
 
 void StanleyController::setPath(ALS_Path& path) {
     m_als_path       = &path;
@@ -53,7 +54,7 @@ bool StanleyController::step(int direction) {
     double pathYawRad  = nearest.heading; //the yaw of the path in radians
     double robotYawRad = convertDegToRad(yaw); //the yaw of the robot in radians
 
-    double effectivePathYaw = (direction == 1) ? pathYawRad : normalizeAngle(pathYawRad + M_PI); //adjusts path yaw for backwards travel
+    double effectivePathYaw = (direction == 1) ? pathYawRad : normalizeAngle(pathYawRad + PI); //adjusts path yaw for backwards travel
     double headingError = normalizeAngle(effectivePathYaw - robotYawRad); 
 
     // CTE sign also flips when reversing

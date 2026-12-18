@@ -7,17 +7,9 @@
 #include <cstddef>
 #include <vector>
 
-// M_PI is not standard C++, fallback for compilers that don't define it
-#ifndef M_PI
-#define M_PI 3.14159265358979323846
-#endif
+#include "config/constants/mathConstants.hpp"
 
 namespace utils {
-
-/**
- * @brief pi to 20th digit.
- */
-constexpr double PI = 3.14159265358979323846;
 
 /**
  * @brief Wraps an angle to (-pi, pi].
@@ -26,8 +18,8 @@ constexpr double PI = 3.14159265358979323846;
  * @return double The same angle in (-pi, pi].
  */
 inline double wrapAngle(double a) {
-    a = std::remainder(a, 2.0 * PI);
-    return (a <= -PI) ? a + 2.0 * PI : a;
+    a = std::remainder(a, TWO_PI);
+    return (a <= -PI) ? a + TWO_PI : a;
 }
 
 /**

@@ -1,5 +1,8 @@
 #include "motion/pathFollower.hpp"
-#include "config/constants.h"
+#include "config/constants/driveConstants.hpp"
+#include "config/constants/pidConstants.hpp"
+#include "config/constants/mpcConstants.hpp"
+#include "config/constants/autonConstants.hpp"
 #include "config/robotDrive.hpp"
 #include "utils/mathHelpers.hpp"
 #include <algorithm>
@@ -112,7 +115,7 @@ void PathFollower::startTurn(const Pose& pose, double angle) {
     // if the last move was a finished turn print how far the robot drifted from its target since
     if (m_mode == Mode::TURN && m_isFinished) {
         std::fprintf(stderr, "[TURN] next turn starts %.1f deg from the last turn's target\n",
-                     utils::wrapAngle(m_turnTarget - pose.theta) * 180.0 / M_PI);
+                     utils::wrapAngle(m_turnTarget - pose.theta) * DEG_PER_RAD);
     }
     m_mode = Mode::TURN;
     m_isFinished = false;
@@ -306,7 +309,7 @@ bool PathFollower::step() {
     // stopped means the distance to the end hasn't dropped by PATH_SETTLE_STALL_PROGRESS_IN for PATH_SETTLE_STALL_S
     // slowed means the measured speed toward the end point along the end heading is under PATH_SETTLE_ALONG_ROLL_IN_S
     const Sample& end = samples.back();
-    const double endTheta = flag == PathFlag::REVERSE ? utils::wrapAngle(end.heading + M_PI) : end.heading;
+    const double endTheta = flag == PathFlag::REVERSE ? utils::wrapAngle(end.heading + PI) : end.heading;
     const double approachLeft = (end.x - m_measuredPose.x) * std::sin(endTheta) + (end.y - m_measuredPose.y) * std::cos(endTheta);
     bool stalledNearEnd = false;
     bool slowNearEnd = false;
@@ -409,7 +412,7 @@ void PathFollower::printPathResult(const Pose& pose, double headingError, int64_
     const double shortBy = (end.x - pose.x) * std::sin(facing) + (end.y - pose.y) * std::cos(facing);
     const double rightBy = (pose.x - end.x) * std::cos(facing) - (pose.y - end.y) * std::sin(facing);
     std::fprintf(stderr, "[PATH] off path rms %.2f max %.2f in, ends %.2f in from the end point (%.2f short, %.2f right) and %.1f deg from the end heading, settled in %.2f s\n",
-                 rms, m_trackMax, std::hypot(pose.x - end.x, pose.y - end.y), shortBy, rightBy, -headingError * 180.0 / M_PI,
+                 rms, m_trackMax, std::hypot(pose.x - end.x, pose.y - end.y), shortBy, rightBy, -headingError * DEG_PER_RAD,
                  (nowUs - m_settleStartUs) / 1e6);
 }
 
@@ -457,7 +460,7 @@ bool PathFollower::stepSettle(const Pose& pose, const DriveState& drive, int64_t
             printTurnResult(error, (nowUs - m_turnStartUs) / 1e6, true);
         }
         else {
-            std::fprintf(stderr, "Path end settle timed out %.1f deg from the end heading, going on\n", error * 180.0 / M_PI);
+            std::fprintf(stderr, "Path end settle timed out %.1f deg from the end heading, going on\n", error * DEG_PER_RAD);
             printPathResult(measured, error, nowUs);
         }
         m_isFinished = true;
@@ -612,7 +615,7 @@ bool PathFollower::stepTurn() {
 
     // if the measured heading crossed the target count it, and keep the farthest it went past
     const double measuredError = m_turnSign * m_turnTotal - m_turnTurned;
-    if (std::abs(measuredError) < M_PI / 2.0) {
+    if (std::abs(measuredError) < PI / 2.0) {
         if (measuredError * m_lastTurnError < 0.0) {
             ++m_turnCrossings;
         }
@@ -684,7 +687,7 @@ void PathFollower::printTurnResult(double error, double elapsed, bool timedOut) 
     std::fprintf(stderr,
                  "[TURN] %+.0f deg turn %s %.1f deg from its target, went %.1f deg past it, crossed it %d times, "
                  "turning %.2f rad/s, took %.2f s (profile %.2f s)%s\n",
-                 m_turnSign * m_turnTotal * 180.0 / M_PI, timedOut ? "timed out" : "ends", error * 180.0 / M_PI,
-                 m_turnOvershoot * 180.0 / M_PI, m_turnCrossings, m_turnRate, elapsed, m_turnProfile.duration(),
+                 m_turnSign * m_turnTotal * DEG_PER_RAD, timedOut ? "timed out" : "ends", error * DEG_PER_RAD,
+                 m_turnOvershoot * DEG_PER_RAD, m_turnCrossings, m_turnRate, elapsed, m_turnProfile.duration(),
                  m_settling ? ", settled" : "");
 }

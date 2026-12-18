@@ -15,7 +15,10 @@
 #include <thread>
 #include <vector>
 
-#include "config/constants.h"
+#include "config/constants/driveConstants.hpp"
+#include "config/constants/nanoConstants.hpp"
+#include "config/constants/odomConstants.hpp"
+#include "config/constants/tuningConstants.hpp"
 #include "protocol/packets.hpp"
 #include "protocol/serial.hpp"
 #include "utils/helpers.hpp"

@@ -217,7 +217,7 @@ double VelocityProfile<Drive>::capAt(const Sample& smp, bool reverse, HeadingMod
             robotHeading = smp.heading;
         }
         else {
-            robotHeading = utils::wrapAngle(smp.heading + M_PI);
+            robotHeading = utils::wrapAngle(smp.heading + PI);
         }
         kappaH = std::abs(smp.curvature);
     }

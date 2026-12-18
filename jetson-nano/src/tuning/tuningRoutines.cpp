@@ -10,8 +10,13 @@
 #include <optional>
 #include <vector>
 
-#include "config/constants.h"
+#include "config/constants/driveConstants.hpp"
+#include "config/constants/odomConstants.hpp"
+#include "config/constants/mpcConstants.hpp"
+#include "config/constants/ekfConstants.hpp"
+#include "config/constants/tuningConstants.hpp"
 #include "utils/helpers.hpp"
+#include "config/constants/mathConstants.hpp"
 
 void stopDrive(TuningContext& ctx) {
     for (std::size_t j = 0; j < packets::DRIVE_GROUPS; ++j) {
@@ -120,7 +125,7 @@ public:
         // turn rate from this increment, smoothed by TUNING_SPIN_RATE_ALPHA
         const double dtSec = static_cast<double>(now - m_lastUs) * 1e-6;
         if (dtSec > 0.0) {
-            const double rateDegS = *step * 180.0 / M_PI / dtSec;
+            const double rateDegS = *step * DEG_PER_RAD / dtSec;
             m_rateDegS += TUNING_SPIN_RATE_ALPHA * (rateDegS - m_rateDegS);
         }
 
@@ -157,7 +162,7 @@ public:
      * @return double Turned (deg).
      */
     double deg() const {
-        return m_turnedRad * 180.0 / M_PI;
+        return m_turnedRad * DEG_PER_RAD;
     }
 
 private:
@@ -942,7 +947,7 @@ bool tuneLatency(TuningContext& ctx) {
 
 bool tuneFwdRevStopGo(TuningContext& ctx) {
     // fit: replay with ekf_sweep -> FULL_EKF_Q_EXTRA_*, it needs LiDAR (ICP) updates in the log, so run it with the LiDAR on
-    // ODOM_EKF_ACCEL_SIGMA and ODOM_EKF_ANG_ACCEL_SIGMA are set by editing constants.h and rerunning ekf_sweep
+    // ODOM_EKF_ACCEL_SIGMA and ODOM_EKF_ANG_ACCEL_SIGMA are set by editing odomConstants.hpp and rerunning ekf_sweep
     if (!driveFor(ctx, 0, 0, TUNING_SETTLE_SEC)) {
         return false;
     }

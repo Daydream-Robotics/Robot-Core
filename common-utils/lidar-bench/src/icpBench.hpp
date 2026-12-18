@@ -13,7 +13,7 @@
 #include <Eigen/Dense>
 
 #include "benchCommon.hpp"
-#include "config/constants.h"
+#include "config/constants/lidarConstants.hpp"
 #include "localization/ekf/se2.hpp"
 #include "mapping/staticLayer.hpp"
 #include "perception/lidar/icp.hpp"
@@ -186,7 +186,7 @@ public:
     }
 
     /**
-     * @brief A sweep's points as the pipeline's P_hat, with the constants.h voxel settings.
+     * @brief A sweep's points as the pipeline's P_hat, with the lidarConstants.hpp voxel settings.
      *
      * @param run The run the sweep is from.
      * @param sweep Recorded sweep.

@@ -27,7 +27,7 @@ public:
     explicit Mechanisms(SerialLink& link);
 
     /**
-     * @brief Moves the cascade's red and green motors to a height at CASCADE_RPM, or CASCADE_DOWN_SCALE of it going
+     * @brief Moves the cascade's motors to a height at CASCADE_RPM, or CASCADE_DOWN_SCALE of it going
      * down, and holds it there.
      *
      * @param deg Height (motor deg from the startup height), clamped to CASCADE_MIN_DEG and CASCADE_MAX_DEG.
@@ -35,7 +35,7 @@ public:
     void cascadeTo(double deg);
 
     /**
-     * @brief The cascade's height, the average of its red and green groups, or the one group with state.
+     * @brief The cascade's height, the average of its motors that read.
      *
      * @return std::optional<double> Height (motor deg), nothing if there's no state from the brain.
      */

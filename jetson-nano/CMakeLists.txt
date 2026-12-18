@@ -37,6 +37,18 @@ endif()
 # reaches every target that uses Eigen, including DreamSim through add_subdirectory
 option(ROBOTCORE_USE_PCH "Precompile Eigen/Dense on EKF and MPC targets to speed up builds" ON)
 
+# - - - - - - - - - - - - - - [ROBOT] - - - - - - - - - - - - - -
+# which robot's constants the build uses (the ROBOT_15IN blocks in shared/include/config/constants/), -DROBOTCORE_ROBOT=24 for the 24 in bot
+# every robotcore library links robotcore_robot PUBLIC, so lidar-bench and DreamSim build for the same robot
+set(ROBOTCORE_ROBOT 15 CACHE STRING "Robot the build is for, its size in inches: 15 or 24")
+set_property(CACHE ROBOTCORE_ROBOT PROPERTY STRINGS 15 24)
+if(NOT ROBOTCORE_ROBOT MATCHES "^(15|24)$")
+    message(FATAL_ERROR "ROBOTCORE_ROBOT is ${ROBOTCORE_ROBOT}, it has to be 15 or 24")
+endif()
+message(STATUS "Robot-Core builds for the ${ROBOTCORE_ROBOT} in bot")
+add_library(robotcore_robot INTERFACE)
+target_compile_definitions(robotcore_robot INTERFACE ROBOT_${ROBOTCORE_ROBOT}IN)
+
 # - - - - - - - - - - - - - - [OSQP] - - - - - - - - - - - - - -
 # both pinned as git submodules; run `git submodule update --init` after cloning
 set(EXTERNAL ${CMAKE_CURRENT_SOURCE_DIR}/external)
@@ -90,7 +102,7 @@ target_include_directories(robotcore_mpc PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/../shared/include
     ${CMAKE_CURRENT_SOURCE_DIR}/external/eigen/include
 )
-target_link_libraries(robotcore_mpc PUBLIC osqpstatic)
+target_link_libraries(robotcore_mpc PUBLIC osqpstatic robotcore_robot)
 target_compile_definitions(robotcore_mpc PUBLIC EIGEN_STACK_ALLOCATION_LIMIT=1048576)
 if(ROBOTCORE_USE_PCH)
     target_precompile_headers(robotcore_mpc PRIVATE <Eigen/Dense>)
@@ -135,6 +147,7 @@ if(ROBOTCORE_BUILD_FIELD_MAP_TOOL)
         ${FIELD_MAP_DIR}/include
     )
     target_link_libraries(robotcore_field_map PRIVATE yaml-cpp)
+    target_link_libraries(robotcore_field_map PUBLIC robotcore_robot)
 
     add_executable(field_map_tool EXCLUDE_FROM_ALL
         ${FIELD_MAP_DIR}/src/main.cpp
@@ -170,7 +183,7 @@ target_include_directories(robotcore_ekf PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/../shared/include
     ${CMAKE_CURRENT_SOURCE_DIR}/external/eigen/include
 )
-target_link_libraries(robotcore_ekf PUBLIC Threads::Threads)
+target_link_libraries(robotcore_ekf PUBLIC Threads::Threads robotcore_robot)
 # g++ older than 9 keeps std::filesystem in its own library, the Nano needs g++ 8 (g++ 7 has no <filesystem>)
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 9)
     target_link_libraries(robotcore_ekf PUBLIC stdc++fs)

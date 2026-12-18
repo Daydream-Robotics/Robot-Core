@@ -11,16 +11,16 @@
 #include <yaml-cpp/yaml.h>
 #include <utility>
 
-#include "config/constants.h"
+#include "config/constants/lidarConstants.hpp"
+#include "config/constants/mathConstants.hpp"
 
 namespace {
 
-constexpr double TWO_PI = 2.0 * M_PI;
 
 /**
  * @brief Finds a relative data file from where the program runs, then from the program's folder and each folder above it.
  *
- * @param path File path from constants.h, "" for none.
+ * @param path File path from lidarConstants.hpp, "" for none.
  * @return std::string The first path that exists, or path unchanged if it's empty, absolute, found from where the
  * program runs or not found anywhere.
  */
@@ -123,7 +123,7 @@ YAML::Node sliceAt(const YAML::Node& file, double scanHeightIn) {
 
             // if a scan plane tilted by LIDAR_STATIC_TILT_WARN_DEG leaves the slice within LIDAR_R_MAX warn with the
             // range where it does
-            const double tiltRangeIn = edgeIn / std::tan(LIDAR_STATIC_TILT_WARN_DEG * M_PI / 180.0);
+            const double tiltRangeIn = edgeIn / std::tan(LIDAR_STATIC_TILT_WARN_DEG * RAD_PER_DEG);
             if (tiltRangeIn < LIDAR_R_MAX) {
                 std::cerr << "Static map: a scan plane tilted " << LIDAR_STATIC_TILT_WARN_DEG << " deg leaves its slice ("
                           << zMin << " to " << zMax << " in) past " << tiltRangeIn << " in, farther returns may hit "

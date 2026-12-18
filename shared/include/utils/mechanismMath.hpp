@@ -5,7 +5,7 @@
 #include <limits>
 #include <vector>
 
-#include "config/constants.h"
+#include "config/constants/mechanismConstants.hpp"
 
 // Mechanism math used by both the brain and the Nano, so either one moves the mechanisms the same way.
 namespace mechanisms {

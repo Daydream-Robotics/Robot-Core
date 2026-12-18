@@ -13,9 +13,11 @@
 #include <cstdio>
 #include <optional>
 
-#include "config/constants.h"
+#include "config/constants/odomConstants.hpp"
+#include "config/constants/tuningConstants.hpp"
 #include "localization/imu/bno085.hpp"
 #include "utils/helpers.hpp"
+#include "config/constants/mathConstants.hpp"
 
 namespace {
 
@@ -83,7 +85,7 @@ int main() {
                         NANO_IMU_HISTORY_SEC);
             break;
         }
-        const double deg = turnedRad * 180.0 / M_PI;
+        const double deg = turnedRad * DEG_PER_RAD;
         std::printf("\rturned %+10.2f deg (%+.3f turns)   ", deg, deg / 360.0);
 
         // if the IMU didn't answer print why on its own line, the chip's accuracy and motion state and the driver's counts
@@ -98,7 +100,7 @@ int main() {
     }
 
     // the total, the nearest whole turns and how far off they are
-    const double deg = turnedRad * 180.0 / M_PI;
+    const double deg = turnedRad * DEG_PER_RAD;
     const double turns = std::round(deg / 360.0);
     std::printf("\n\nturned %+.2f deg", deg);
     if (turns != 0.0) {

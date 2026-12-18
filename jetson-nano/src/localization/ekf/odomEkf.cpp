@@ -5,7 +5,8 @@
 #include <cmath>
 #include <mutex>
 
-#include "config/constants.h"
+#include "config/constants/driveConstants.hpp"
+#include "config/constants/odomConstants.hpp"
 #include "localization/ekf/odomInputsData.hpp"
 #include "utils/mathHelpers.hpp"
 

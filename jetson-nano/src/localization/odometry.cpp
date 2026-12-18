@@ -2,6 +2,7 @@
 #include "daydream/config/constants.h"
 #include "daydream/config/subsystems.hpp"
 #include "daydream/utils/helpers.hpp"
+#include "config/constants/mathConstants.hpp"
 #include <cmath>
 #include <numbers>
 #include <vector>
@@ -111,7 +112,7 @@ static double trackingWheelTravel(double curr, double prev, double diameter) {
 		return 0.0;
 	}
 	// rotation sensor position is in centidegrees
-	return ((curr - prev) / 36000.0) * diameter * std::numbers::pi;
+	return ((curr - prev) / 36000.0) * diameter * PI;
 }
 
 Odometry::Odometry(OdomConfig config) : m_config(config) {}
@@ -548,7 +549,7 @@ VelocityResult Odometry::getParallelVel() {
 		// motor velocities are in RPM
 		double averageRpm = (leftVelocity + rightVelocity) / 2;
 
-		double velocity  = averageRpm * DRIVE_GEAR_RATIO * (m_config.driveWheelDiameter / 2) * (2 * std::numbers::pi / 60);
+		double velocity  = averageRpm * DRIVE_GEAR_RATIO * (m_config.driveWheelDiameter / 2) * (TWO_PI / 60);
 
 		return {velocity, OdomError::NONE};
 	}
@@ -556,7 +557,7 @@ VelocityResult Odometry::getParallelVel() {
 	// rotation sensor velocity is in centidegrees per second
 	double deg_s = initialVelocity / 100.0;
 
-	double velocity = deg_s * (std::numbers::pi / 180) * (m_config.parallelWheelDiameter / 2);
+	double velocity = deg_s * (RAD_PER_DEG) * (m_config.parallelWheelDiameter / 2);
 
 	return {velocity, OdomError::NONE};
 }
@@ -609,8 +610,8 @@ DriveTravelResult Odometry::getDriveEncoderTravel(void) {
 	double dLeft = leftDelta.value();
 	double dRight = rightDelta.value();
 
-    double leftInches = (dLeft / 360.0) *DRIVE_GEAR_RATIO  * m_config.driveWheelDiameter * std::numbers::pi;
-    double rightInches = (dRight / 360.0) * DRIVE_GEAR_RATIO * m_config.driveWheelDiameter * std::numbers::pi;
+    double leftInches = (dLeft / 360.0) *DRIVE_GEAR_RATIO  * m_config.driveWheelDiameter * PI;
+    double rightInches = (dRight / 360.0) * DRIVE_GEAR_RATIO * m_config.driveWheelDiameter * PI;
 
     return {leftInches, rightInches, OdomError::NONE, currLeft, currRight, leftSample->motorPositions, rightSample->motorPositions};
 }
@@ -677,7 +678,7 @@ void Odometry::calculateTrackingWheelOffsets() {
 
 	// Calibration settings
 	const int TURN_SPEED = 120;
-	const double TARGET_ROTATION = 4.0 * std::numbers::pi;
+	const double TARGET_ROTATION = 4.0 * PI;
 
 	// Variables for calibration timeout
 	const uint32_t START_TIME = pros::millis();
@@ -775,8 +776,8 @@ void Odometry::calculateTrackingWheelOffsets() {
 		double perpendicularDelta = endPerpendicular - startPerpendicular;
 
 		// Convert sensor positions to inches
-		double parallelDistance = (parallelDelta / 36000.0) * std::numbers::pi * m_config.parallelWheelDiameter;
-		double perpendicularDistance = (perpendicularDelta / 36000.0) * std::numbers::pi * m_config.perpendicularWheelDiameter;
+		double parallelDistance = (parallelDelta / 36000.0) * PI * m_config.parallelWheelDiameter;
+		double perpendicularDistance = (perpendicularDelta / 36000.0) * PI * m_config.perpendicularWheelDiameter;
 
 		// Prevent division by invalid/near-zero rotation
 		if (!std::isfinite(totalRotation) || std::abs(totalRotation) < 1e-6 ||

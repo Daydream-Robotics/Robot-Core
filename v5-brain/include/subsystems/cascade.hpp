@@ -21,15 +21,13 @@ class Cascade : public Subsystem {
 public:
     /**
      * @param controller Driver controller, read for the up and down buttons.
-     * @param redMotors The cascade's red cartridge motors.
-     * @param greenMotors The cascade's green cartridge motors.
+     * @param motors The cascade's motors.
      * @param upButton Hold to raise. If taps are on a double tap goes to CASCADE_MAX_DEG.
      * @param downButton Hold to lower. If taps are on a double tap goes to CASCADE_MIN_DEG.
      */
     Cascade(
         pros::Controller& controller,
-        pros::MotorGroup& redMotors,
-        pros::MotorGroup& greenMotors,
+        pros::MotorGroup& motors,
         pros::controller_digital_e_t upButton,
         pros::controller_digital_e_t downButton);
 
@@ -85,9 +83,8 @@ private:
     void handleButton(TapHoldButton::Event event, int rpm, double limitDeg);
 
     pros::Controller& m_controller; ///< driver controller
-    pros::MotorGroup& m_redMotors; ///< red cartridge cascade motors, only read for their ports
-    pros::MotorGroup& m_greenMotors; ///< green cartridge cascade motors, only read for their ports
-    std::vector<pros::Motor> m_motorList; ///< one motor per port in m_redMotors and m_greenMotors, made in initialize()
+    pros::MotorGroup& m_motors; ///< cascade motors, only read for their ports
+    std::vector<pros::Motor> m_motorList; ///< one motor per port in m_motors, made in initialize()
     mutable pros::Mutex m_heightMutex; ///< guards m_lastHeightDeg across tasks
     mutable double m_lastHeightDeg = 0.0; ///< last height read, kept while no motor is plugged in (motor deg)
     pros::controller_digital_e_t m_upButtonId; ///< raise button

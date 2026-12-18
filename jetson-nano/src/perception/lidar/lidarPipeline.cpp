@@ -469,7 +469,7 @@ HeadingCheck LidarPipeline::checkHeading(const std::vector<Eigen::Vector2d>& poi
     // best fit score of the guess rotated 90, 180 and 270 deg, aligned the same way
     double bestOther = -1e9;
     for (int quarter = 1; quarter <= 3; ++quarter) {
-        const Pose rotated{tInit.x, tInit.y, utils::wrapAngle(tInit.theta + quarter * M_PI / 2.0)};
+        const Pose rotated{tInit.x, tInit.y, utils::wrapAngle(tInit.theta + quarter * PI / 2.0)};
         bestOther = std::max(bestOther, fitScore(m_relocIcp.align(points, rotated, m_threshold.tau(), sigma)));
     }
 

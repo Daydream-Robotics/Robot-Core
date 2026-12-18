@@ -6,6 +6,7 @@
 #include "daydream/motion/pathing/arclengthSplining.hpp"
 #include "main.h"
 #include "daydream/utils/sd_card_logging.hpp"
+#include "config/constants/mathConstants.hpp"
 
 PurePursuitController::PurePursuitController() {}
 
@@ -28,7 +29,7 @@ WheelVelocities PurePursuitController::compute(const Pose& currentPose, const AL
     // create virtual pose
     Pose virtualPose = currentPose;
     if (flag == PathFlag::REVERSE) {
-        virtualPose.theta = angleDiffRad(currentPose.theta + M_PI, 0);
+        virtualPose.theta = angleDiffRad(currentPose.theta + PI, 0);
     }
 
     // if dist to end is less than lookahead, use ghost point to prevent aggressive braking

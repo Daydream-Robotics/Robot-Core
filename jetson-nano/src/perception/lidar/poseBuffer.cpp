@@ -5,7 +5,7 @@
 #include <cmath>
 #include <cstdio>
 
-#include "config/constants.h"
+#include "config/constants/lidarConstants.hpp"
 #include "utils/mathHelpers.hpp"
 
 void PoseBuffer::push(int64_t tUs, const Pose& pose) {

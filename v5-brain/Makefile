@@ -17,6 +17,22 @@ WARNFLAGS+=
 EXTRA_CFLAGS=
 EXTRA_CXXFLAGS=-D__v5_brain__
 
+# which robot's constants the build uses (the ROBOT_15IN blocks in shared/include/config/constants/)
+# make ROBOT=24 or make ROBOT=15 picks one and saves it in .robot, later builds and pros mu reuse it, 15 if it was never set
+# switching robots deletes the old objects first, so a build never mixes the two robots' constants
+ROBOT_FILE := $(ROOT)/.robot
+SAVED_ROBOT := $(strip $(if $(wildcard $(ROBOT_FILE)),$(file < $(ROBOT_FILE))))
+ROBOT ?= $(if $(SAVED_ROBOT),$(SAVED_ROBOT),15)
+ifeq ($(filter 15 24,$(ROBOT)),)
+$(error ROBOT is $(ROBOT), it has to be 15 or 24)
+endif
+ifneq ($(ROBOT),$(SAVED_ROBOT))
+$(info Building for the $(ROBOT) in bot, the last build was $(if $(SAVED_ROBOT),for the $(SAVED_ROBOT) in bot,not saved), deleting its objects)
+$(shell rm -rf $(BINDIR) $(ROOT)/.d)
+$(file > $(ROBOT_FILE),$(ROBOT))
+endif
+EXTRA_CXXFLAGS+=-DROBOT_$(ROBOT)IN
+
 # Set to 1 to enable hot/cold linking
 USE_PACKAGE:=1
 

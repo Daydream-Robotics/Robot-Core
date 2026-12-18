@@ -265,7 +265,7 @@ int cmdConverge(const Options& opts) {
                     for (int dir = 0; dir < dirs; ++dir) {
                         for (int sign = 0; sign < signs; ++sign) {
                             // guess moved by this distance in this direction and turned by this heading
-                            const double a = dir * utils::PI / 4.0;
+                            const double a = dir * PI / 4.0;
                             const double dh = toRad(heads[hi]) * (sign == 0 ? 1.0 : -1.0);
                             const Pose guess{ref.x + dists[di] * std::cos(a), ref.y + dists[di] * std::sin(a),
                                              utils::wrapAngle(ref.theta + dh)};
@@ -391,7 +391,7 @@ int cmdTiming(const Options& opts) {
             // heading check: the guess turned 90, 180 and 270 deg
             start = std::chrono::steady_clock::now();
             for (int k = 1; k <= 3; ++k) {
-                icp->align(points, Pose{guess.x, guess.y, utils::wrapAngle(guess.theta + k * utils::PI / 2.0)}, tau, tau / 3.0);
+                icp->align(points, Pose{guess.x, guess.y, utils::wrapAngle(guess.theta + k * PI / 2.0)}, tau, tau / 3.0);
             }
             tHeading.push_back(microsSince(start));
 
@@ -543,7 +543,7 @@ int cmdVoxel(const Options& opts) {
         const bool current = r.v == LIDAR_VOXEL_IN && r.alpha == LIDAR_VOXEL_ALPHA && r.beta == LIDAR_VOXEL_BETA;
         if (i < 12 || current) {
             std::printf("%5.2f %6.2f %5.2f %8.3f %9.3f %7.1f %7.0f %8.3f%s\n", r.v, r.alpha, r.beta, r.rmsXy, toDeg(r.rmsTh),
-                        r.fails, r.points, r.ms, current ? "   <- constants.h now" : "");
+                        r.fails, r.points, r.ms, current ? "   <- lidarConstants.hpp now" : "");
         }
     }
     std::printf("\nstatic scans only, check the pick again on motion logs. LIDAR_VOXEL_BETA must stay in [1, 2]\n");

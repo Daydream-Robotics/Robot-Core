@@ -5,7 +5,6 @@
 
 #include <Eigen/Dense>
 
-#include "config/constants.h"
 #include "localization/odometry.hpp"
 
 /**

@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-#include "config/constants.h"
+#include "config/constants/lidarConstants.hpp"
 #include "localization/ekf/se2.hpp"
 
 uint64_t ScanMerger::deskewScan(const RobotScan& scan, const PoseBuffer& poses, const Pose& ref, std::vector<DeskewedPoint>& out) {

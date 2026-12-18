@@ -1,7 +1,9 @@
 #include "localization/odometry.hpp"
-#include "config/constants.h"
+#include "config/constants/driveConstants.hpp"
+#include "config/constants/odomConstants.hpp"
 #include "config/subsystems.hpp"
 #include "utils/helpers.hpp"
+#include "config/constants/mathConstants.hpp"
 #include <cmath>
 #include <numbers>
 #include <vector>
@@ -183,8 +185,8 @@ WheelTravelResult Odometry::getOdomWheelTravel(void) {
 	double dTicksS = currPerpendicular - m_prevPerpendicular;
 
 	// Convert centidegrees to degrees and find distance travelled by wheel
-	double delParallel = (dTicksL / 36000.0) * m_config.parallelWheelDiameter * std::numbers::pi; 
-	double delPerpendicular = (dTicksS / 36000.0) * m_config.perpendicularWheelDiameter * std::numbers::pi; 
+	double delParallel = (dTicksL / 36000.0) * m_config.parallelWheelDiameter * PI; 
+	double delPerpendicular = (dTicksS / 36000.0) * m_config.perpendicularWheelDiameter * PI; 
 
     // Save current position as previous
 	m_prevParallel = currParallel;
@@ -208,7 +210,7 @@ VelocityResult Odometry::getParallelVel() {
 		// motor velocities are in RPM
 		double averageRpm = (leftVelocity + rightVelocity) / 2;
 
-		double velocity  = averageRpm * DRIVE_GEAR_RATIO * (m_config.driveWheelDiameter / 2) * (2 * std::numbers::pi / 60);
+		double velocity  = averageRpm * DRIVE_GEAR_RATIO * (m_config.driveWheelDiameter / 2) * (TWO_PI / 60);
 		
 		return {velocity, OdomError::NONE};
 	}
@@ -220,7 +222,7 @@ VelocityResult Odometry::getParallelVel() {
 	// rotation sensor velocity is in centidegrees per second
 	double deg_s = initialVelocity / 100.0;
 
-	double velocity = deg_s * (std::numbers::pi / 180) * (m_config.parallelWheelDiameter / 2);
+	double velocity = deg_s * (RAD_PER_DEG) * (m_config.parallelWheelDiameter / 2);
 
 	return {velocity, OdomError::NONE};
 }
@@ -236,8 +238,8 @@ WheelLengths Odometry::getDriveEncoderTravel(void) {
     double dLeft = currLeft - m_prevLeft;
     double dRight = currRight - m_prevRight;
 
-    double leftInches = (dLeft / 360.0) *DRIVE_GEAR_RATIO  * m_config.driveWheelDiameter * std::numbers::pi;
-    double rightInches = (dRight / 360.0) * DRIVE_GEAR_RATIO * m_config.driveWheelDiameter * std::numbers::pi;
+    double leftInches = (dLeft / 360.0) *DRIVE_GEAR_RATIO  * m_config.driveWheelDiameter * PI;
+    double rightInches = (dRight / 360.0) * DRIVE_GEAR_RATIO * m_config.driveWheelDiameter * PI;
 
     m_prevLeft = currLeft;
     m_prevRight = currRight;

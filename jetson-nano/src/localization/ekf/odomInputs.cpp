@@ -3,7 +3,8 @@
 #include <cmath>
 #include <type_traits>
 
-#include "config/constants.h"
+#include "config/constants/driveConstants.hpp"
+#include "config/constants/odomConstants.hpp"
 #include "config/robotDrive.hpp"
 #include "protocol/packets.hpp"
 

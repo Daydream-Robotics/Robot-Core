@@ -6,7 +6,7 @@
 #include <optional>
 #include <vector>
 
-#include "config/constants.h"
+#include "config/constants/lidarConstants.hpp"
 #include "localization/odometry.hpp"
 #include "perception/lidar/lidarTypes.hpp"
 #include "perception/lidar/poseBuffer.hpp"

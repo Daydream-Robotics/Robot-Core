@@ -48,7 +48,7 @@ public:
     void attach(EkfInterface& ekf);
 
     /**
-     * @brief Starts a driver for every sensor with a port in constants.h, then the registration thread, and prints
+     * @brief Starts a driver for every sensor with a port in lidarConstants.hpp, then the registration thread, and prints
      * whether LiDAR localization is on or why it's off.
      *
      * @return bool True if it's on. A started driver keeps reconnecting, so on doesn't mean a sensor is connected yet.

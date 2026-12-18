@@ -6,14 +6,17 @@
 #include "localization/odometry.hpp"
 #include "localization/mcl.hpp"
 #include "localization/rangeSensing.hpp"
+#include "config/constants/driveConstants.hpp"
+#include "config/constants/mathConstants.hpp"
 #include <cmath>
 #include <algorithm>
 
+// ports from driveConstants.hpp, 22 is no port: its readings come back PROS_ERR and read as NAN
 RangeSensors distanceSensors = {
-    pros::Distance(3),
-    pros::Distance(2),
-    pros::Distance(8),
-    pros::Distance(9)
+    pros::Distance(FRONT_DISTANCE_PORT),
+    pros::Distance(LEFT_DISTANCE_PORT),
+    pros::Distance(BACK_DISTANCE_PORT),
+    pros::Distance(RIGHT_DISTANCE_PORT)
 };
 RangeReadings distanceReadings;
 
@@ -23,7 +26,7 @@ constexpr double calibration[4] = {0.9896, 0.9896, 0.9896, 0.9816};
 double calibratedDistance(pros::Distance& sensor, double scale) {
     const auto raw = sensor.get_distance();
     return (raw == 9999 || raw == PROS_ERR)
-        ? NAN : static_cast<double>(raw) * MM_TO_IN * scale;
+        ? NAN : static_cast<double>(raw) * IN_PER_MM * scale;
 }
 } // namespace
 
@@ -44,7 +47,7 @@ float RangeSensing::fieldHeadingToMathHeading(float fieldHeadingRad) {
 void RangeSensing::initRangeSystem() {
     //build sin/cos lookup tables (0.1 degree resolution)
     for (int i = 0; i < ANGLE_LUT_SIZE; i++) {
-        float angle = (i * 2.0f * M_PI) / ANGLE_LUT_SIZE;
+        float angle = (i * 2.0f * PI) / ANGLE_LUT_SIZE;
         m_sinLut[i] = std::sin(angle);
         m_cosLut[i] = std::cos(angle);
     }
@@ -63,11 +66,11 @@ void RangeSensing::initRangeSystem() {
 void RangeSensing::fastSincos(float theta, float& sinOut, float& cosOut) {
     //normalize angle to [0, 2π)
     float normalized = theta;
-    while (normalized < 0.0f) normalized += 2.0f * M_PI;
-    while (normalized >= 2.0f * M_PI) normalized -= 2.0f * M_PI;
+    while (normalized < 0.0f) normalized += 2.0f * PI;
+    while (normalized >= 2.0f * PI) normalized -= 2.0f * PI;
 
     //convert radians to lookup table index
-    int index = (int)((normalized * ANGLE_LUT_SIZE) / (2.0f * M_PI));
+    int index = (int)((normalized * ANGLE_LUT_SIZE) / (2.0f * PI));
 
     //clamp to valid range (safety check)
     if (index >= ANGLE_LUT_SIZE) index = ANGLE_LUT_SIZE - 1;
@@ -436,7 +439,7 @@ void RangeSensing::checkRaycastAccuracy() {
     printf("\nCurrent Odometry Position:\n");
     printf("  X:     %7.2f\"\n", currentPos.x);
     printf("  Y:     %7.2f\"\n", currentPos.y);
-    printf("  Theta: %7.2f° (%7.4f rad)\n", currentPos.theta * (180.0 / M_PI), currentPos.theta);
+    printf("  Theta: %7.2f° (%7.4f rad)\n", currentPos.theta * (DEG_PER_RAD), currentPos.theta);
 
     printf("\nSensor Readings vs Raycast Predictions:\n");
     printf("  Sensor    | Actual  | Expected | Error   | Status\n");

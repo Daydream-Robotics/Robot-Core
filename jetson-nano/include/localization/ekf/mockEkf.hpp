@@ -5,7 +5,7 @@
 #include <random>
 #include <vector>
 
-#include "config/constants.h"
+#include "config/constants/ekfConstants.hpp"
 #include "localization/ekf/ekfInterface.hpp"
 #include "localization/ekf/fullEkf.hpp"
 #include "localization/ekf/se2.hpp"
