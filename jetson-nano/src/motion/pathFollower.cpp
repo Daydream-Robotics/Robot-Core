@@ -5,6 +5,7 @@
 #include "config/constants/autonConstants.hpp"
 #include "config/robotDrive.hpp"
 #include "utils/mathHelpers.hpp"
+#include "utils/helpers.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -125,8 +126,7 @@ void PathFollower::startTurn(const Pose& pose, double angle) {
     m_turnTotal = std::abs(angle);
     m_turnProfile = TurnProfile(angle, AUTON_TURN_OMEGA_MAX, AUTON_TURN_ALPHA_MAX);
     m_lastTurnTheta = pose.theta;
-    m_turnStartUs = std::chrono::duration_cast<std::chrono::microseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count();
+    m_turnStartUs = utils::nowUs();
     m_lastTurnUs = 0;
     m_turnRate = 0.0;
     m_turnPausedAtUs = 0;
@@ -200,8 +200,7 @@ bool PathFollower::readState(Pose& pose, DriveState& drive, int64_t& nowUs) {
         return false;
     }
     // omegaRadS is at the motor output shaft, controllers work at the wheel, each group with its own gearing
-    nowUs = std::chrono::duration_cast<std::chrono::microseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count();
+    nowUs = utils::nowUs();
     for (std::size_t j = 0; j < packets::DRIVE_GROUPS; j++) {
         drive.omega[j] = sample->omegaRadS[packets::driveSlot(j)] * driveGearRatio(j);
     }
@@ -597,8 +596,7 @@ bool PathFollower::stepTurn() {
         // the drive is stopped while there's no state or pose, so pause the profile's clock until they're back.
         // otherwise a long dropout runs the profile and its timeout out and the turn ends on the old heading
         if (m_turnPausedAtUs == 0) {
-            m_turnPausedAtUs = std::chrono::duration_cast<std::chrono::microseconds>(
-                std::chrono::steady_clock::now().time_since_epoch()).count();
+            m_turnPausedAtUs = utils::nowUs();
         }
         return false;
     }

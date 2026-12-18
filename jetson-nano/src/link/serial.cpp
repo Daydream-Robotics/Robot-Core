@@ -13,23 +13,13 @@
 #include <sched.h>
 
 #include "config/constants/nanoConstants.hpp"
-
-/**
- * @brief current steady_clock time
- *
- * @return int64_t microseconds since a fixed point
- */
-static int64_t nowUs() {
-    // time since steady_clock's fixed start point, converted to whole microseconds
-    return std::chrono::duration_cast<std::chrono::microseconds>(
-               std::chrono::steady_clock::now().time_since_epoch()).count();
-}
+#include "utils/helpers.hpp"
 
 /**
  * @brief converts a steady_clock time point to microseconds
  *
  * @param t time point
- * @return int64_t microseconds on the same scale as nowUs()
+ * @return int64_t microseconds on the same scale as utils::nowUs()
  */
 static int64_t toUs(std::chrono::steady_clock::time_point t) {
     // time from steady_clock's start point to t, in whole microseconds
@@ -241,7 +231,7 @@ bool SerialLink::linkUp() const {
         return false;
     }
     // true if that was less than LINK_DOWN_PERIODS state periods ago
-    return nowUs() - last < static_cast<int64_t>(LINK_DOWN_PERIODS) * m_statePeriodMs * 1000;
+    return utils::nowUs() - last < static_cast<int64_t>(LINK_DOWN_PERIODS) * m_statePeriodMs * 1000;
 }
 
 void SerialLink::readerLoop() {
@@ -333,7 +323,7 @@ void SerialLink::writerLoop() {
             sent.groups = m_groupCmds;
         }
         // store when the command starts going out (t0 for time sync), by cmdSeq
-        sent.tUs = nowUs();
+        sent.tUs = utils::nowUs();
         sent.cmdSeq = m_cmdSeq;
         m_cmdSentUs[m_cmdSeq % CMD_TIMES_SIZE] = sent.tUs;
         // send the command

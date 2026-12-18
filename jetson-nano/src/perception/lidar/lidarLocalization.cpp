@@ -9,8 +9,29 @@
 #include <string>
 
 #include "config/constants/lidarConstants.hpp"
+#include "config/constants/nanoConstants.hpp"
 #include "utils/helpers.hpp"
 #include "config/constants/mathConstants.hpp"
+#include "protocol/packets.hpp"
+
+namespace {
+
+/**
+ * @brief Frames that passed every gate so far, published or not.
+ *
+ * @param stats The pipeline's counts.
+ * @return uint32_t PUBLISHED, NOT_PUBLISHING, RECOVERED and RELOCALIZED frames.
+ */
+uint32_t passedFrames(const PipelineStats& stats) {
+    uint32_t passed = 0;
+    for (FrameOutcome outcome : {FrameOutcome::PUBLISHED, FrameOutcome::NOT_PUBLISHING, FrameOutcome::RECOVERED,
+                                 FrameOutcome::RELOCALIZED}) {
+        passed += stats.outcomes[static_cast<std::size_t>(outcome)];
+    }
+    return passed;
+}
+
+}
 
 #ifdef ROBOTCORE_HAVE_LIDAR_DRIVER
 #include <filesystem>
@@ -181,20 +202,51 @@ const std::string& LidarLocalization::offReason() const {
     return m_offReason;
 }
 
+uint8_t LidarLocalization::statusFlags() const {
+    // turned off for good, not just before start() or after stop()
+    if (m_off) {
+        return packets::nanoStatus::LIDAR_OFF;
+    }
+    return activePose() ? packets::nanoStatus::LIDAR_ACTIVE : 0;
+}
+
+std::optional<Pose> LidarLocalization::activePose() const {
+    std::lock_guard<std::mutex> lock(m_passMutex);
+    // if a frame passed every gate within NANO_STATUS_LIDAR_ACTIVE_MS give its pose
+    if (m_lastPassUs > 0 && utils::nowUs() - m_lastPassUs <= static_cast<int64_t>(NANO_STATUS_LIDAR_ACTIVE_MS) * 1000) {
+        return m_lastPassPose;
+    }
+    return std::nullopt;
+}
+
 void LidarLocalization::turnOff(const std::string& reason) {
     if (m_offReason.empty()) {
         m_offReason = reason;
     }
+    m_off = true;
 }
 
 void LidarLocalization::run() {
     Ticker ticker(static_cast<double>(LIDAR_SWEEP_US) / 1e6);
     PipelineStats printed;
     auto nextPrint = std::chrono::steady_clock::now() + std::chrono::duration<double>(LIDAR_STATS_PRINT_SEC);
+    uint32_t passedSeen = 0;
     while (m_running) {
         // same clock as the scans and the EKF
-        m_pipeline->step(std::chrono::duration_cast<std::chrono::microseconds>(
-            std::chrono::steady_clock::now().time_since_epoch()).count());
+        const int64_t nowUs = utils::nowUs();
+        m_pipeline->step(nowUs);
+
+        // if more frames passed every gate than last step keep this frame's fitted pose and mark the LiDAR active now
+        const uint32_t passed = passedFrames(m_pipeline->stats());
+        if (passed != passedSeen) {
+            passedSeen = passed;
+            const FrameDiagnostics frame = m_pipeline->lastFrame();
+            if (frame.result) {
+                std::lock_guard<std::mutex> lock(m_passMutex);
+                m_lastPassPose = frame.result->pose;
+                m_lastPassUs = nowUs;
+            }
+        }
 
         // every LIDAR_STATS_PRINT_SEC print how the frames since the last print ended
         if (LIDAR_STATS_PRINT_SEC > 0.0 && std::chrono::steady_clock::now() >= nextPrint) {

@@ -175,8 +175,8 @@ SerialLink::NanoHealth SerialLink::nanoHealth() const {
     health.haveStatus = m_haveStatus;
     if (health.haveStatus) {
         health.statusAgeMs = age(statusRxMs);
-        health.status.flags = m_statusFlags;
-        health.status.imuAccuracy = m_statusImuAccuracy;
+        std::lock_guard<pros::Mutex> lock(m_statusMutex);
+        health.status = m_status;
     }
     health.quiet = linkQuiet();
     return health;
@@ -191,10 +191,10 @@ void SerialLink::readerLoop() {
             m_heardNano = true;
             // if it's a status store it for the screen and go to the next frame
             if (frame->type == packets::STATUS) {
-                packets::NanoStatus status;
-                std::memcpy(&status, frame->payload, sizeof(status));
-                m_statusFlags = status.flags;
-                m_statusImuAccuracy = status.imuAccuracy;
+                {
+                    std::lock_guard<pros::Mutex> lock(m_statusMutex);
+                    std::memcpy(&m_status, frame->payload, sizeof(m_status));
+                }
                 m_statusRxMs = pros::millis();
                 m_haveStatus = true;
                 continue;

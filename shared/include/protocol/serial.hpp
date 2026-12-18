@@ -590,8 +590,8 @@ private:
     std::atomic<uint32_t> m_nanoRxMs{0}; ///< when the last valid frame from the Nano arrived, pros::millis()
     std::atomic<bool> m_haveStatus{false}; ///< a status came from the Nano since start()
     std::atomic<uint32_t> m_statusRxMs{0}; ///< when the last status arrived, pros::millis()
-    std::atomic<uint8_t> m_statusFlags{0}; ///< NanoStatus::flags of the last status
-    std::atomic<uint8_t> m_statusImuAccuracy{0}; ///< NanoStatus::imuAccuracy of the last status
+    mutable pros::Mutex m_statusMutex; ///< guards m_status, so the screen never gets a pose from two statuses
+    packets::NanoStatus m_status{}; ///< the last status
     #endif
 
     #ifdef __jetson_nano__

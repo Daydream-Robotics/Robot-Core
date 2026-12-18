@@ -126,9 +126,16 @@ The 15 in bot has its odometry, EKF, MPC delay, LiDAR mounts, masks, latency and
 3. Try `MPC_END_CROSS_MULT` and the `PATH_SETTLE_*` group, one at a time. If none fixes it the settle code needs a change.
 4. Put the path file back after: `cp path.overfit.jerryio.txt path.jerryio.txt`.
 
-**3. MPC pass.** `MPC_A_MAX`, `MPC_A_LAT_MAX`, `MPC_SLIP_*`, `MPC_P_*` and `AUTON_TURN_*` still need a pass now that the EKF is tuned. Same order as Part 2 step 10.
+**3. Refit the motor model.** `MPC_MOTOR_A`, `MPC_MOTOR_B` and `MPC_MOTOR_FRICTION_V` are still the 2026-12-14 fit. That fit only searched dead times up to 50 ms and landed on the 48 ms edge, so the real dead time is likely longer and all three are off. It was also done at the old 1500 mA `DRIVE_CURRENT_LIMIT_MA`, which is 2500 now. Do this before the MPC pass, since every MPC prediction runs on these.
 
-**4. Tilt.** Put a level or a phone angle app on each C1's top plate. Keep `LIDAR_STATIC_TILT_WARN_DEG` at 0.5 unless both read well under it.
+1. Run `motor_step` as in Part 2 step 9. `ekf_calib` now searches up to `EKF_CALIB_MOTOR_DEAD_MAX_SEC` (160 ms).
+2. `tune fit motor_step`. If it prints a warning that the dead time or friction is at the edge of its search, raise that limit and fit again.
+3. Put the three values in mpcConstants.hpp (15 in block) with the date and the dead time it found.
+4. Leave `MPC_REF_WHEEL_TOP_RAD_S` at 41 unless the wheels really go faster on the ground now with the higher current limit. Last time the fit's `top wheel speed at 12 V` said 51 while the ground top was 41 (see its comment in mpcConstants.hpp), so don't copy the fit's number over.
+
+**4. MPC pass.** `MPC_A_MAX`, `MPC_A_LAT_MAX`, `MPC_SLIP_*`, `MPC_P_*` and `AUTON_TURN_*` still need a pass now that the EKF is tuned and the motor model is refit. Same order as Part 2 step 10.
+
+**5. Tilt.** Put a level or a phone angle app on each C1's top plate. Keep `LIDAR_STATIC_TILT_WARN_DEG` at 0.5 unless both read well under it.
 
 ### Needs the field
 

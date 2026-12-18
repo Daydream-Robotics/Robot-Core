@@ -66,13 +66,18 @@ public:
     std::optional<StampedPose> mainPose(int64_t nowUs) const;
 
     /**
-     * @brief Status the brain shows on its screen: whether the IMU started and is trusted, and whether main_ekf_ has
-     * a pose.
+     * @brief Status the brain shows on its screen: whether the IMU started and is trusted, whether main_ekf_ has
+     * a pose, the LiDAR's state and pose, and how far that pose is from the start pose.
      *
      * @param imuTriesDone true once the IMU's start tries are over, so an IMU that isn't reporting shows as failed.
-     * @return packets::NanoStatus The status.
+     * @param lidarFlags The LiDAR's nanoStatus bits, from LidarLocalization::statusFlags().
+     * @param lidarPose The LiDAR's pose, from LidarLocalization::activePose(), nothing if it isn't active.
+     * @param startPose The auton's first pose, the one start() seeds main_ekf_ at.
+     * @return packets::NanoStatus The status, ON_START set if lidarPose is within NANO_STATUS_START_TOLERANCE_IN
+     * and _RAD of startPose.
      */
-    packets::NanoStatus brainStatus(bool imuTriesDone) const;
+    packets::NanoStatus brainStatus(bool imuTriesDone, uint8_t lidarFlags, const std::optional<Pose>& lidarPose,
+                                    const Pose& startPose) const;
 
     /**
      * @brief odom_ekf_'s filtered velocity, for comparing against the wheel speeds the MPC uses.

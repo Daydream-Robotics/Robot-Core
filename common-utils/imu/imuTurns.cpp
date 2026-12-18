@@ -19,20 +19,6 @@
 #include "utils/helpers.hpp"
 #include "config/constants/mathConstants.hpp"
 
-namespace {
-
-/**
- * @brief Nano steady_clock time, the clock headingIncrement() uses.
- *
- * @return int64_t Time (us).
- */
-int64_t nowUs() {
-    return std::chrono::duration_cast<std::chrono::microseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count();
-}
-
-}
-
 int main() {
     installShutdownHandlers();
 
@@ -57,7 +43,7 @@ int main() {
     Ticker ticker(IMU_TURNS_PRINT_PERIOD_SEC);
     while (!shutdownRequested()) {
         ticker.wait();
-        const int64_t now = nowUs() - static_cast<int64_t>(TUNING_IMU_READ_LAG_SEC * 1e6);
+        const int64_t now = utils::nowUs() - static_cast<int64_t>(TUNING_IMU_READ_LAG_SEC * 1e6);
 
         // if counting hasn't started start once the IMU answers for the last tick
         if (!lastUs) {

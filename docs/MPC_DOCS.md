@@ -60,7 +60,7 @@ A motor group is the set of motors that always gets the same voltage, so a 3-mot
 ## Steps
 All MPC constants are in shared/include/config/constants/mpcConstants.hpp (horizons, sample period, motor model, reference limits, cost weights, voltage/field/speed limits), and the drive geometry in the `[ROBOT DIMS]` section of driveConstants.hpp (DRIVE_WHEEL_DIAMETER_INCHES, TRACK_WIDTH, DRIVE_GEAR_RATIO). `MPCController::Params()` builds the controller from them.
 
-1. Get the motor model a and b (the old brain-side `MPCSerial::identifyMotorModel()` is in archive/v5-brain/src/motion/control/mpcSerial.cpp) and set MPC_MOTOR_A and MPC_MOTOR_B
+1. Get the motor model: run the `motor_step` tuning routine, then `tune fit motor_step` (ekf_calib, common-utils/ekf/ekfCalib.cpp) and set MPC_MOTOR_A, MPC_MOTOR_B and MPC_MOTOR_FRICTION_V from what it prints. Steps in docs/TUNING_HANDOFF.md, Part 2 step 9. The fit is `w' = -a w + b (u - f sign(u))` after a dead time it also searches. If it warns a value is at the edge of its search, raise that limit and fit again. The MPC applies friction as `f * tanh(w / MPC_MOTOR_FRICTION_SMOOTH_RAD_S)`, so it also slows the wheels while they coast at 0 V, which the fit doesn't model
 2. Check DRIVE_WHEEL_DIAMETER_INCHES, TRACK_WIDTH and DRIVE_GEAR_RATIO
 3. If wanted change MPC_P_X, MPC_P_Y, MPC_P_THETA, MPC_Q_U, MPC_Q_ZERO_MULT, MPC_Q_FINAL_MULT, MPC_P_FINAL_MULT, MPC_DELTA_U_MAX, MPC_DELTA_U_MIN, and the reference limits MPC_A_MAX, MPC_A_LAT_MAX, MPC_REF_MAX_LAG_IN, MPC_REF_REPLAN_DV (tuning steps below)
 4. Pose source: done (#191). jetson-nano/src/main.cpp passes `ekfLoop.poseSource()` to the `PathFollower`, which returns `main_ekf_`'s pose (frame above), see State input below
