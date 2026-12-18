@@ -179,16 +179,18 @@ constexpr double LIDAR_COV_FLOOR_XY_IN = 0.35; // smallest x and y std dev a LiD
 constexpr double LIDAR_COV_FLOOR_RAD = 0.012; // smallest heading std dev a LiDAR measurement is submitted with (rad), about 0.7 deg
 
 #if defined(ROBOT_15IN)
-constexpr bool LIDAR_RELOC_ENABLED = true; // re-localization from nearby seeds after repeated rejections, the search takes up to 224 ms on the Nano (about 3 sweeps with no LiDAR frames)
+constexpr bool LIDAR_RELOC_ENABLED = true; // re-localization from nearby seeds after repeated rejections, the search takes up to 224 ms on the Nano (about 2 sweeps of LIDAR_SWEEP_US with no LiDAR frames)
 #else
-constexpr bool LIDAR_RELOC_ENABLED = true; // re-localization from nearby seeds after repeated rejections, the search takes up to 224 ms on the Nano (about 3 sweeps with no LiDAR frames)
+constexpr bool LIDAR_RELOC_ENABLED = true; // re-localization from nearby seeds after repeated rejections, the search takes up to 224 ms on the Nano (about 2 sweeps of LIDAR_SWEEP_US with no LiDAR frames)
 #endif
 
 constexpr int LIDAR_RELOC_REJECTS = 10; // guess-off rejections before re-localization is tried, about 1 s
 constexpr double LIDAR_RELOC_STEP_IN = 11.3; // seed spacing around the guess in x and y (in)
 constexpr double LIDAR_RELOC_STEP_RAD = 0.35; // seed spacing around the guess in heading (rad), about 20 deg
+constexpr double LIDAR_RELOC_AMBIGUOUS_IN = 8.0; // a seed fit ending further than this from the best one that scores within LIDAR_AMBIGUITY_MARGIN of it makes the search ambiguous (in), kept apart from the seed spacing
+constexpr double LIDAR_RELOC_AMBIGUOUS_RAD = 0.26; // same for heading (rad), about 15 deg
 constexpr double LIDAR_RELOC_TAU_IN = 12.0; // max correspondence distance for the wide seed alignments (in)
-constexpr double LIDAR_RELOC_SIGMA_IN = 6.0; // adaptive threshold for the wide seed alignments (in), wide enough to pull in from a seed step away
+constexpr double LIDAR_RELOC_SIGMA_IN = 6.0; // adaptive threshold for the wide seed alignments (in), the true pose is at most half a seed step (5.65 in) from the nearest seed in x and in y
 constexpr double LIDAR_RELOC_MIN_SCORE = 0.8; // best refined seed's fit score must reach this to start a track
 constexpr int LIDAR_RELOC_TRACK_FRAMES = 20; // frames to keep tracking from a re-localized pose before going back to main_ekf_'s guess, about 2 s
 constexpr double LIDAR_WIDE_RETRY_STATIC_SHARE = 0.7; // below this share of static matches a frame is aligned again wide on the static layer, right fits went down to 0.81 in the sim, check robot logs
