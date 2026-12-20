@@ -27,13 +27,13 @@ constexpr double PERPENDICULAR_TRACKING_WHEEL_OFFSET = 4.43; // positive is behi
 constexpr int PARALLEL_TRACKING_WHEEL_PORT = 5; // the wheel that rolls when the robot drives forward (24 in bot 2026-12-19, sign checked with tune wheels)
 constexpr int PERPENDICULAR_TRACKING_WHEEL_PORT = -19; // the wheel that rolls when the robot moves sideways (24 in bot 2026-12-19, sign checked with tune wheels, the first spin fit put it in front with 19)
 // diameter of tracking wheels in inches
-constexpr double PARALLEL_TRACKING_WHEEL_DIAMETER = 1.9704; // rolling forward, 2 forward pushes along 76 in read 77.18 and 77.77 in at 2.0086 (24 in bot 2026-12-19)
-constexpr double PARALLEL_TRACKING_WHEEL_DIAMETER_BACK = 1.9724; // rolling backward, 2 backward pushes along 76 in read 76.46 and 76.96 in at 1.9840 giving 1.9656, then 3 tracking_repeat runs at 1.9656 read the back travel 0.22%, 0.40%, 0.41% short, mean 0.34% (24 in bot 2026-12-19)
-constexpr double PERPENDICULAR_TRACKING_WHEEL_DIAMETER = 2.0104; // 2 sideways pushes along 96 in read 97.54 in at 2.0425 (15 in bot 2026-12-14)
+constexpr double PARALLEL_TRACKING_WHEEL_DIAMETER = 1.9870; // rolling forward, after the remount 2 forward pushes along 72 in read 71.52 and 71.28 in at 1.9704 (24 in bot 2026-12-20)
+constexpr double PARALLEL_TRACKING_WHEEL_DIAMETER_BACK = 1.9934; // rolling backward, after the remount 2 backward pushes along 72 in read 71.79 and 71.81 in at 1.9724 giving 1.9779, then 3 tracking_repeat runs at 1.9779 read the back travel 0.65%, 0.71%, 0.98% short when driven, mean 0.78% (24 in bot 2026-12-20)
+constexpr double PERPENDICULAR_TRACKING_WHEEL_DIAMETER = 2.0303; // 2 sideways pushes along 72 in read 71.17 and 71.42 in at 2.0104 (24 in bot 2026-12-20)
 
 // distance from tracking center to wheels
-constexpr double PARALLEL_TRACKING_WHEEL_OFFSET = 0.36; // positive is to the right of tracking center, mean of 2 spin fits (CW 0.51 and 0.61, CCW 0.14 and 0.16, ruler 1.1, 24 in bot 2026-12-19)
-constexpr double PERPENDICULAR_TRACKING_WHEEL_OFFSET = 5.45; // positive is behind tracking center, mean of 2 spin fits (5.39 and 5.51, ruler 4.0, 24 in bot 2026-12-19)
+constexpr double PARALLEL_TRACKING_WHEEL_OFFSET = 0.22; // positive is to the right of tracking center, after the remount mean of 2 spin fits (0.211 and 0.226, CW 0.27 and 0.31, CCW 0.15 and 0.14, 24 in bot 2026-12-20)
+constexpr double PERPENDICULAR_TRACKING_WHEEL_OFFSET = 5.13; // positive is behind tracking center, after the remount mean of 2 spin fits (5.108 and 5.142, 24 in bot 2026-12-20)
 #endif
 
 /* - - - - - - - - - - - - - - [NANO IMU] - - - - - - - - - - - - - - */
@@ -46,7 +46,7 @@ constexpr double NANO_IMU_HISTORY_SEC = 1.0; // how far back headingIncrement() 
 constexpr double NANO_IMU_HEADING_SCALE = 1.00396; // each heading change is multiplied by this, true turn / IMU turn from imu_turns (13 turns CW 1.00412, 12 turns CCW 1.00381, 15 in bot 2026-12-13)
 constexpr const char* NANO_IMU_I2C_DEVICE = "/dev/i2c-1"; // I2C bus the BNO085 is on, header pins 3 and 5 on the Jetson Nano
 #else
-constexpr double NANO_IMU_HEADING_SCALE = 1.0010; // each heading change is multiplied by this, true turn / IMU turn from imu_turns (5 turns CW 1.00144, 5 turns CCW 1.00056, 24 in bot 2026-12-19)
+constexpr double NANO_IMU_HEADING_SCALE = 1.0072; // each heading change is multiplied by this. LiDAR against the IMU at 1.0010 (24 in bot 2026-12-19): two 360 deg spins up to 483 deg/s 1.0065 each way, 3 laps CCW and CW 1.0059. imu_turns by hand had said 1.0010 (CW 1.00144, CCW 1.00056)
 constexpr const char* NANO_IMU_I2C_DEVICE = "/dev/i2c-7"; // I2C bus the BNO085 is on, header pins 3 and 5 on the Orin Nano dev kit, check with sudo i2cdetect -y -r 7
 #endif
 
@@ -58,7 +58,13 @@ constexpr std::size_t NANO_IMU_SYNC_WINDOW = 100; // heading reports the clock s
 constexpr std::size_t NANO_IMU_SYNC_MIN_SAMPLES = 10; // reports before the clock sync is used, until then each report keeps its poll-period guess, held to at most its read time
 constexpr int NANO_IMU_MAX_EXTRAPOLATE_US = 15000; // minimum extrapolation window past the newest sample (us), thetaAt() scales it up for a slower rateHz or pollHz
 constexpr double NANO_IMU_MIN_EXTRAPOLATE_SPAN = 0.5; // shortest span thetaAt() takes the extrapolation rate over, in report periods. closer samples would multiply a tiny step many times
+#if defined(ROBOT_15IN)
 constexpr unsigned NANO_IMU_ACCURACY_TRUSTED = 2; // report accuracy needed for valid data (0 unreliable, 1 low, 2 medium, 3 high)
+#else
+// the 24 in bot's BNO085 dropped to low accuracy for 1 to 4 reports at a time in fast loop turns, and every dropped report
+// lost its turn (about 7 deg in one corner of a clockwise loop, 2026-12-19), so low accuracy is trusted here
+constexpr unsigned NANO_IMU_ACCURACY_TRUSTED = 1; // report accuracy needed for valid data (0 unreliable, 1 low, 2 medium, 3 high)
+#endif
 constexpr bool NANO_IMU_SAVE_CALIBRATION = true; // save the chip's calibration to its own flash once it's trusted
 constexpr int NANO_IMU_SAVE_ATTEMPTS = 3; // calibration saves tried per run before giving up
 constexpr int NANO_IMU_SAVE_RETRY_S = 10; // wait between calibration save attempts (s)
@@ -90,12 +96,12 @@ constexpr double ODOM_EKF_IMU_NOISE_DENSITY = 2.62901e-5; // IMU increment noise
 constexpr double ODOM_EKF_IMU_BIAS_SIGMA = 4.23439e-6; // IMU heading drift (rad/s), heading sigma += this * dt, imu_still Allan deviation bottom at 41 s (15 in bot 2026-12-14)
 #else
 // measurement noise per row, sigma = SIGMA_PER_IN * |ds| + FLOOR (+ IME turn term)
-constexpr double ODOM_EKF_TRACKING_SIGMA_PER_IN = 0.022; // tracking wheel error per inch of travel, 3 tracking_repeat fits 0.045, 0.083, 0.085 at back diameter 1.9656 were mostly the back bias, with it removed the closures are +0.37, -0.17, -0.21 in, rms 0.018 scaled by sqrt(3/2) for the fitted bias (24 in bot 2026-12-19)
+constexpr double ODOM_EKF_TRACKING_SIGMA_PER_IN = 0.038; // tracking wheel error per inch of travel. after the remount 3 tracking_repeat fits 0.136, 0.148, 0.206 at back diameter 1.9779 were mostly the back bias (errors -1.99, -2.17, -3.02 in), with it removed the closures are +0.40, +0.22, -0.63 in, rms 0.031 scaled by sqrt(3/2) for the fitted bias (24 in bot 2026-12-20)
 constexpr double ODOM_EKF_TRACKING_SIGMA_FLOOR = 0.0004; // tracking wheel error when still (in), 3 tracking_repeat fits 0.000397, 0.000396, 0.000397, the encoder step 0.00138 / sqrt(12) (24 in bot 2026-12-19)
-constexpr double ODOM_EKF_IME_SIGMA_PER_IN = 0.0994; // drive IME error per inch of travel, drive wheels slip, ime_slip fit (24 in bot 2026-12-19)
-constexpr double ODOM_EKF_IME_SIGMA_PER_OMEGA = 0.001; // extra IME error per rad/s of turn rate (in), wheel scrub in turns, ime_slip fit 0 kept small (24 in bot 2026-12-19)
-constexpr double ODOM_EKF_IME_SIGMA_FLOOR = 0.0026; // drive IME error when still (in), ime_slip fit 0.00262 (24 in bot 2026-12-19)
-constexpr double ODOM_EKF_IME_SIGMA_PER_ACCEL = 1.82e-5; // extra IME error per in/s^2 of forward acceleration (in), ime_slip fit (24 in bot 2026-12-19)
+constexpr double ODOM_EKF_IME_SIGMA_PER_IN = 0.0825; // drive IME error per inch of travel, drive wheels slip, ime_slip fit after the tracking wheel remount (24 in bot 2026-12-20)
+constexpr double ODOM_EKF_IME_SIGMA_PER_OMEGA = 0.001; // extra IME error per rad/s of turn rate (in), wheel scrub in turns, ime_slip fit 0 kept small (24 in bot 2026-12-20)
+constexpr double ODOM_EKF_IME_SIGMA_FLOOR = 0.0019; // drive IME error when still (in), ime_slip fit 0.00192 (24 in bot 2026-12-20)
+constexpr double ODOM_EKF_IME_SIGMA_PER_ACCEL = 5.71e-5; // extra IME error per in/s^2 of forward acceleration (in), ime_slip fit (24 in bot 2026-12-20)
 constexpr double ODOM_EKF_IMU_NOISE_DENSITY = 3.69401e-5; // IMU increment noise (rad/sqrt(s)), heading sigma = this * sqrt(dt), imu_still 617 s still (24 in bot 2026-12-19)
 constexpr double ODOM_EKF_IMU_BIAS_SIGMA = 3.80038e-6; // IMU heading drift (rad/s), heading sigma += this * dt, imu_still Allan deviation bottom at 41 s (24 in bot 2026-12-19)
 #endif

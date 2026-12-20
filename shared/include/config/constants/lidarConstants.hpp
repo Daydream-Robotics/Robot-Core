@@ -43,7 +43,7 @@ constexpr double LIDAR_FOOTPRINT_MARGIN_IN = 1.0; // extra clearance around the 
 constexpr double LIDAR_R_MIN_IN = 2.5;
 #else
 // robot footprint for the self-filter, from the EKF origin (in), the 24 in bot's drivetrain center is in the middle of its 14.5 in length and 13 in width, the front reaches 8.75 (2026-12-19), grow a side if the mask finds parts past it
-constexpr double LIDAR_FOOTPRINT_FRONT_IN = 8.75;
+constexpr double LIDAR_FOOTPRINT_FRONT_IN = 10.75; // the frame's 8.75 plus the intake, which sticks out 3-4 in: lidar_bench mask saw sensor B's returns from it out to 11.1 in (24 in bot 2026-12-19)
 constexpr double LIDAR_FOOTPRINT_REAR_IN = 7.25;
 constexpr double LIDAR_FOOTPRINT_LEFT_IN = 6.5;
 constexpr double LIDAR_FOOTPRINT_RIGHT_IN = 6.5;
@@ -61,8 +61,10 @@ constexpr double LIDAR_0_MASKS_DEG[][2] = {{-135.0, -96.0}, {-91.0, -78.0}, {173
 constexpr double LIDAR_1_MASKS_DEG[][2] = {{-122.0, -117.0}, {-107.0, -95.0}, {-89.0, -80.0}, {-70.0, -62.0}, {170.0, -166.0}}; // sensor B, front-right C1
 #else
 // bearings each C1 sees the robot on, {start, end} in the sensor frame (deg, CW+), clockwise from start to end, may wrap across 180
-constexpr double LIDAR_0_MASKS_DEG[][2] = {{-135.0, -96.0}, {-91.0, -78.0}, {173.0, -161.0}, {-6.0, 3.0}}; // sensor A, back-left C1
-constexpr double LIDAR_1_MASKS_DEG[][2] = {{-122.0, -117.0}, {-107.0, -95.0}, {-89.0, -80.0}, {-70.0, -62.0}, {170.0, -166.0}}; // sensor B, front-right C1
+// lidar_bench mask on a 30 s self run with the mechanisms moved (24 in bot 2026-12-19): with LIDAR_FOOTPRINT_FRONT_IN 10.75 every return within 15 in
+// was inside the footprint, so neither C1 needs a mask. a table can't be empty, so each holds one bearing range the robot's body already hides (no returns in 90% of sweeps)
+constexpr double LIDAR_0_MASKS_DEG[][2] = {{-179.0, -176.0}}; // sensor A, back-left C1
+constexpr double LIDAR_1_MASKS_DEG[][2] = {{-174.0, -173.0}}; // sensor B, front-right C1
 #endif
 
 // driver sweep building and sync fit
@@ -96,18 +98,25 @@ constexpr const char* LIDAR_1_DEVICE = "/dev/serial/by-id/usb-Silicon_Labs_CP210
 constexpr const char* LIDAR_0_SERIAL = "EC95FC8DC4E09DCAB7939AF76F345071"; // sensor A's C1 serial (32 hex digits, not the USB adapter's), the driver refuses another C1, "" skips the check
 constexpr const char* LIDAR_1_SERIAL = "57B2FC8DC4E09DCBB7949EF9D414547E"; // sensor B's C1 serial, "" skips the check
 #else
-// sensor A mount (LidarSensor::A), back-left facing backwards, robot frame, x sideways (+X at heading 0), y forward (+Y at heading 0), yaw CW+, rough tape measure from the drivetrain center (24 in bot 2026-12-19), refit with lidar_bench spin
-constexpr double LIDAR_0_X_IN = -5.0;
-constexpr double LIDAR_0_Y_IN = -5.8;
+// sensor A mount (LidarSensor::A), back-left facing backwards, robot frame, x sideways (+X at heading 0), y forward (+Y at heading 0), yaw CW+
+// lidar_bench spin (24 in bot 2026-12-19): x and y the mean of 2 spins (-5.397, -5.323 rms 0.10 in and -5.479, -5.290 rms 0.13 in), psi from the 2 spins that agreed
+// (-177.81 and -177.78 deg, the third -177.32 had 0.70 deg rms). a first spin with the robot 2.4 in off its tape fit 0.8 in rms and was dropped.
+// a spin can't tell mount yaw from the start heading, so psi comes from lidar_bench mount at 3 taped seam crossings (-179.20, -179.18, -179.16 deg),
+// 1.40 deg under the spins, and x, y are the spin's turned by those 1.40 deg (a start heading error turns the fitted mount by the same angle)
+constexpr double LIDAR_0_X_IN = -5.31;
+constexpr double LIDAR_0_Y_IN = -5.44;
 constexpr bool LIDAR_0_INVERTED = false; // true when mounted upside down
-constexpr double LIDAR_0_PSI_RAD = -3.1416; // mount yaw plus the C1's 0 deg offset, facing backwards (-180 deg) until the spin fits the offset
-constexpr double LIDAR_0_HEIGHT_IN = 5.75; // scan plane height from the tile top, measured 5.75 in on the 24 in bot (2026-12-19). only 0.07 in under the 5.82 in slice edge where goals 1-4 end, so tilt makes them come and go, lower both C1s to about 4.5 in
+constexpr double LIDAR_0_PSI_RAD = -3.12730; // mount yaw plus the C1's 0 deg offset, -179.18 deg
+constexpr double LIDAR_0_HEIGHT_IN = 5.75; // scan plane height from the tile top, measured 5.75 in on the 24 in bot (2026-12-19). only 0.07 in under the 5.82 in slice edge where goals 1-4 end, so tilt makes them come and go. the C1s can't be lowered on this bot, the back-left one was tilted about 2.6 deg nose down and shimmed as level as it goes
 
-// sensor B mount (LidarSensor::B), front-right facing forwards, robot frame, x sideways (+X at heading 0), y forward (+Y at heading 0), yaw CW+, rough tape measure from the drivetrain center (24 in bot 2026-12-19), refit with lidar_bench spin
-constexpr double LIDAR_1_X_IN = 5.0;
-constexpr double LIDAR_1_Y_IN = 5.8;
+// sensor B mount (LidarSensor::B), front-right facing forwards, robot frame, x sideways (+X at heading 0), y forward (+Y at heading 0), yaw CW+
+// lidar_bench spin (24 in bot 2026-12-19): 0.09 in and 0.39 deg rms, standard error 0.03 in and 0.16 deg over 226 deg in 6 stops, psi matched the dropped first spin's +2.00 deg.
+// another spin fit only its first stop and couldn't solve. psi from lidar_bench mount at 3 taped seam crossings (+0.70, +0.88, +0.77 deg), 1.23 deg under
+// the spin, and x, y are the spin's turned by those 1.23 deg, same as sensor A
+constexpr double LIDAR_1_X_IN = 5.07;
+constexpr double LIDAR_1_Y_IN = 5.62;
 constexpr bool LIDAR_1_INVERTED = false; // true when mounted upside down
-constexpr double LIDAR_1_PSI_RAD = 0.0; // mount yaw plus the C1's 0 deg offset, facing forwards (0 deg) until the spin fits the offset
+constexpr double LIDAR_1_PSI_RAD = 0.01369; // mount yaw plus the C1's 0 deg offset, +0.78 deg
 constexpr double LIDAR_1_HEIGHT_IN = 5.75; // scan plane height from the tile top, measured 5.75 in on the 24 in bot (2026-12-19), see LIDAR_0_HEIGHT_IN
 
 // both scans are merged and matched against one static map slice, so the mounts have to be at the same height
@@ -127,8 +136,8 @@ constexpr int LIDAR_BAUD = 460800; // C1 UART baud
 constexpr uint64_t LIDAR_0_LATENCY_US = 5900; // sensor A's UART latency from the bench's latency test (us), both sensors fit together (15 in bot 2026-12-15)
 constexpr uint64_t LIDAR_1_LATENCY_US = 5900; // sensor B's UART latency from the bench's latency test (us), both sensors fit together (15 in bot 2026-12-15)
 #else
-constexpr uint64_t LIDAR_0_LATENCY_US = 5900; // sensor A's UART latency from the bench's latency test (us), both sensors fit together (15 in bot 2026-12-15)
-constexpr uint64_t LIDAR_1_LATENCY_US = 5900; // sensor B's UART latency from the bench's latency test (us), both sensors fit together (15 in bot 2026-12-15)
+constexpr uint64_t LIDAR_0_LATENCY_US = 3500; // sensor A's UART latency from the bench's latency test (us), both sensors fit together on a 360 deg spin, 0.53 deg rms (24 in bot 2026-12-19)
+constexpr uint64_t LIDAR_1_LATENCY_US = 3500; // sensor B's UART latency from the bench's latency test (us), both sensors fit together on a 360 deg spin, 0.53 deg rms (24 in bot 2026-12-19)
 #endif
 
 // odom_ekf_ pose buffer
