@@ -68,6 +68,9 @@ void Mechanisms::claw(ClawDirection direction) {
         case ClawDirection::Out:
             m_link.setGroup(packets::CLAW_SLOT, packets::GroupMode::VOLTAGE, static_cast<float>(-CLAW_MV));
             break;
+        case ClawDirection::IdleIn:
+            m_link.setGroup(packets::CLAW_SLOT, packets::GroupMode::VOLTAGE, static_cast<float>(CLAW_IDLE_MV));
+            break;
         case ClawDirection::Stopped:
             m_link.setGroup(packets::CLAW_SLOT, packets::GroupMode::STOP, 0);
             break;
