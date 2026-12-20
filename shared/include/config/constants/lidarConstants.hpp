@@ -42,9 +42,9 @@ constexpr double LIDAR_FOOTPRINT_MARGIN_IN = 1.0; // extra clearance around the 
 // C1 usable range (in), 2.5 drops the standoffs around each C1
 constexpr double LIDAR_R_MIN_IN = 2.5;
 #else
-// robot footprint for the self-filter, from the EKF origin (in), measured approximately on the 15 in bot
-constexpr double LIDAR_FOOTPRINT_FRONT_IN = 10.5;
-constexpr double LIDAR_FOOTPRINT_REAR_IN = 7.5;
+// robot footprint for the self-filter, from the EKF origin (in), the 24 in bot's drivetrain center is in the middle of its 14.5 in length and 13 in width, the front reaches 8.75 (2026-12-19), grow a side if the mask finds parts past it
+constexpr double LIDAR_FOOTPRINT_FRONT_IN = 8.75;
+constexpr double LIDAR_FOOTPRINT_REAR_IN = 7.25;
 constexpr double LIDAR_FOOTPRINT_LEFT_IN = 6.5;
 constexpr double LIDAR_FOOTPRINT_RIGHT_IN = 6.5;
 constexpr double LIDAR_FOOTPRINT_MARGIN_IN = 1.0; // extra clearance around the footprint (in)
@@ -96,29 +96,29 @@ constexpr const char* LIDAR_1_DEVICE = "/dev/serial/by-id/usb-Silicon_Labs_CP210
 constexpr const char* LIDAR_0_SERIAL = "EC95FC8DC4E09DCAB7939AF76F345071"; // sensor A's C1 serial (32 hex digits, not the USB adapter's), the driver refuses another C1, "" skips the check
 constexpr const char* LIDAR_1_SERIAL = "57B2FC8DC4E09DCBB7949EF9D414547E"; // sensor B's C1 serial, "" skips the check
 #else
-// sensor A mount (LidarSensor::A), back-left facing backwards, robot frame, x sideways (+X at heading 0), y forward (+Y at heading 0), yaw CW+, from lidar_bench spin (15 in bot 2026-12-15)
+// sensor A mount (LidarSensor::A), back-left facing backwards, robot frame, x sideways (+X at heading 0), y forward (+Y at heading 0), yaw CW+, rough tape measure from the drivetrain center (24 in bot 2026-12-19), refit with lidar_bench spin
 constexpr double LIDAR_0_X_IN = -5.0;
-constexpr double LIDAR_0_Y_IN = -5.16;
+constexpr double LIDAR_0_Y_IN = -5.8;
 constexpr bool LIDAR_0_INVERTED = false; // true when mounted upside down
-constexpr double LIDAR_0_PSI_RAD = -3.0874; // mount yaw plus the C1's 0 deg offset (-176.9 deg)
-constexpr double LIDAR_0_HEIGHT_IN = 5.55; // scan plane height from the tile top, below the field wall top, measured 5.5 to 5.6 in on the 15 in bot
+constexpr double LIDAR_0_PSI_RAD = -3.1416; // mount yaw plus the C1's 0 deg offset, facing backwards (-180 deg) until the spin fits the offset
+constexpr double LIDAR_0_HEIGHT_IN = 5.75; // scan plane height from the tile top, measured 5.75 in on the 24 in bot (2026-12-19). only 0.07 in under the 5.82 in slice edge where goals 1-4 end, so tilt makes them come and go, lower both C1s to about 4.5 in
 
-// sensor B mount (LidarSensor::B), front-right facing forwards, robot frame, x sideways (+X at heading 0), y forward (+Y at heading 0), yaw CW+, from lidar_bench spin (15 in bot 2026-12-15)
-constexpr double LIDAR_1_X_IN = 5.08;
-constexpr double LIDAR_1_Y_IN = 5.87;
+// sensor B mount (LidarSensor::B), front-right facing forwards, robot frame, x sideways (+X at heading 0), y forward (+Y at heading 0), yaw CW+, rough tape measure from the drivetrain center (24 in bot 2026-12-19), refit with lidar_bench spin
+constexpr double LIDAR_1_X_IN = 5.0;
+constexpr double LIDAR_1_Y_IN = 5.8;
 constexpr bool LIDAR_1_INVERTED = false; // true when mounted upside down
-constexpr double LIDAR_1_PSI_RAD = 0.0211; // mount yaw plus the C1's 0 deg offset (+1.2 deg)
-constexpr double LIDAR_1_HEIGHT_IN = 5.55; // scan plane height from the tile top, below the field wall top, measured 5.5 to 5.6 in on the 15 in bot
+constexpr double LIDAR_1_PSI_RAD = 0.0; // mount yaw plus the C1's 0 deg offset, facing forwards (0 deg) until the spin fits the offset
+constexpr double LIDAR_1_HEIGHT_IN = 5.75; // scan plane height from the tile top, measured 5.75 in on the 24 in bot (2026-12-19), see LIDAR_0_HEIGHT_IN
 
 // both scans are merged and matched against one static map slice, so the mounts have to be at the same height
 static_assert(LIDAR_0_HEIGHT_IN == LIDAR_1_HEIGHT_IN, "both LiDARs must be at the same height");
 
 // sensor ports and driver settings, used by main.cpp
 constexpr bool LIDAR_ENABLED = true; // false runs without LiDAR localization even when the static map loads
-constexpr const char* LIDAR_0_DEVICE = "/dev/serial/by-id/usb-Silicon_Labs_CP2102N_USB_to_UART_Bridge_Controller_121c191d631df11196bbc6e40f0f12f8-if00-port0"; // sensor A's port, its /dev/serial/by-id/ link (follows the C1's adapter, not the hub port), "" skips sensor A
-constexpr const char* LIDAR_1_DEVICE = "/dev/serial/by-id/usb-Silicon_Labs_CP2102N_USB_to_UART_Bridge_Controller_9e24d300ea31f111999f8f5f30d20014-if00-port0"; // sensor B's port, its /dev/serial/by-id/ link, "" skips sensor B
-constexpr const char* LIDAR_0_SERIAL = "EC95FC8DC4E09DCAB7939AF76F345071"; // sensor A's C1 serial (32 hex digits, not the USB adapter's), the driver refuses another C1, "" skips the check
-constexpr const char* LIDAR_1_SERIAL = "57B2FC8DC4E09DCBB7949EF9D414547E"; // sensor B's C1 serial, "" skips the check
+constexpr const char* LIDAR_0_DEVICE = "/dev/serial/by-id/usb-Silicon_Labs_CP2102N_USB_to_UART_Bridge_Controller_7200913cc31df111a9c9c4e40f0f12f8-if00-port0"; // sensor A's port (back-left C1 on the 24 in bot's Orin, 2026-12-19), its /dev/serial/by-id/ link (follows the C1's adapter, not the hub port), "" skips sensor A
+constexpr const char* LIDAR_1_DEVICE = "/dev/serial/by-id/usb-Silicon_Labs_CP2102N_USB_to_UART_Bridge_Controller_b27201079f1df1119d42c0e40f0f12f8-if00-port0"; // sensor B's port (front-right C1), its /dev/serial/by-id/ link, "" skips sensor B
+constexpr const char* LIDAR_0_SERIAL = "B89AFC8DC4E09DCAB7939AF73B3B5071"; // sensor A's C1 serial (32 hex digits, not the USB adapter's), the driver refuses another C1, "" skips the check
+constexpr const char* LIDAR_1_SERIAL = "B898FC8DC4E09DCAB7939AF73B395071"; // sensor B's C1 serial, "" skips the check
 #endif
 
 constexpr int LIDAR_BAUD = 460800; // C1 UART baud

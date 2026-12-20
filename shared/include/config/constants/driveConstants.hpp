@@ -46,9 +46,9 @@ constexpr int RIGHT_DISTANCE_PORT = 22;
 #define HDRIVE_RIGHT_PORTS RIGHT_DRIVE_WHEEL_PORTS
 #define HDRIVE_STRAFE_PORTS {11}
 #else
-// drive ports, negative = reversed. positive voltage on both sides drives forward, the same front as the tracking wheels
-#define LEFT_DRIVE_WHEEL_PORTS {-10, -9, -8, 7}
-#define RIGHT_DRIVE_WHEEL_PORTS {1, 2, -3, 4}
+// drive ports, negative = reversed. positive voltage on both sides drives forward, the same front as the tracking wheels (24 in bot wiring 2026-12-19)
+#define LEFT_DRIVE_WHEEL_PORTS {7, -8, -9, -10}
+#define RIGHT_DRIVE_WHEEL_PORTS {1, -2, 3, 4}
 
 // drive motor ports for the X and H drives (RobotDrive in config/robotDrive.hpp picks which drive the link configures)
 // negative = reversed. set the signs so positive voltage drives each group its positive way (mpc/drivetrain.hpp):
@@ -72,7 +72,7 @@ constexpr double TRACK_WIDTH = 11.56; // drive wheel track width (in), also used
 #else
 constexpr double DRIVE_WHEEL_DIAMETER_INCHES = 3.25;
 constexpr double DRIVE_GEAR_RATIO = 450.0/600.0; // 450 rpm wheel / 600 rpm cartridge
-constexpr double TRACK_WIDTH = 11.56; // drive wheel track width (in), also used by the Nano's MPC, mean of 6 spin fits from the drive IMEs, 11.46 to 11.65 (15 in bot 2026-12-14)
+constexpr double TRACK_WIDTH = 11.60; // drive wheel track width (in), also used by the Nano's MPC, mean of 2 spin fits from the drive IMEs, 11.59 and 11.61 (24 in bot 2026-12-19)
 #endif
 
 /* - - - - - - - - - - - - - - [DRIVE] - - - - - - - - - - - - - - */

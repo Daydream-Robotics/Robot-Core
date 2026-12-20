@@ -24,16 +24,16 @@ constexpr double PERPENDICULAR_TRACKING_WHEEL_OFFSET = 4.43; // positive is behi
 #else
 // tracking wheel ports, negative = reversed. set the signs so the parallel wheel counts up driving forward (+Y at
 // heading 0) and the perpendicular wheel counts up moving right (+X at heading 0)
-constexpr int PARALLEL_TRACKING_WHEEL_PORT = 6; // the wheel that rolls when the robot drives forward
-constexpr int PERPENDICULAR_TRACKING_WHEEL_PORT = -5; // the wheel that rolls when the robot moves sideways
+constexpr int PARALLEL_TRACKING_WHEEL_PORT = 5; // the wheel that rolls when the robot drives forward (24 in bot 2026-12-19, sign checked with tune wheels)
+constexpr int PERPENDICULAR_TRACKING_WHEEL_PORT = -19; // the wheel that rolls when the robot moves sideways (24 in bot 2026-12-19, sign checked with tune wheels, the first spin fit put it in front with 19)
 // diameter of tracking wheels in inches
-constexpr double PARALLEL_TRACKING_WHEEL_DIAMETER = 2.0086; // rolling forward, new wheel, 3 forward pushes along 96 in read 96.39 in at 2.0167 (15 in bot 2026-12-14)
-constexpr double PARALLEL_TRACKING_WHEEL_DIAMETER_BACK = 1.9840; // rolling backward, pushes read 0.94% more backward than forward, 3 tracking_repeat runs at 1.9820 read +0.10, -0.47, -0.54 in off the closure, mean 0.10% of the back travel too far forward (15 in bot 2026-12-14)
+constexpr double PARALLEL_TRACKING_WHEEL_DIAMETER = 1.9704; // rolling forward, 2 forward pushes along 76 in read 77.18 and 77.77 in at 2.0086 (24 in bot 2026-12-19)
+constexpr double PARALLEL_TRACKING_WHEEL_DIAMETER_BACK = 1.9724; // rolling backward, 2 backward pushes along 76 in read 76.46 and 76.96 in at 1.9840 giving 1.9656, then 3 tracking_repeat runs at 1.9656 read the back travel 0.22%, 0.40%, 0.41% short, mean 0.34% (24 in bot 2026-12-19)
 constexpr double PERPENDICULAR_TRACKING_WHEEL_DIAMETER = 2.0104; // 2 sideways pushes along 96 in read 97.54 in at 2.0425 (15 in bot 2026-12-14)
 
 // distance from tracking center to wheels
-constexpr double PARALLEL_TRACKING_WHEEL_OFFSET = -0.15; // positive is to the right of tracking center, spin fit (CW -0.02, CCW -0.28, 15 in bot 2026-12-14)
-constexpr double PERPENDICULAR_TRACKING_WHEEL_OFFSET = 4.43; // positive is behind tracking center, spin fit (CW 4.21, CCW 4.66, 15 in bot 2026-12-14)
+constexpr double PARALLEL_TRACKING_WHEEL_OFFSET = 0.36; // positive is to the right of tracking center, mean of 2 spin fits (CW 0.51 and 0.61, CCW 0.14 and 0.16, ruler 1.1, 24 in bot 2026-12-19)
+constexpr double PERPENDICULAR_TRACKING_WHEEL_OFFSET = 5.45; // positive is behind tracking center, mean of 2 spin fits (5.39 and 5.51, ruler 4.0, 24 in bot 2026-12-19)
 #endif
 
 /* - - - - - - - - - - - - - - [NANO IMU] - - - - - - - - - - - - - - */
@@ -46,7 +46,7 @@ constexpr double NANO_IMU_HISTORY_SEC = 1.0; // how far back headingIncrement() 
 constexpr double NANO_IMU_HEADING_SCALE = 1.00396; // each heading change is multiplied by this, true turn / IMU turn from imu_turns (13 turns CW 1.00412, 12 turns CCW 1.00381, 15 in bot 2026-12-13)
 constexpr const char* NANO_IMU_I2C_DEVICE = "/dev/i2c-1"; // I2C bus the BNO085 is on, header pins 3 and 5 on the Jetson Nano
 #else
-constexpr double NANO_IMU_HEADING_SCALE = 1.00396; // each heading change is multiplied by this, true turn / IMU turn from imu_turns (13 turns CW 1.00412, 12 turns CCW 1.00381, 15 in bot 2026-12-13)
+constexpr double NANO_IMU_HEADING_SCALE = 1.0010; // each heading change is multiplied by this, true turn / IMU turn from imu_turns (5 turns CW 1.00144, 5 turns CCW 1.00056, 24 in bot 2026-12-19)
 constexpr const char* NANO_IMU_I2C_DEVICE = "/dev/i2c-7"; // I2C bus the BNO085 is on, header pins 3 and 5 on the Orin Nano dev kit, check with sudo i2cdetect -y -r 7
 #endif
 
@@ -69,7 +69,11 @@ constexpr int NANO_IMU_RESET_SETTLE_MS = 50; // wait after sending the soft rese
 // starting values from the EKF design doc, tune with robot logs (jetson-nano/src/localization/ekf/odomEkf.cpp)
 
 // process noise, how fast the velocities can change between cycles
+#if defined(ROBOT_15IN)
 constexpr double ODOM_EKF_ACCEL_SIGMA = 600.0; // linear acceleration std dev (in/s^2)
+#else
+constexpr double ODOM_EKF_ACCEL_SIGMA = 3000.0; // linear acceleration std dev (in/s^2), at 600 the 24 in bot's sideways slides in sharp_curves' tight turns broke the row gate, 77 perpendicular wheel rows were rejected and the run ended about 12 in left of where main_ekf_ put it. replayed at 1500 / 3000 / 6000 it rejected 21 / 1 / 0 and ended 3.6 / 12.9 / 14.4 in left (2026-12-19)
+#endif
 constexpr double ODOM_EKF_ANG_ACCEL_SIGMA = 200.0; // angular acceleration std dev (rad/s^2)
 constexpr double ODOM_EKF_OMEGA_DECAY_SEC = 0.1; // time constant omega decays toward 0 with when no accepted row depended on it the cycle before (s)
 constexpr double ODOM_EKF_MAX_DT = 0.1; // longer gap between cycles or since last step is a link stall (s), velocity uncertainty is reopened
@@ -86,14 +90,14 @@ constexpr double ODOM_EKF_IMU_NOISE_DENSITY = 2.62901e-5; // IMU increment noise
 constexpr double ODOM_EKF_IMU_BIAS_SIGMA = 4.23439e-6; // IMU heading drift (rad/s), heading sigma += this * dt, imu_still Allan deviation bottom at 41 s (15 in bot 2026-12-14)
 #else
 // measurement noise per row, sigma = SIGMA_PER_IN * |ds| + FLOOR (+ IME turn term)
-constexpr double ODOM_EKF_TRACKING_SIGMA_PER_IN = 0.026; // tracking wheel error per inch of travel, rms of 3 tracking_repeat fits 0.0045, 0.0289, 0.0337 with the split forward and back diameters (15 in bot 2026-12-14)
-constexpr double ODOM_EKF_TRACKING_SIGMA_FLOOR = 0.001; // tracking wheel error when still (in), rms of 3 tracking_repeat fits 0.00072, 0.00094, 0.00132 (15 in bot 2026-12-14)
-constexpr double ODOM_EKF_IME_SIGMA_PER_IN = 0.077; // drive IME error per inch of travel, drive wheels slip, ime_slip fit (15 in bot 2026-12-14)
-constexpr double ODOM_EKF_IME_SIGMA_PER_OMEGA = 0.001; // extra IME error per rad/s of turn rate (in), wheel scrub in turns, ime_slip fit 0 kept small (15 in bot 2026-12-14)
-constexpr double ODOM_EKF_IME_SIGMA_FLOOR = 0.0031; // drive IME error when still (in), ime_slip fit (15 in bot 2026-12-14)
-constexpr double ODOM_EKF_IME_SIGMA_PER_ACCEL = 7.2e-5; // extra IME error per in/s^2 of forward acceleration (in), ime_slip fit (15 in bot 2026-12-14)
-constexpr double ODOM_EKF_IMU_NOISE_DENSITY = 2.62901e-5; // IMU increment noise (rad/sqrt(s)), heading sigma = this * sqrt(dt), imu_still 718 s still (15 in bot 2026-12-14)
-constexpr double ODOM_EKF_IMU_BIAS_SIGMA = 4.23439e-6; // IMU heading drift (rad/s), heading sigma += this * dt, imu_still Allan deviation bottom at 41 s (15 in bot 2026-12-14)
+constexpr double ODOM_EKF_TRACKING_SIGMA_PER_IN = 0.022; // tracking wheel error per inch of travel, 3 tracking_repeat fits 0.045, 0.083, 0.085 at back diameter 1.9656 were mostly the back bias, with it removed the closures are +0.37, -0.17, -0.21 in, rms 0.018 scaled by sqrt(3/2) for the fitted bias (24 in bot 2026-12-19)
+constexpr double ODOM_EKF_TRACKING_SIGMA_FLOOR = 0.0004; // tracking wheel error when still (in), 3 tracking_repeat fits 0.000397, 0.000396, 0.000397, the encoder step 0.00138 / sqrt(12) (24 in bot 2026-12-19)
+constexpr double ODOM_EKF_IME_SIGMA_PER_IN = 0.0994; // drive IME error per inch of travel, drive wheels slip, ime_slip fit (24 in bot 2026-12-19)
+constexpr double ODOM_EKF_IME_SIGMA_PER_OMEGA = 0.001; // extra IME error per rad/s of turn rate (in), wheel scrub in turns, ime_slip fit 0 kept small (24 in bot 2026-12-19)
+constexpr double ODOM_EKF_IME_SIGMA_FLOOR = 0.0026; // drive IME error when still (in), ime_slip fit 0.00262 (24 in bot 2026-12-19)
+constexpr double ODOM_EKF_IME_SIGMA_PER_ACCEL = 1.82e-5; // extra IME error per in/s^2 of forward acceleration (in), ime_slip fit (24 in bot 2026-12-19)
+constexpr double ODOM_EKF_IMU_NOISE_DENSITY = 3.69401e-5; // IMU increment noise (rad/sqrt(s)), heading sigma = this * sqrt(dt), imu_still 617 s still (24 in bot 2026-12-19)
+constexpr double ODOM_EKF_IMU_BIAS_SIGMA = 3.80038e-6; // IMU heading drift (rad/s), heading sigma += this * dt, imu_still Allan deviation bottom at 41 s (24 in bot 2026-12-19)
 #endif
 
 // per-row outlier gate on nu^2 / S, chi-squared 1 DOF at 99%
