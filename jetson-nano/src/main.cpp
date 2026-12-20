@@ -2,6 +2,7 @@
 #include <chrono>
 #include <iostream>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "autonomous/autonomous.hpp"
@@ -23,13 +24,19 @@
 
 int main() {
     // link and path file settings are in config/constants/nanoConstants.hpp
-    Pose startPose{0.0, 0.0, 0.0};
-    std::vector<PathFlag> pathFlags;
-    const std::vector<ALS_Path> paths = Path::buildAllPathsFromJerryIO(NANO_PATH_FILE, startPose, pathFlags);
-    if (paths.empty()) {
+    // the path file is written for red, blue's copy is rotated 180 deg about the field center
+    Autonomous::AllianceAuton red;
+    red.paths = Path::buildAllPathsFromJerryIO(NANO_PATH_FILE, red.startPose, red.flags);
+    red.routine = autonRoutine(packets::Alliance::RED);
+    if (red.paths.empty()) {
         std::cerr << "No paths loaded from " << NANO_PATH_FILE << "\n";
         return 1;
     }
+    Autonomous::AllianceAuton blue;
+    blue.paths = Path::buildAllPathsFromJerryIO(NANO_PATH_FILE, blue.startPose, blue.flags, true);
+    blue.routine = autonRoutine(packets::Alliance::BLUE);
+    const Pose redStart = red.startPose;
+    const Pose blueStart = blue.startPose;
 
     const SerialProtocol::Transport transport = NANO_LINK_USE_USB ? SerialProtocol::Transport::USB : SerialProtocol::Transport::RS485;
     SerialLink link(NANO_LINK_DEVICE, NANO_LINK_BAUD, NANO_DE_GPIO, packets::buildLinkConfig(), transport);
@@ -57,9 +64,10 @@ int main() {
     // runs the tuning routine armed on the brain's screen
     TuningRunner tuning(link, ekfLoop, imu);
 
-    // runs autonRoutine() (src/autonomous/routine.cpp), reseeds main_ekf_ at the start pose when each auton starts,
-    // or runs an armed tuning routine instead. the BNO085's heading change is only read by step::measureTrackWidth()
-    Autonomous autonomous(pathFollower, mechanisms, link, paths, pathFlags, autonRoutine(), ekfLoop.resetCallback(),
+    // runs autonRoutine() (src/autonomous/routine.cpp) for the alliance on the brain's screen, reseeds main_ekf_ at that
+    // alliance's start pose when each auton starts, or runs an armed tuning routine instead. the BNO085's heading
+    // change is only read by step::measureTrackWidth()
+    Autonomous autonomous(pathFollower, mechanisms, link, std::move(red), std::move(blue), ekfLoop.resetCallback(),
                           [&imu, chain = HeadingSource::Chain{}](int64_t t0Us, int64_t t1Us) mutable {
                               return imu.headingIncrement(t0Us, t1Us, chain);
                           },
@@ -80,12 +88,13 @@ int main() {
     });
 
     // the brain's screen shows whether the IMU started, whether main_ekf_ has a pose, whether the LiDAR is active,
-    // its pose and whether that's on the start pose. startPose is copied, it doesn't change after the paths load
-    link.setStatusSource([&ekfLoop, &lidar, &imuTriesDone, startPose] {
-        return ekfLoop.brainStatus(imuTriesDone, lidar.statusFlags(), lidar.activePose(), startPose);
+    // its pose and whether that's on the start pose of the alliance picked on the brain's screen
+    link.setStatusSource([&ekfLoop, &lidar, &imuTriesDone, &link, redStart, blueStart] {
+        const bool isBlue = link.alliance() == packets::Alliance::BLUE;
+        return ekfLoop.brainStatus(imuTriesDone, lidar.statusFlags(), lidar.activePose(), isBlue ? blueStart : redStart);
     });
 
-    ekfLoop.start(startPose); // main_ekf_ at the auton's first pose
+    ekfLoop.start(redStart); // main_ekf_ at red's first pose, each auton start reseeds it at its alliance's
     lidar.start(); // drivers and registration thread, prints whether it's on and why not
 
     autonomous.run();

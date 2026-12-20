@@ -321,6 +321,15 @@ public:
     void setTuningId(uint8_t id);
 
     /**
+     * @brief Sets the alliance sent to the Nano in every state, the Nano picks the red or blue routine with it.
+     *
+     * Safe to call from any task.
+     *
+     * @param alliance Alliance picked on the screen.
+     */
+    void setAlliance(packets::Alliance alliance);
+
+    /**
      * @brief what the brain has heard from the Nano: when the last frame and status came, and the last status
      *
      * safe to call from any task
@@ -401,6 +410,13 @@ public:
      * @return std::optional<Sample> the Sample, or std::nullopt before the first one
      */
     std::optional<Sample> latestSample() const;
+
+    /**
+     * @brief The alliance picked on the brain's screen, from the latest state.
+     *
+     * @return packets::Alliance BLUE if the latest state says blue, RED otherwise or before the first state.
+     */
+    packets::Alliance alliance() const;
 
     /**
      * @brief takes the commands sent since the last call, oldest first. keeps at most SENT_COMMANDS_MAX, dropping
@@ -580,6 +596,7 @@ private:
     std::atomic<bool> m_nanoControl{true}; ///< the Nano drives the motors and pneumatics. see setNanoControl()
     std::atomic<int8_t> m_clawLimitOut{-1}; ///< 1 if the claw has the out current limit from a command, 0 the normal one, -1 not set since the Nano took control
     std::atomic<uint8_t> m_tuningId{0}; ///< StateFixed::tuningId. see setTuningId()
+    std::atomic<uint8_t> m_alliance{0}; ///< StateFixed::alliance. see setAlliance()
 
     pros::Mutex m_logMutex; ///< guards the log queue
     std::array<LogEntry, LOG_QUEUE_SIZE> m_logQueue; ///< ring buffer of queued lines
@@ -679,6 +696,7 @@ private:
     uint16_t m_cmdSeq = 0; ///< cmdSeq of the last command sent. writer only
 
     std::atomic<uint8_t> m_brainConfigId{0}; ///< StateFixed::configId of the latest state
+    std::atomic<uint8_t> m_brainAlliance{0}; ///< StateFixed::alliance of the latest state
     bool m_brainBooted = false; ///< status::BOOTED of the latest state. reader thread only
     std::atomic<uint8_t> m_brainRequestId{0}; ///< StateFixed::lastRequestId of the latest state
     std::atomic<uint16_t> m_ackStateSeq{0}; ///< newest stateSeq recorded, sent as COMMAND::ackStateSeq

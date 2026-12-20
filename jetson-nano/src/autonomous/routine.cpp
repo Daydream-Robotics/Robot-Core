@@ -29,13 +29,21 @@
 //
 // for the track width test make the routine only step::measureTrackWidth(10) and read the result on the Nano's stderr
 // an empty list runs every path in the path file in order
-std::vector<AutonStep> autonRoutine() {
+//
+// write the routine for red. forAlliance() rotates it for blue and the paths load rotated for blue
+#if defined(ROBOT_15IN)
+std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
+    // the 15 in bot runs every path in the path file in order
+    return forAlliance({}, alliance);
+}
+#else
+std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
     using ClawDirection = Mechanisms::ClawDirection;
     // cascade heights with this many pins already on each goal
     constexpr auto lowerGoal = [](int pinsBelow) { return AUTON_CASCADE_LOWER_GOAL_DEG + pinsBelow * AUTON_CASCADE_STACK_DEG; };
     constexpr auto upperGoal = [](int pinsBelow) { return AUTON_CASCADE_UPPER_GOAL_DEG + pinsBelow * AUTON_CASCADE_STACK_DEG; };
     // the claw pulls in at CLAW_IDLE_MV except while it spins out to let go or open
-    return {
+    return forAlliance({
         // start with the back toggle mech in the field toggle and a pin in the claw
         step::claw(ClawDirection::IdleIn),
         step::toggleFor(true, AUTON_TOGGLE_SPIN_MS, true),
@@ -179,5 +187,6 @@ std::vector<AutonStep> autonRoutine() {
         step::claw(ClawDirection::IdleIn),
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false),
         step::path(6),
-    };
+    }, alliance);
 }
+#endif

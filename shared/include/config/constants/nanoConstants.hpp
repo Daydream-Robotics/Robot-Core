@@ -48,3 +48,9 @@ constexpr int NANO_STATUS_IMU_LCD_LINE = 3; // brain screen line for the IMU sta
 constexpr int NANO_STATUS_LIDAR_ACTIVE_MS = 1000; // the LiDAR shows active while a frame passed every gate within this (ms)
 constexpr double NANO_STATUS_START_TOLERANCE_IN = 1.0; // READY FOR AUTON needs the LiDAR's pose within this of the start pose (in)
 constexpr double NANO_STATUS_START_TOLERANCE_RAD = 0.0349; // and its heading within this (rad), about 2 deg
+
+// red or blue button on the brain's screen (v5-brain/src/link/allianceSelector.cpp), on top of the status lines on the right
+constexpr int ALLIANCE_SELECTOR_WIDTH_PX = 110; // button width (px), the screen is 480 wide
+constexpr int ALLIANCE_SELECTOR_HEIGHT_PX = 50; // button height (px), the screen is 240 tall
+constexpr int ALLIANCE_SELECTOR_X_PX = -6; // button offset from the screen's right edge (px), negative moves it left
+constexpr int ALLIANCE_SELECTOR_Y_PX = 10; // button offset from the screen's vertical middle (px), positive moves it down

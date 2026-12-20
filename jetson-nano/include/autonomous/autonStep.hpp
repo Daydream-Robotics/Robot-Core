@@ -1,9 +1,11 @@
 #pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <vector>
 
 #include "autonomous/mechanisms.hpp"
+#include "protocol/packets.hpp"
 
 /**
  * @struct AutonStep
@@ -279,8 +281,35 @@ inline AutonStep measureTrackWidth(int turns) {
 }
 
 /**
+ * @brief Turns steps written for red into the alliance's steps. For blue it rotates them 180 deg about the field
+ * center, docs/FIELD_FRAME.md: STRAIGHT_ABSOLUTE points go to (-x, -y) and TURN headings get +180. Turns by an
+ * angle, straights by a distance and path indexes stay the same, the paths are rotated when they load.
+ *
+ * @param redSteps Steps as written for red.
+ * @param alliance Alliance they run on.
+ * @return std::vector<AutonStep> The steps for that alliance, redSteps unchanged for red.
+ */
+inline std::vector<AutonStep> forAlliance(std::vector<AutonStep> redSteps, packets::Alliance alliance) {
+    // if it's red the steps run as written
+    if (alliance != packets::Alliance::BLUE) {
+        return redSteps;
+    }
+    for (AutonStep& s : redSteps) {
+        if (s.type == AutonStep::Type::STRAIGHT_ABSOLUTE) {
+            s.targetX = -s.targetX;
+            s.targetY = -s.targetY;
+        }
+        else if (s.type == AutonStep::Type::TURN) {
+            s.value = std::fmod(s.value + 180.0, 360.0);
+        }
+    }
+    return redSteps;
+}
+
+/**
  * @brief The routine every autonomous runs, in jetson-nano/src/autonomous/routine.cpp.
  *
+ * @param alliance Alliance picked on the brain's screen, the routine is written for red and forAlliance() turns it.
  * @return std::vector<AutonStep> The steps in order. If it's empty every path in the path file runs in order.
  */
-std::vector<AutonStep> autonRoutine();
+std::vector<AutonStep> autonRoutine(packets::Alliance alliance);
