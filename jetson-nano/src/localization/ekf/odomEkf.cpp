@@ -408,9 +408,13 @@ OdomEkf::Measurement OdomEkf::buildMeasurement(const OdomInputs& in) const {
     }
 
     // perpendicular wheel: dt * (vX - offset * omega), offset positive behind
+    // it can miss the robot's slide in turns, so its error also grows with the sideways accel |vY * omega|, which
+    // widens the sideways step the full EKF gets and lets LiDAR correct the slide instead of failing the gate
     if (in.perpValid) {
         const double hOmega = -dt * PERPENDICULAR_TRACKING_WHEEL_OFFSET;
-        const double sigma = ODOM_EKF_TRACKING_SIGMA_PER_IN * std::abs(in.dsPerp) + ODOM_EKF_TRACKING_SIGMA_FLOOR;
+        const double latAccel = std::abs(m_s[4] * m_s[5]);
+        const double sigma = ODOM_EKF_TRACKING_SIGMA_PER_IN * std::abs(in.dsPerp) + ODOM_EKF_TRACKING_SIGMA_FLOOR
+                           + ODOM_EKF_PERP_SIGMA_PER_LAT_ACCEL * latAccel * dt;
         addRow(in.dsPerp, Measurement::PERP, dt, 0.0, hOmega, sigma);
     }
 
