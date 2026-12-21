@@ -4,69 +4,82 @@
 
 #include <cstddef>
 
-// the #else of each ROBOT_15IN block holds the 24 in bot's values, not tuned yet: the 15 in bot's values unless noted, so their comments describe the 15 in bot's measurements
+// the #else of each ROBOT_15IN block holds the 24 in bot's values
 
 /* - - - - - - - - - - - - - - [ODOMETRY] - - - - - - - - - - - - - - */
 
 #if defined(ROBOT_15IN)
-// tracking wheel ports, negative = reversed. set the signs so the parallel wheel counts up driving forward (+Y at
-// heading 0) and the perpendicular wheel counts up moving right (+X at heading 0)
-constexpr int PARALLEL_TRACKING_WHEEL_PORT = 6; // the wheel that rolls when the robot drives forward
-constexpr int PERPENDICULAR_TRACKING_WHEEL_PORT = -5; // the wheel that rolls when the robot moves sideways
-// diameter of tracking wheels in inches
-constexpr double PARALLEL_TRACKING_WHEEL_DIAMETER = 2.0086; // rolling forward, new wheel, 3 forward pushes along 96 in read 96.39 in at 2.0167 (15 in bot 2026-12-14)
-constexpr double PARALLEL_TRACKING_WHEEL_DIAMETER_BACK = 1.9840; // rolling backward, pushes read 0.94% more backward than forward, 3 tracking_repeat runs at 1.9820 read +0.10, -0.47, -0.54 in off the closure, mean 0.10% of the back travel too far forward (15 in bot 2026-12-14)
-constexpr double PERPENDICULAR_TRACKING_WHEEL_DIAMETER = 2.0104; // 2 sideways pushes along 96 in read 97.54 in at 2.0425 (15 in bot 2026-12-14)
-
-// distance from tracking center to wheels
-constexpr double PARALLEL_TRACKING_WHEEL_OFFSET = -0.15; // positive is to the right of tracking center, spin fit (CW -0.02, CCW -0.28, 15 in bot 2026-12-14)
-constexpr double PERPENDICULAR_TRACKING_WHEEL_OFFSET = 4.43; // positive is behind tracking center, spin fit (CW 4.21, CCW 4.66, 15 in bot 2026-12-14)
+// MCL distance sensors
+constexpr int FRONT_DISTANCE_PORT = 22;
+constexpr int LEFT_DISTANCE_PORT = 22;
+constexpr int BACK_DISTANCE_PORT = 22;
+constexpr int RIGHT_DISTANCE_PORT = 22;
 #else
-// tracking wheel ports, negative = reversed. set the signs so the parallel wheel counts up driving forward (+Y at
+// MCL distance sensors
+constexpr int FRONT_DISTANCE_PORT = 22;
+constexpr int LEFT_DISTANCE_PORT = 22;
+constexpr int BACK_DISTANCE_PORT = 22;
+constexpr int RIGHT_DISTANCE_PORT = 22;
+#endif
+
+#if defined(ROBOT_15IN)
+// tracking wheel ports, negative = reversed, set the signs so the parallel wheel counts up driving forward (+Y at
 // heading 0) and the perpendicular wheel counts up moving right (+X at heading 0)
 constexpr int PARALLEL_TRACKING_WHEEL_PORT = 6; // the wheel that rolls when the robot drives forward
 constexpr int PERPENDICULAR_TRACKING_WHEEL_PORT = -5; // the wheel that rolls when the robot moves sideways
 // diameter of tracking wheels in inches
-constexpr double PARALLEL_TRACKING_WHEEL_DIAMETER = 2.0086; // rolling forward, new wheel, 3 forward pushes along 96 in read 96.39 in at 2.0167 (15 in bot 2026-12-14)
-constexpr double PARALLEL_TRACKING_WHEEL_DIAMETER_BACK = 1.9840; // rolling backward, pushes read 0.94% more backward than forward, 3 tracking_repeat runs at 1.9820 read +0.10, -0.47, -0.54 in off the closure, mean 0.10% of the back travel too far forward (15 in bot 2026-12-14)
-constexpr double PERPENDICULAR_TRACKING_WHEEL_DIAMETER = 2.0104; // 2 sideways pushes along 96 in read 97.54 in at 2.0425 (15 in bot 2026-12-14)
+constexpr double PARALLEL_TRACKING_WHEEL_DIAMETER = 2.0086; // rolling forward
+constexpr double PARALLEL_TRACKING_WHEEL_DIAMETER_BACK = 1.9840; // rolling backward
+constexpr double PERPENDICULAR_TRACKING_WHEEL_DIAMETER = 2.0104;
 
 // distance from tracking center to wheels
-constexpr double PARALLEL_TRACKING_WHEEL_OFFSET = -0.15; // positive is to the right of tracking center, spin fit (CW -0.02, CCW -0.28, 15 in bot 2026-12-14)
-constexpr double PERPENDICULAR_TRACKING_WHEEL_OFFSET = 4.43; // positive is behind tracking center, spin fit (CW 4.21, CCW 4.66, 15 in bot 2026-12-14)
+constexpr double PARALLEL_TRACKING_WHEEL_OFFSET = -0.15; // positive is to the right of tracking center
+constexpr double PERPENDICULAR_TRACKING_WHEEL_OFFSET = 4.43; // positive is behind tracking center
+#else
+// tracking wheel ports, negative = reversed, set the signs so the parallel wheel counts up driving forward (+Y at
+// heading 0) and the perpendicular wheel counts up moving right (+X at heading 0)
+constexpr int PARALLEL_TRACKING_WHEEL_PORT = 6; // the wheel that rolls when the robot drives forward
+constexpr int PERPENDICULAR_TRACKING_WHEEL_PORT = -5; // the wheel that rolls when the robot moves sideways
+// diameter of tracking wheels in inches
+constexpr double PARALLEL_TRACKING_WHEEL_DIAMETER = 2.0086; // rolling forward
+constexpr double PARALLEL_TRACKING_WHEEL_DIAMETER_BACK = 1.9840; // rolling backward
+constexpr double PERPENDICULAR_TRACKING_WHEEL_DIAMETER = 2.0104;
+
+// distance from tracking center to wheels
+constexpr double PARALLEL_TRACKING_WHEEL_OFFSET = -0.15; // positive is to the right of tracking center
+constexpr double PERPENDICULAR_TRACKING_WHEEL_OFFSET = 4.43; // positive is behind tracking center
 #endif
 
 /* - - - - - - - - - - - - - - [NANO IMU] - - - - - - - - - - - - - - */
-// BNO085 on the Nano's I2C bus (jetson-nano/src/localization/imu/bno085.cpp)
+// BNO085 on the Nano's I2C bus
 
 constexpr int NANO_IMU_RATE_HZ = 100; // game rotation vector report rate requested from the chip (Hz)
 constexpr double NANO_IMU_HISTORY_SEC = 1.0; // how far back headingIncrement() can look (s)
 
 #if defined(ROBOT_15IN)
-constexpr double NANO_IMU_HEADING_SCALE = 1.00396; // each heading change is multiplied by this, true turn / IMU turn from imu_turns (13 turns CW 1.00412, 12 turns CCW 1.00381, 15 in bot 2026-12-13)
+constexpr double NANO_IMU_HEADING_SCALE = 1.00396; // the robot's true turn over the turn the IMU reports
 constexpr const char* NANO_IMU_I2C_DEVICE = "/dev/i2c-1"; // I2C bus the BNO085 is on, header pins 3 and 5 on the Jetson Nano
 #else
-constexpr double NANO_IMU_HEADING_SCALE = 1.00396; // each heading change is multiplied by this, true turn / IMU turn from imu_turns (13 turns CW 1.00412, 12 turns CCW 1.00381, 15 in bot 2026-12-13)
+constexpr double NANO_IMU_HEADING_SCALE = 1.00396; // the robot's true turn over the turn the IMU reports, from imu_turns
 constexpr const char* NANO_IMU_I2C_DEVICE = "/dev/i2c-7"; // I2C bus the BNO085 is on, header pins 3 and 5 on the Orin Nano dev kit, check with sudo i2cdetect -y -r 7
 #endif
 
 constexpr int NANO_IMU_MAX_READ_ERRORS = 10; // consecutive read errors before recover()
 constexpr int NANO_IMU_RESET_ATTEMPTS = 3; // chip resets tried in a row by recover() before giving up until the next error streak
-constexpr int NANO_IMU_POLL_HZ = 400; // how often the read thread checks for a packet, sample times are good to about half of 1 / this
+constexpr int NANO_IMU_POLL_HZ = 400; // how often the read thread checks for a packet
 constexpr int NANO_IMU_REPORT_TIMEOUT_MS = 200; // no heading report for this long means the chip is stuck, so recover()
 constexpr std::size_t NANO_IMU_SYNC_WINDOW = 100; // heading reports the clock sync fits over, 1 s at 100 Hz
-constexpr std::size_t NANO_IMU_SYNC_MIN_SAMPLES = 10; // reports before the clock sync is used, until then each report keeps its poll-period guess, held to at most its read time
-constexpr int NANO_IMU_MAX_EXTRAPOLATE_US = 15000; // minimum extrapolation window past the newest sample (us), thetaAt() scales it up for a slower rateHz or pollHz
-constexpr double NANO_IMU_MIN_EXTRAPOLATE_SPAN = 0.5; // shortest span thetaAt() takes the extrapolation rate over, in report periods. closer samples would multiply a tiny step many times
+constexpr std::size_t NANO_IMU_SYNC_MIN_SAMPLES = 10; // reports before the clock sync is used
+constexpr int NANO_IMU_MAX_EXTRAPOLATE_US = 15000; // minimum extrapolation window past the newest sample (us)
+constexpr double NANO_IMU_MIN_EXTRAPOLATE_SPAN = 0.5; // shortest span thetaAt() takes the extrapolation rate over, in report periods
 constexpr unsigned NANO_IMU_ACCURACY_TRUSTED = 2; // report accuracy needed for valid data (0 unreliable, 1 low, 2 medium, 3 high)
 constexpr bool NANO_IMU_SAVE_CALIBRATION = true; // save the chip's calibration to its own flash once it's trusted
 constexpr int NANO_IMU_SAVE_ATTEMPTS = 3; // calibration saves tried per run before giving up
 constexpr int NANO_IMU_SAVE_RETRY_S = 10; // wait between calibration save attempts (s)
 constexpr int NANO_IMU_DRAIN_MAX_PACKETS = 32; // most queued packets read and dropped before a soft reset
-constexpr int NANO_IMU_RESET_SETTLE_MS = 50; // wait after sending the soft reset before looking for its reset complete (ms), the first boot's reset complete answered the wait before the reset ran and the calibration setup and save then failed (2026-12-15)
+constexpr int NANO_IMU_RESET_SETTLE_MS = 50; // wait after sending the soft reset before looking for its reset complete (ms)
 
 /* - - - - - - - - - - - - - - [ODOM EKF] - - - - - - - - - - - - - - */
-// starting values from the EKF design doc, tune with robot logs (jetson-nano/src/localization/ekf/odomEkf.cpp)
 
 // process noise, how fast the velocities can change between cycles
 constexpr double ODOM_EKF_ACCEL_SIGMA = 600.0; // linear acceleration std dev (in/s^2)
@@ -76,40 +89,39 @@ constexpr double ODOM_EKF_MAX_DT = 0.1; // longer gap between cycles or since la
 
 #if defined(ROBOT_15IN)
 // measurement noise per row, sigma = SIGMA_PER_IN * |ds| + FLOOR (+ IME turn term)
-constexpr double ODOM_EKF_TRACKING_SIGMA_PER_IN = 0.026; // tracking wheel error per inch of travel, rms of 3 tracking_repeat fits 0.0045, 0.0289, 0.0337 with the split forward and back diameters (15 in bot 2026-12-14)
-constexpr double ODOM_EKF_TRACKING_SIGMA_FLOOR = 0.001; // tracking wheel error when still (in), rms of 3 tracking_repeat fits 0.00072, 0.00094, 0.00132 (15 in bot 2026-12-14)
-constexpr double ODOM_EKF_IME_SIGMA_PER_IN = 0.077; // drive IME error per inch of travel, drive wheels slip, ime_slip fit (15 in bot 2026-12-14)
-constexpr double ODOM_EKF_IME_SIGMA_PER_OMEGA = 0.001; // extra IME error per rad/s of turn rate (in), wheel scrub in turns, ime_slip fit 0 kept small (15 in bot 2026-12-14)
-constexpr double ODOM_EKF_IME_SIGMA_FLOOR = 0.0031; // drive IME error when still (in), ime_slip fit (15 in bot 2026-12-14)
-constexpr double ODOM_EKF_IME_SIGMA_PER_ACCEL = 7.2e-5; // extra IME error per in/s^2 of forward acceleration (in), ime_slip fit (15 in bot 2026-12-14)
-constexpr double ODOM_EKF_IMU_NOISE_DENSITY = 2.62901e-5; // IMU increment noise (rad/sqrt(s)), heading sigma = this * sqrt(dt), imu_still 718 s still (15 in bot 2026-12-14)
-constexpr double ODOM_EKF_IMU_BIAS_SIGMA = 4.23439e-6; // IMU heading drift (rad/s), heading sigma += this * dt, imu_still Allan deviation bottom at 41 s (15 in bot 2026-12-14)
+constexpr double ODOM_EKF_TRACKING_SIGMA_PER_IN = 0.026; // tracking wheel error per inch of travel
+constexpr double ODOM_EKF_TRACKING_SIGMA_FLOOR = 0.001; // tracking wheel error when still (in)
+constexpr double ODOM_EKF_IME_SIGMA_PER_IN = 0.077; // drive IME error per inch of travel
+constexpr double ODOM_EKF_IME_SIGMA_PER_OMEGA = 0.001; // extra IME error per rad/s of turn rate (in)
+constexpr double ODOM_EKF_IME_SIGMA_FLOOR = 0.0031; // drive IME error when still (in)
+constexpr double ODOM_EKF_IME_SIGMA_PER_ACCEL = 7.2e-5; // extra IME error per in/s^2 of forward acceleration (in)
+constexpr double ODOM_EKF_IMU_NOISE_DENSITY = 2.62901e-5; // IMU increment noise (rad/sqrt(s))
+constexpr double ODOM_EKF_IMU_BIAS_SIGMA = 4.23439e-6; // IMU heading drift (rad/s)
 #else
 // measurement noise per row, sigma = SIGMA_PER_IN * |ds| + FLOOR (+ IME turn term)
-constexpr double ODOM_EKF_TRACKING_SIGMA_PER_IN = 0.026; // tracking wheel error per inch of travel, rms of 3 tracking_repeat fits 0.0045, 0.0289, 0.0337 with the split forward and back diameters (15 in bot 2026-12-14)
-constexpr double ODOM_EKF_TRACKING_SIGMA_FLOOR = 0.001; // tracking wheel error when still (in), rms of 3 tracking_repeat fits 0.00072, 0.00094, 0.00132 (15 in bot 2026-12-14)
-constexpr double ODOM_EKF_IME_SIGMA_PER_IN = 0.077; // drive IME error per inch of travel, drive wheels slip, ime_slip fit (15 in bot 2026-12-14)
-constexpr double ODOM_EKF_IME_SIGMA_PER_OMEGA = 0.001; // extra IME error per rad/s of turn rate (in), wheel scrub in turns, ime_slip fit 0 kept small (15 in bot 2026-12-14)
-constexpr double ODOM_EKF_IME_SIGMA_FLOOR = 0.0031; // drive IME error when still (in), ime_slip fit (15 in bot 2026-12-14)
-constexpr double ODOM_EKF_IME_SIGMA_PER_ACCEL = 7.2e-5; // extra IME error per in/s^2 of forward acceleration (in), ime_slip fit (15 in bot 2026-12-14)
-constexpr double ODOM_EKF_IMU_NOISE_DENSITY = 2.62901e-5; // IMU increment noise (rad/sqrt(s)), heading sigma = this * sqrt(dt), imu_still 718 s still (15 in bot 2026-12-14)
-constexpr double ODOM_EKF_IMU_BIAS_SIGMA = 4.23439e-6; // IMU heading drift (rad/s), heading sigma += this * dt, imu_still Allan deviation bottom at 41 s (15 in bot 2026-12-14)
+constexpr double ODOM_EKF_TRACKING_SIGMA_PER_IN = 0.026; // tracking wheel error per inch of travel
+constexpr double ODOM_EKF_TRACKING_SIGMA_FLOOR = 0.001; // tracking wheel error when still (in)
+constexpr double ODOM_EKF_IME_SIGMA_PER_IN = 0.077; // drive IME error per inch of travel
+constexpr double ODOM_EKF_IME_SIGMA_PER_OMEGA = 0.001; // extra IME error per rad/s of turn rate (in)
+constexpr double ODOM_EKF_IME_SIGMA_FLOOR = 0.0031; // drive IME error when still (in)
+constexpr double ODOM_EKF_IME_SIGMA_PER_ACCEL = 7.2e-5; // extra IME error per in/s^2 of forward acceleration (in)
+constexpr double ODOM_EKF_IMU_NOISE_DENSITY = 2.62901e-5; // IMU increment noise (rad/sqrt(s))
+constexpr double ODOM_EKF_IMU_BIAS_SIGMA = 4.23439e-6; // IMU heading drift (rad/s)
 #endif
 
 // per-row outlier gate on nu^2 / S, chi-squared 1 DOF at 99%
 constexpr double ODOM_EKF_ROW_GATE = 6.63;
 
 /* - - - - - - - - - - - - - - [ODOM INPUTS] - - - - - - - - - - - - - - */
-// link sample -> OdomInputs (jetson-nano/src/localization/ekf/odomInputs.cpp)
 
 #if defined(ROBOT_15IN)
-// slots in the link config, TODO: confirm against the config the Nano sends the brain
+// slots in the link config
 constexpr int ODOM_LEFT_GROUP = 0; // left drive motor group
 constexpr int ODOM_RIGHT_GROUP = 1; // right drive motor group
 constexpr int ODOM_PAR_WHEEL = 0; // parallel tracking wheel rotation sensor
 constexpr int ODOM_PERP_WHEEL = 1; // perpendicular tracking wheel rotation sensor
 #else
-// slots in the link config, TODO: confirm against the config the Nano sends the brain
+// slots in the link config
 constexpr int ODOM_LEFT_GROUP = 0; // left drive motor group
 constexpr int ODOM_RIGHT_GROUP = 1; // right drive motor group
 constexpr int ODOM_PAR_WHEEL = 0; // parallel tracking wheel rotation sensor

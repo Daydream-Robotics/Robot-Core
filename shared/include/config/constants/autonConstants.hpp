@@ -2,7 +2,7 @@
 
 #include "config/constants/robotSelect.hpp"
 
-// the #else of each ROBOT_15IN block holds the 24 in bot's values, not tuned yet: the 15 in bot's values unless noted, so their comments describe the 15 in bot's measurements
+// the #else of each ROBOT_15IN block holds the 24 in bot's values
 
 /* - - - - - - - - - - - - - - [PATH FOLLOWING] - - - - - - - - - - - - - - */
 constexpr double PATH_SEARCH_AHEAD = 6.0; // in, how far past the last progress the closest-point search looks
