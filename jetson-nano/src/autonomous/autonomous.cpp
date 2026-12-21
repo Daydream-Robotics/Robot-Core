@@ -93,7 +93,9 @@ void Autonomous::clearTimedStops() {
     m_clawStopAt.reset();
 }
 
-bool Autonomous::startMove(const char* name, bool async) {
+bool Autonomous::startMove(const char* name, bool async, bool loose) {
+    // the follower started the move strict, so this comes after it was loaded
+    m_pathFollower.setLoose(loose);
     m_moveActive = true;
     m_moveName = name;
     if (async) {
@@ -159,7 +161,7 @@ bool Autonomous::runStep(const AutonStep& s) {
             const PathFlag flag = index < m_active->flags.size() ? m_active->flags[index] : PathFlag::FORWARDS;
             std::cerr << "Path " << index << " started" << (flag == PathFlag::REVERSE ? " (reverse)" : "") << "\n";
             m_pathFollower.setPath(m_active->paths[index], flag);
-            return startMove("Path", s.async);
+            return startMove("Path", s.async, s.loose);
         }
         case AutonStep::Type::STRAIGHT_RELATIVE:
         case AutonStep::Type::STRAIGHT_ABSOLUTE: {
@@ -197,7 +199,7 @@ bool Autonomous::runStep(const AutonStep& s) {
                 return true;
             }
             std::cerr << what << " started\n";
-            return startMove("Straight", s.async);
+            return startMove("Straight", s.async, s.loose);
         }
         case AutonStep::Type::TURN:
             // if there's no pose yet hold until there is one
@@ -209,7 +211,7 @@ bool Autonomous::runStep(const AutonStep& s) {
                 }
             }
             std::cerr << "Turn to " << s.value << " deg started\n";
-            return startMove("Turn", s.async);
+            return startMove("Turn", s.async, s.loose);
         case AutonStep::Type::TURN_BY:
             // if there's no pose yet hold until there is one
             while (!m_pathFollower.setTurnBy(s.value * RAD_PER_DEG)) {
@@ -220,7 +222,7 @@ bool Autonomous::runStep(const AutonStep& s) {
                 }
             }
             std::cerr << "Turn by " << s.value << " deg started\n";
-            return startMove("Turn", s.async);
+            return startMove("Turn", s.async, s.loose);
         case AutonStep::Type::WAIT_UNTIL_DONE:
             return waitForMove();
         case AutonStep::Type::WAIT_UNTIL_FROM_END:

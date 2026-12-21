@@ -91,9 +91,10 @@ class Autonomous {
          * @brief marks the path, straight or turn just loaded into the follower as running, so tick() steps it
          * @param name what's running, for the log
          * @param async true goes back to the routine right away, false waits until it's done
+         * @param loose true ends it without its settle, PathFollower::setLoose()
          * @returns false if autonomous ended or shutdown was requested first
          */
-        bool startMove(const char* name, bool async);
+        bool startMove(const char* name, bool async, bool loose = false);
 
         /**
          * @brief waits until the running move is done. a short link dropout pauses it

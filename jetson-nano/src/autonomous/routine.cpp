@@ -178,9 +178,12 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         step::wait(AUTON_CLAW_RELEASE_MS),
 
         // back out and take the middle wall cup pin at (-70, -24) from 240 with the claw open, pushing the other two away
-        step::straightAbsolute(-57.16, -14.07, false),
-        step::turnTo(231.7),
-        step::straightAbsolute(-46.03, -5.27, false),
+        // step::loose() moves are ones the next move corrects anyway (back offs before a turn, turns before a straight or
+        // path, setups before a path), they end without the settle. scores, pickups and the setups right before a short
+        // pickup straight stay strict (24 in bot 2026-12-21)
+        step::loose(step::straightAbsolute(-57.16, -14.07, false)),
+        step::loose(step::turnTo(231.7)),
+        step::loose(step::straightAbsolute(-46.03, -5.27, false)),
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false),
         step::path(1),
         step::claw(ClawDirection::In),
@@ -188,10 +191,10 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         step::claw(ClawDirection::IdleIn),
 
         // down the west side and onto the goal at (-47, -24) from 45
-        step::straightAbsolute(-57.62, -17.49, false),
-        step::turnTo(182),
-        step::straightAbsolute(-58.50, -41.98),
-        step::turnBy(-182, true), // turns counterclockwise past 180
+        step::loose(step::straightAbsolute(-57.62, -17.49, false)),
+        step::loose(step::turnTo(182)),
+        step::loose(step::straightAbsolute(-58.50, -41.98)),
+        step::loose(step::turnBy(-182, true)), // turns counterclockwise past 180
         step::waitUntilFromEnd(60.0), // deg left, about 0.4 s before the turn ends
         step::cascadeTo(lowerGoal(1), false),
         step::waitUntilDone(),
@@ -201,9 +204,9 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         step::wait(AUTON_CLAW_RELEASE_MS),
 
         // take the cup pin at (-48, -48) from 200, carry it 4 in south and score it on the same goal from 0
-        step::straightAbsolute(-57.44, -34.26, false),
+        step::loose(step::straightAbsolute(-57.44, -34.26, false)),
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false),
-        step::turnTo(96.8),
+        step::loose(step::turnTo(96.8)),
         step::straightAbsolute(-43.91, -35.89),
         step::turnTo(200),
         // pickups end 2 in, scores 4 in and the matchload 4 in further along their heading than first planned, the
@@ -212,18 +215,18 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         step::claw(ClawDirection::In),
         step::wait(AUTON_CLAW_GRAB_MS),
         step::claw(ClawDirection::IdleIn),
-        step::straightAbsolute(-46.65, -43.41),
+        step::loose(step::straightAbsolute(-46.65, -43.41)),
         step::cascadeTo(lowerGoal(2), false),
-        step::turnTo(358.4),
+        step::loose(step::turnTo(358.4)),
         step::straightAbsolute(-47.02, -30.38),
         step::cascadeTo(lowerGoal(2) - AUTON_CASCADE_SET_DOWN_DEG),
         step::claw(ClawDirection::Out),
         step::wait(AUTON_CLAW_RELEASE_MS),
 
         // take the cup pin at (-24, -24) from 45 and score it on the same goal from 270
-        step::straightAbsolute(-46.82, -37.38, false),
+        step::loose(step::straightAbsolute(-46.82, -37.38, false)),
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false),
-        step::turnTo(263.4),
+        step::loose(step::turnTo(263.4)),
         step::straightAbsolute(-35.65, -36.08, false),
         step::turnTo(45),
         step::straightAbsolute(-30.00, -30.42),
@@ -239,62 +242,62 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         step::wait(AUTON_CLAW_RELEASE_MS),
 
         // matchload A PIN (no cup) at the corner loader from 270 with the aligner tip on the wall
-        step::straightAbsolute(-33.42, -23.30, false),
+        step::loose(step::straightAbsolute(-33.42, -23.30, false)),
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false),
-        step::turnTo(19.2),
-        step::straightAbsolute(-45.70, -58.50, false),
-        step::turnTo(270),
-        step::straightAbsolute(-57.70, -58.50),
+        // one forward curve onto the loader line and 6 in straight in, instead of backing there facing away and
+        // turning around (turn 19.2, back to (-45.70, -58.50), turn 270, straight in)
+        step::loose(step::turnTo(200)),
+        step::path(7),
         step::claw(ClawDirection::In),
         step::wait(AUTON_CLAW_GRAB_MS),
         step::claw(ClawDirection::IdleIn),
 
         // back across the field and score on the goal at (-47, 24) from 315
-        step::straightAbsolute(-50.70, -58.50, false),
-        step::path(4),
+        step::loose(step::straightAbsolute(-50.70, -58.50, false)),
+        step::loose(step::path(4)),
         step::cascadeTo(upperGoal(0), false),
-        step::turnTo(315),
+        step::loose(step::turnTo(315)),
         step::straightAbsolute(-42.09, 18.91),
         step::cascadeTo(upperGoal(0) - AUTON_CASCADE_SET_DOWN_DEG),
         step::claw(ClawDirection::Out),
         step::wait(AUTON_CLAW_RELEASE_MS),
 
         // take the cup pin at (-24, 0) from 142 and score it on the same goal from 315
-        step::straightAbsolute(-36.44, 13.26, false),
+        step::loose(step::straightAbsolute(-36.44, 13.26, false)),
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false),
         step::turnBy(-173.2),
         step::straightAbsolute(-30.59, 5.84),
         step::claw(ClawDirection::In),
         step::wait(AUTON_CLAW_GRAB_MS),
         step::claw(ClawDirection::IdleIn),
-        step::turnBy(-175.1),
+        step::loose(step::turnBy(-175.1)),
         step::cascadeTo(upperGoal(1), false),
-        step::straightAbsolute(-33.61, 10.43),
-        step::turnTo(315),
+        step::loose(step::straightAbsolute(-33.61, 10.43)),
+        step::loose(step::turnTo(315)),
         step::straightAbsolute(-42.09, 18.91),
         step::cascadeTo(upperGoal(1) - AUTON_CASCADE_SET_DOWN_DEG),
         step::claw(ClawDirection::Out),
         step::wait(AUTON_CLAW_RELEASE_MS),
 
         // take the middle wall cup pin at (-70, 24) from 307.5 with the claw open, pushing the other two away
-        step::straightAbsolute(-36.44, 13.26, false),
+        step::loose(step::straightAbsolute(-36.44, 13.26, false)),
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false),
-        step::turnTo(61.8),
-        step::straightAbsolute(-50.00, 6.00, false),
-        step::turnTo(330),
+        step::loose(step::turnTo(61.8)),
+        step::loose(step::straightAbsolute(-50.00, 6.00, false)),
+        step::loose(step::turnTo(330)),
         step::path(5),
         step::claw(ClawDirection::In),
         step::wait(AUTON_CLAW_GRAB_MS),
         step::claw(ClawDirection::IdleIn),
 
         // score it on the goal at (-47, 24) from 0
-        step::straightAbsolute(-57.60, 17.42, false),
-        step::turnTo(319.6),
-        step::straightAbsolute(-46.80, 4.72, false, true),
+        step::loose(step::straightAbsolute(-57.60, 17.42, false)),
+        step::loose(step::turnTo(319.6)),
+        step::loose(step::straightAbsolute(-46.80, 4.72, false, true)),
         step::waitUntilFromEnd(6.0), // in left, about 0.4 s before the straight ends
         step::cascadeTo(upperGoal(2), false),
         step::waitUntilDone(),
-        step::turnTo(0),
+        step::loose(step::turnTo(0)),
         step::straightAbsolute(-46.80, 16.72),
         step::cascadeTo(upperGoal(2) - AUTON_CASCADE_SET_DOWN_DEG),
         step::claw(ClawDirection::Out),
