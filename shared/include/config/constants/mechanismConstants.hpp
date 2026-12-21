@@ -15,7 +15,7 @@ constexpr int CLAW_PORT = 19; // claw motor, negative reverses it
 #else
 #define CASCADE_PORTS {-11, 13, -12, 14} // cascade motors, all green, negative reverses one
 constexpr int TOGGLE_PORT = 15; // toggle spinner motor, negative reverses it
-constexpr int CLAW_PORT = 19; // claw motor, negative reverses it
+constexpr int CLAW_PORT = 16; // claw motor, negative reverses it. TODO: placeholder, 19 is the perpendicular tracking wheel, check the claw's real port (24 in bot 2026-12-20)
 #endif
 
 /* - - - - - - - - - - - - - - [CASCADE] - - - - - - - - - - - - - - */
