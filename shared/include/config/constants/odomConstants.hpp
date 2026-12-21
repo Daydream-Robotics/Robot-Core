@@ -4,9 +4,23 @@
 
 #include <cstddef>
 
-// the #else of each ROBOT_15IN block holds the 24 in bot's values, not tuned yet: the 15 in bot's values unless noted, so their comments describe the 15 in bot's measurements
+// the #else of each ROBOT_15IN block holds the 24 in bot's values
 
 /* - - - - - - - - - - - - - - [ODOMETRY] - - - - - - - - - - - - - - */
+
+#if defined(ROBOT_15IN)
+// MCL distance sensors
+constexpr int FRONT_DISTANCE_PORT = 22;
+constexpr int LEFT_DISTANCE_PORT = 22;
+constexpr int BACK_DISTANCE_PORT = 22;
+constexpr int RIGHT_DISTANCE_PORT = 22;
+#else
+// MCL distance sensors
+constexpr int FRONT_DISTANCE_PORT = 22;
+constexpr int LEFT_DISTANCE_PORT = 22;
+constexpr int BACK_DISTANCE_PORT = 22;
+constexpr int RIGHT_DISTANCE_PORT = 22;
+#endif
 
 #if defined(ROBOT_15IN)
 // tracking wheel ports, negative = reversed. set the signs so the parallel wheel counts up driving forward (+Y at

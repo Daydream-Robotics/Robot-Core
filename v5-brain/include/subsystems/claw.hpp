@@ -16,9 +16,9 @@ public:
     /** @brief Which way the claw spins. */
     enum class Direction {
         Stopped, ///< not spinning
-        In,      ///< pulling in
-        Out,     ///< pushing out
-        IdleIn   ///< pulling in gently at CLAW_IDLE_MV
+        In, ///< pulling in
+        Out, ///< pushing out
+        IdleIn ///< pulling in gently at CLAW_IDLE_MV
     };
 
     /**

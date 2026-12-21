@@ -4,7 +4,7 @@
 
 #include <cstdint>
 
-// the #else of each ROBOT_15IN block holds the 24 in bot's values, not tuned yet: the 15 in bot's values unless noted, so their comments describe the 15 in bot's measurements
+// the #else of each ROBOT_15IN block holds the 24 in bot's values
 
 #if defined(ROBOT_15IN)
 constexpr int ROBOT_SIZE_IN = 15; // robot this build is for (in)
@@ -13,20 +13,6 @@ constexpr int ROBOT_SIZE_IN = 24; // robot this build is for (in)
 #endif
 
 /* - - - - - - - - - - - - - - [PORTS] - - - - - - - - - - - - - - */
-
-#if defined(ROBOT_15IN)
-// MCL distance sensors (from dev/odomUpdates), the brain's rangeSensing.cpp reads them. 22 is no port, none are on the robot
-constexpr int FRONT_DISTANCE_PORT = 22;
-constexpr int LEFT_DISTANCE_PORT = 22;
-constexpr int BACK_DISTANCE_PORT = 22;
-constexpr int RIGHT_DISTANCE_PORT = 22;
-#else
-// MCL distance sensors (from dev/odomUpdates), the brain's rangeSensing.cpp reads them. 22 is no port, none are on the robot
-constexpr int FRONT_DISTANCE_PORT = 22;
-constexpr int LEFT_DISTANCE_PORT = 22;
-constexpr int BACK_DISTANCE_PORT = 22;
-constexpr int RIGHT_DISTANCE_PORT = 22;
-#endif
 
 // Robot device assignments shared by both ends of the link.
 #if defined(ROBOT_15IN)
@@ -77,7 +63,11 @@ constexpr double TRACK_WIDTH = 11.46; // drive wheel track width (in), also used
 
 /* - - - - - - - - - - - - - - [DRIVE] - - - - - - - - - - - - - - */
 
+#if defined(ROBOT_15IN)
 constexpr int DEADZONE = 2;
+#else
+constexpr int DEADZONE = 2;
+#endif
 
 #if defined(ROBOT_15IN)
 // current limit on every drive motor (mA), 2500 is the motor's max
