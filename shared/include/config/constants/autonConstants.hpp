@@ -27,9 +27,10 @@ constexpr double PATH_SEARCH_MARGIN_IN = 1.0; // the search also looks no furthe
 /* - - - - - - - - - - - - - - [AUTON] - - - - - - - - - - - - - - */
 // turns in place (PathFollower::setTurn) and straights (PathFollower::setStraight) on the Nano
 #if defined(ROBOT_15IN)
+constexpr double AUTON_TURN_PUSH_RATE_RAD_S = 0.5; // a tank drive turn's least voltage (AUTON_TURN_PUSH_MAX_RAD) stops while the robot turns toward the target faster than this, it's for breaking away from rest (rad/s). without it the push held 1850 mV over the last 15 deg of a 90 deg turn at 1.6-2.2 rad/s against the MPC's braking, overshot 1.2-2.2 deg and rocked across the target 3 times, about 1.0 s against a 0.67 s profile (15 in bot 2026-12-21)
 constexpr double AUTON_TURN_OMEGA_MAX = 7.5; // fastest turn rate of the turn profile (rad/s)
 constexpr double AUTON_TURN_ALPHA_MAX = 14.0; // turn accel and decel of the profile (rad/s^2)
-constexpr double AUTON_TURN_FRICTION_V = 1.4; // friction voltage for turning in place (V), higher than MPC_MOTOR_FRICTION_V because all wheels scrub laterally
+constexpr double AUTON_TURN_FRICTION_V = 1.8; // friction voltage for turning in place (V), higher than MPC_MOTOR_FRICTION_V because all wheels scrub laterally. at 1.4 with AUTON_TURN_PUSH_RATE_RAD_S the MPC eased to 0.4 V for the last 3 deg of a 90 deg turn and the robot stopped 1.7-1.9 deg short until the push crept it in, 0.92 s against a 0.67 s profile, breakaway from rest is 1.86-1.98 V (15 in bot 2026-12-21)
 constexpr double AUTON_TURN_TOLERANCE_RAD = 0.0175; // heading within this of the target counts as there (rad, about 1.0 deg)
 constexpr double AUTON_TURN_SETTLE_RAD_S = 0.2; // turn rate under this counts as stopped (rad/s)
 constexpr double AUTON_TURN_TIMEOUT_S = 1.0; // a turn ends this long after its profile does even if it isn't there (s)
@@ -60,6 +61,7 @@ constexpr double PATH_SETTLE_ALONG_OVERSHOOT_IN = 0.75; // a robot stopped withi
 constexpr double PATH_SETTLE_ALONG_SLIDE_IN = 0.3; // the along push also stops this much early once the robot moves (in), the 15 in bot slid 0.43-0.6 in after a push stopped (2026-12-14)
 constexpr double PATH_SETTLE_ALONG_STOPPED_IN_S = 1.0; // speed along the end heading under this counts as stopped on the end point (in/s)
 #else
+constexpr double AUTON_TURN_PUSH_RATE_RAD_S = 1e9; // a tank drive turn's least voltage (AUTON_TURN_PUSH_MAX_RAD) stops while the robot turns toward the target faster than this (rad/s), off on the 24 in bot until its turns are tested, the 15 in bot's 0.5 stopped the push overriding the MPC's braking
 constexpr double AUTON_TURN_OMEGA_MAX = 7.5; // fastest turn rate of the turn profile (rad/s)
 constexpr double AUTON_TURN_ALPHA_MAX = 14.0; // turn accel and decel of the profile (rad/s^2)
 constexpr double AUTON_TURN_FRICTION_V = 1.4; // friction voltage for turning in place (V), higher than MPC_MOTOR_FRICTION_V because all wheels scrub laterally

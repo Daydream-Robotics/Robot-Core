@@ -661,12 +661,16 @@ bool PathFollower::stepTurn() {
         return Pose{targetX, targetY, startTheta + profile.angleAt(elapsed + t)};
     };
     DriveCommand command = m_controller.computeTrajectory(currentPose, drive, referenceAt);
-    // keep differential voltage above turning breakaway near the end while outside tolerance and not coasting in
+    // keep differential voltage above turning breakaway near the end while outside tolerance and not coasting in.
+    // turning toward the target faster than AUTON_TURN_PUSH_RATE_RAD_S counts as coasting in too: the robot is past
+    // breakaway already, and holding the least voltage there overrides the MPC's braking and overshoots
     if constexpr (RobotDrive::MODE == kinematics::DriveMode::DIFF) {
         if (command.input == ControlMode::INPUT_VOLTAGE && std::abs(error) > AUTON_TURN_TOLERANCE_RAD &&
             std::abs(error) < AUTON_TURN_PUSH_MAX_RAD) {
             const double turnSign = error > 0.0 ? 1.0 : -1.0;
-            const bool coastsIn = m_turnRate * turnSign > 0.0 && std::abs(error) <= std::abs(m_turnRate) * AUTON_TURN_COAST_LEAD_S;
+            const bool towardTarget = m_turnRate * turnSign > 0.0;
+            const bool coastsIn = towardTarget && (std::abs(error) <= std::abs(m_turnRate) * AUTON_TURN_COAST_LEAD_S ||
+                                                   std::abs(m_turnRate) >= AUTON_TURN_PUSH_RATE_RAD_S);
             if (!coastsIn) {
                 const std::array<double, 2> sideSign{turnSign, -turnSign};
                 for (std::size_t j = 0; j < 2; j++) {
