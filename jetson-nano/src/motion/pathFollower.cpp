@@ -629,11 +629,18 @@ bool PathFollower::stepTurn() {
     updateTurnRate(m_measuredPose.theta, nowUs);
     const double error = measuredError;
 
+    // error to the aim point AUTON_TURN_UNWIND_RAD past the target in the turning direction, where the robot has to
+    // stop so the tires untwisting after the motors let go ease it back onto the target. a stop short of the aim point
+    // is there only within AUTON_TURN_SHORT_TOLERANCE_RAD, so it gets pushed in instead of ending inside the tolerance
+    const double aimError = error + m_turnSign * AUTON_TURN_UNWIND_RAD;
+    const double shortOfAim = aimError * m_turnSign; // + short of the aim point, - past it
+    const bool aimThere = shortOfAim <= AUTON_TURN_SHORT_TOLERANCE_RAD && shortOfAim >= -AUTON_TURN_TOLERANCE_RAD;
+
     // if the profile is over and the robot is on the heading and stopped, or the timeout ran out, finish without stopping
     const double elapsed = (nowUs - m_turnStartUs) / 1e6;
     const double duration = m_turnProfile.duration();
     if (elapsed >= duration) {
-        const bool there = std::abs(error) <= AUTON_TURN_TOLERANCE_RAD;
+        const bool there = aimThere;
         const bool settled = std::abs(m_turnRate) <= AUTON_TURN_SETTLE_RAD_S;
         if (there && settled) {
             printTurnResult(error, elapsed, false);
@@ -665,11 +672,10 @@ bool PathFollower::stepTurn() {
     // turning toward the target faster than AUTON_TURN_PUSH_RATE_RAD_S counts as coasting in too: the robot is past
     // breakaway already, and holding the least voltage there overrides the MPC's braking and overshoots
     if constexpr (RobotDrive::MODE == kinematics::DriveMode::DIFF) {
-        if (command.input == ControlMode::INPUT_VOLTAGE && std::abs(error) > AUTON_TURN_TOLERANCE_RAD &&
-            std::abs(error) < AUTON_TURN_PUSH_MAX_RAD) {
-            const double turnSign = error > 0.0 ? 1.0 : -1.0;
+        if (command.input == ControlMode::INPUT_VOLTAGE && !aimThere && std::abs(aimError) < AUTON_TURN_PUSH_MAX_RAD) {
+            const double turnSign = aimError > 0.0 ? 1.0 : -1.0;
             const bool towardTarget = m_turnRate * turnSign > 0.0;
-            const bool coastsIn = towardTarget && (std::abs(error) <= std::abs(m_turnRate) * AUTON_TURN_COAST_LEAD_S ||
+            const bool coastsIn = towardTarget && (std::abs(aimError) <= std::abs(m_turnRate) * AUTON_TURN_COAST_LEAD_S ||
                                                    std::abs(m_turnRate) >= AUTON_TURN_PUSH_RATE_RAD_S);
             if (!coastsIn) {
                 const std::array<double, 2> sideSign{turnSign, -turnSign};
