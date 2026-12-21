@@ -72,7 +72,7 @@ constexpr double TRACK_WIDTH = 11.56; // drive wheel track width (in), also used
 #else
 constexpr double DRIVE_WHEEL_DIAMETER_INCHES = 3.25;
 constexpr double DRIVE_GEAR_RATIO = 450.0/600.0; // 450 rpm wheel / 600 rpm cartridge
-constexpr double TRACK_WIDTH = 11.60; // drive wheel track width (in), also used by the Nano's MPC, mean of 2 spin fits from the drive IMEs, 11.59 and 11.61 (24 in bot 2026-12-19)
+constexpr double TRACK_WIDTH = 11.46; // drive wheel track width (in), also used by the Nano's MPC, mean of 2 spin fits from the drive IMEs, 11.47 and 11.46 (24 in bot 2026-12-20). the 11.61 and 11.62 fits of 2026-12-19 ran at NANO_IMU_HEADING_SCALE 1.0010, which read turns 0.6 percent short
 #endif
 
 /* - - - - - - - - - - - - - - [DRIVE] - - - - - - - - - - - - - - */
