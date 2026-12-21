@@ -6,12 +6,36 @@
 #include "config/constants/autonConstants.hpp"
 #include "config/robotDrive.hpp"
 #include "config/constants/mathConstants.hpp"
+#include "config/constants/nanoConstants.hpp"
+#include "motion/pathing/paths.hpp"
 
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <iostream>
 #include <utility>
+
+Autonomous::AllianceAuton Autonomous::loadAuton(packets::Alliance alliance) {
+    const bool blue = alliance == packets::Alliance::BLUE;
+    // if the test path file is where the program runs follow every path in it, else the match routine
+    const bool testPaths = std::filesystem::exists(NANO_TEST_PATH_FILE);
+    const char* pathFile = testPaths ? NANO_TEST_PATH_FILE : NANO_PATH_FILE;
+
+    AllianceAuton auton;
+    auton.paths = Path::buildAllPathsFromJerryIO(pathFile, auton.startPose, auton.flags, blue);
+    if (!testPaths) {
+        auton.routine = autonRoutine(alliance);
+    }
+    if (auton.paths.empty()) {
+        std::cerr << "No paths loaded from " << pathFile << "\n";
+    }
+    else {
+        std::cerr << (blue ? "Blue" : "Red") << " paths from " << pathFile
+                  << (testPaths ? ", running every path in it\n" : ", running the match routine\n");
+    }
+    return auton;
+}
 
 Autonomous::Autonomous(PathFollower& pathFollower, Mechanisms& mechanisms, const SerialLink& link, AllianceAuton red, AllianceAuton blue,
                        StartCallback onStart, HeadingIncrement headingIncrement, TuningRunner* tuning)

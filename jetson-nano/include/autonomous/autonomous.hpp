@@ -52,6 +52,15 @@ class Autonomous {
                    StartCallback onStart = {}, HeadingIncrement headingIncrement = {}, TuningRunner* tuning = nullptr);
 
         /**
+         * @brief Loads what one alliance runs. If NANO_TEST_PATH_FILE is where the program runs it loads that file with
+         * no routine so every path runs, else NANO_PATH_FILE and autonRoutine().
+         *
+         * @param alliance Alliance to load for, blue's paths are rotated 180 deg about the field center.
+         * @return The alliance's paths, start pose and routine. paths is empty if the file had none.
+         */
+        static AllianceAuton loadAuton(packets::Alliance alliance);
+
+        /**
          * @brief runs until shutdown is requested: waits for autonomous, runs every step, holds still until it ends
          * @note leaves the drive and the mechanisms stopped when it returns
          */

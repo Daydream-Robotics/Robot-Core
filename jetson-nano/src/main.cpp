@@ -1,6 +1,5 @@
 #include <atomic>
 #include <chrono>
-#include <filesystem>
 #include <iostream>
 #include <thread>
 #include <utility>
@@ -14,7 +13,6 @@
 #include "localization/odometry.hpp"
 #include "motion/control/mpc.hpp"
 #include "motion/pathFollower.hpp"
-#include "motion/pathing/paths.hpp"
 #include "perception/lidar/lidarLocalization.hpp"
 #include "protocol/serial.hpp"
 #include "tuning/tuningRunner.hpp"
@@ -25,24 +23,10 @@
 
 int main() {
     // link and path file settings are in config/constants/nanoConstants.hpp
-    // the path file is written for red, blue's copy is rotated 180 deg about the field center
-    // if a test path file is where the program runs follow every path in it with no routine, else the match routine
-    const bool testPaths = std::filesystem::exists(NANO_TEST_PATH_FILE);
-    const char* pathFile = testPaths ? NANO_TEST_PATH_FILE : NANO_PATH_FILE;
-    std::cerr << "Paths from " << pathFile << (testPaths ? ", running every path in it" : ", running the match routine") << "\n";
-    Autonomous::AllianceAuton red;
-    red.paths = Path::buildAllPathsFromJerryIO(pathFile, red.startPose, red.flags);
-    if (!testPaths) {
-        red.routine = autonRoutine(packets::Alliance::RED);
-    }
-    if (red.paths.empty()) {
-        std::cerr << "No paths loaded from " << pathFile << "\n";
+    Autonomous::AllianceAuton red = Autonomous::loadAuton(packets::Alliance::RED);
+    Autonomous::AllianceAuton blue = Autonomous::loadAuton(packets::Alliance::BLUE);
+    if (red.paths.empty() || blue.paths.empty()) {
         return 1;
-    }
-    Autonomous::AllianceAuton blue;
-    blue.paths = Path::buildAllPathsFromJerryIO(pathFile, blue.startPose, blue.flags, true);
-    if (!testPaths) {
-        blue.routine = autonRoutine(packets::Alliance::BLUE);
     }
     const Pose redStart = red.startPose;
     const Pose blueStart = blue.startPose;
