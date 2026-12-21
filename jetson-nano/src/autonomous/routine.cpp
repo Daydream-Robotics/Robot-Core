@@ -38,7 +38,7 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
     constexpr auto lowerGoal = [](int pinsBelow) { return AUTON_CASCADE_LOWER_GOAL_DEG + pinsBelow * AUTON_CASCADE_STACK_DEG; };
     constexpr auto upperGoal = [](int pinsBelow) { return AUTON_CASCADE_UPPER_GOAL_DEG + pinsBelow * AUTON_CASCADE_STACK_DEG; };
 
-    return forAlliance({
+    std::vector<AutonStep> steps = {
 
         //start with the backj toggle mech in the field toggle and a pin in the claw
         //and the front at a 45 degree angle facing towards the goal
@@ -87,33 +87,48 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         step::straightAbsolute(9.81, -56.72, false),
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false),
         step::turnTo(268.5),
+    };
 
+    //matchload loop, grabs a pin from the matchloader and scores it on the goal at (-24, -47) this many times
+    constexpr int matchloads = 2;
+    for (int i = 0; i < matchloads; i++) {
+        //after the first pin drives back from the goal to the matchloader the way it came
+        if (i > 0) {
+            steps.insert(steps.end(), {
+                step::straightAbsolute(-37.98, -35.06, false),
+                step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false),
+                step::turnTo(350.6),
+                step::straightAbsolute(-34.21, -57.91, false),
+                step::turnTo(268.5),
+            });
+        }
 
-        //beginning of matchload loop if needed
-        //path 3 stops with the front 0.5 in off the matchloader. move its end west if the claw doesn't reach the pin
-        step::claw(ClawDirection::In),
-        step::path(3),
-        step::wait(AUTON_CLAW_GRAB_MS),
-        step::claw(ClawDirection::IdleIn),
+        steps.insert(steps.end(), {
+            //path 3 and the straight stop with the front 0.5 in off the matchloader. move their end west if the claw doesn't reach the pin
+            step::claw(ClawDirection::In),
+            i == 0 ? step::path(3) : step::straightAbsolute(-56.20, -58.50),
+            step::wait(AUTON_CLAW_GRAB_MS),
+            step::claw(ClawDirection::IdleIn),
 
-    //scores matchloaded pin
-        //backs out far enough that the pin misses the wall and the 24 in bot's pin at (-48, -48) when turning
-        //then goes around the north side of the goal at (-24, -47)
-        step::straightAbsolute(-34.21, -57.91, false),
-        step::turnTo(350.6),
-        step::straightAbsolute(-37.98, -35.06),
-        step::turnTo(130.7),
-        step::path(4, true),
+        //scores matchloaded pin
+            //backs out far enough that the pin misses the wall and the 24 in bot's pin at (-48, -48) when turning
+            //then goes around the north side of the goal at (-24, -47)
+            step::straightAbsolute(-34.21, -57.91, false),
+            step::turnTo(350.6),
+            step::straightAbsolute(-37.98, -35.06),
+            step::turnTo(130.7),
+            step::path(4, true),
 
-        step::waitUntilFromEnd(AUTON_RAISE_FROM_END_IN),
-        step::cascadeTo(lowerGoal(0), false), //! if you do a loop make sure you increase the goal position 
-        step::waitUntilDone(),
-        step::cascadeTo(lowerGoal(0) - AUTON_CASCADE_SET_DOWN_DEG),
-        step::claw(ClawDirection::Out),
-        step::wait(AUTON_CLAW_RELEASE_MS),
+            step::waitUntilFromEnd(AUTON_RAISE_FROM_END_IN),
+            step::cascadeTo(lowerGoal(i), false),
+            step::waitUntilDone(),
+            step::cascadeTo(lowerGoal(i) - AUTON_CASCADE_SET_DOWN_DEG),
+            step::claw(ClawDirection::Out),
+            step::wait(AUTON_CLAW_RELEASE_MS),
+        });
+    }
 
-    //end goal scoring 
-    
+    steps.insert(steps.end(), {
     //backs up, grabs the pin at (0, -24) from the south and scores it on the goal at (-24, -47) from the north east
         step::straightAbsolute(-37.98, -35.06, false),
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false),
@@ -126,22 +141,20 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         step::claw(ClawDirection::IdleIn),
         step::path(5, true),
         step::waitUntilFromEnd(AUTON_RAISE_FROM_END_IN), //! Might need to mess with this value (idk how fast the cascade is but I assume pretty fast)
-        step::cascadeTo(lowerGoal(1), false),
+        step::cascadeTo(lowerGoal(matchloads), false),
         step::waitUntilDone(),
-        step::cascadeTo(lowerGoal(1) - AUTON_CASCADE_SET_DOWN_DEG),
+        step::cascadeTo(lowerGoal(matchloads) - AUTON_CASCADE_SET_DOWN_DEG),
         step::claw(ClawDirection::Out),
         step::wait(AUTON_CLAW_RELEASE_MS),
-    
+
     //backs up into middle zone
         step::straightAbsolute(-16.58, -36.38, false),
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false),
         step::turnTo(212),
         step::path(6),
-        
+    });
 
-
-
-    }, alliance);
+    return forAlliance(steps, alliance);
 }
 #else
 std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
