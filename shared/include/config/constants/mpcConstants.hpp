@@ -36,6 +36,8 @@ constexpr double MPC_A_MAX = 80.0; // max accel/decel of the reference (in/s^2)
 constexpr double MPC_REF_WHEEL_FRAC = 0.76; // the reference plans each group up to this fraction of MPC_REF_WHEEL_TOP_RAD_S, the rest is left for steering
 constexpr double MPC_REF_WHEEL_TOP_RAD_S = 41.0; // top speed a drive group reaches on the ground at 12 V (rad/s), the motor model fits up to about 8.5 V then flattens to 40-43, the model's 51 made the reference plan 39 and the outer group sat at 11.3 V and 30 rad/s on a curve exit (15 in bot 2026-12-15)
 constexpr double MPC_REF_MAX_LAG_IN = 1.5; // robot more than this far behind the reference: move the trajectory clock back so the plan is only this far ahead (in), at 1.0 the 15 in bot froze 3 in off a reverse 2.6 in hook with heading and position pulling against each other, sim at 2.0 made reverse ends worse (2026-12-15)
+constexpr double MPC_END_APPROACH_IN = 0.0; // within this of the path end the reference blends from the robot's sideways offset onto the path, arriving on the end point along the end heading (in), 0 turns it off, not tried on the 15 in bot
+constexpr double MPC_END_APPROACH_MAX_DEG = 15.0; // most the blend angles the reference off the path (deg), a larger offset is only partly blended in and the rest is left to the normal tracking
 #else
 // horizons (compile-time, the controller's matrix sizes depend on them)
 constexpr std::size_t MPC_PREDICTION_HORIZON = 15; // F, steps
@@ -61,6 +63,8 @@ constexpr double MPC_A_MAX = 80.0; // max accel/decel of the reference (in/s^2),
 constexpr double MPC_REF_WHEEL_FRAC = 0.76; // the reference plans each group up to this fraction of MPC_REF_WHEEL_TOP_RAD_S, the rest is left for steering
 constexpr double MPC_REF_WHEEL_TOP_RAD_S = 41.0; // top speed a drive group reaches on the ground at 12 V (rad/s), kept from the 15 in bot (its model gave 51, the ground 40-43). the 24 in bot's motor_step model gives 50.6 at 12 V but the steps stop at 8 V, so check the ground top speed before raising it (2026-12-19)
 constexpr double MPC_REF_MAX_LAG_IN = 1.5; // robot more than this far behind the reference: move the trajectory clock back so the plan is only this far ahead (in), at 1.0 the 15 in bot froze 3 in off a reverse 2.6 in hook with heading and position pulling against each other, sim at 2.0 made reverse ends worse (2026-12-15)
+constexpr double MPC_END_APPROACH_IN = 8.0; // within this of the path end the reference blends from the robot's sideways offset onto the path, arriving on the end point along the end heading (in), 0 turns it off. the 0.3 s horizon covers only 1-2 in while braking into the end, too little for a tank drive to close an offset, so the right S's reverse leg ended 1.2-1.3 in to the side (24 in bot 2026-12-20)
+constexpr double MPC_END_APPROACH_MAX_DEG = 15.0; // most the blend angles the reference off the path (deg), a larger offset is only partly blended in and the rest is left to the normal tracking
 #endif
 
 constexpr double MPC_REF_REPLAN_DV = 15.0; // planned speed this far above the measured speed: replan from the robot's speed (in/s)

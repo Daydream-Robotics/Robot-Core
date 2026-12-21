@@ -127,6 +127,23 @@ typename MPCReference<Drive, F>::ZRef MPCReference<Drive, F>::build(const Pose& 
         return reverse ? utils::wrapAngle(smp.theta + PI) : smp.theta;
     };
 
+    // end approach: within MPC_END_APPROACH_IN of the path end, the reference starts at the robot's sideways offset
+    // and closes it as offset * u^2, u = distance to the end over the distance the robot has left, so it arrives on
+    // the end point with no slope (along the end heading). without it the stages pile up on the end point once the
+    // 0.3 s horizon reaches it, an inch or two out while braking, too late for a tank drive to close an offset
+    const double sEnd = samples.back().s;
+    const double sLeft = sEnd - robotS;
+    double endOffset = 0.0;
+    const bool endApproach = MPC_END_APPROACH_IN > 0.0 && sLeft > 1e-3 && sLeft <= MPC_END_APPROACH_IN;
+    if (endApproach) {
+        // robot's offset right of the path, perpendicular to the direction of travel
+        const InterpSample here = path.sampleAtArcLength(robotS);
+        endOffset = (currentPose.x - here.x) * std::cos(here.theta) - (currentPose.y - here.y) * std::sin(here.theta);
+        // the blend's steepest slope is 2 * offset / sLeft at the robot, cap it at MPC_END_APPROACH_MAX_DEG
+        const double maxOffset = std::tan(MPC_END_APPROACH_MAX_DEG * PI / 180.0) * sLeft / 2.0;
+        endOffset = std::clamp(endOffset, -maxOffset, maxOffset);
+    }
+
     //prev stages unrawped ref theta
     double prev_theta = 0.0;
     bool have_prev = false;
@@ -139,7 +156,20 @@ typename MPCReference<Drive, F>::ZRef MPCReference<Drive, F>::build(const Pose& 
         const double s = m_profile.sAt(m_tau + static_cast<double>(i) * h);
         // path pose at that arc length
         InterpSample ref = path.sampleAtArcLength(s);
+        // end approach: shift the stage right of the path by the blend and turn it along the blend's slope
+        double blendTurn = 0.0;
+        if (endApproach) {
+            const double u = std::clamp((sEnd - s) / sLeft, 0.0, 1.0);
+            const double offset = endOffset * u * u;
+            ref.x += offset * std::cos(ref.theta);
+            ref.y -= offset * std::sin(ref.theta);
+            // d(offset)/ds, more right as it goes turns the direction of travel clockwise (positive)
+            blendTurn = std::atan(-2.0 * endOffset * u / sLeft);
+        }
         double ref_theta = headingAt(ref);
+        if (mode == HeadingMode::TANGENT) {
+            ref_theta = utils::wrapAngle(ref_theta + blendTurn);
+        }
         if (!have_prev) {
             //first stage: unrwap rel to robot's actual heading so MPC sees small heading error
             ref_theta = currentPose.theta + utils::wrapAngle(ref_theta - currentPose.theta);
