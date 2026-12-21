@@ -33,8 +33,6 @@
 // write the routine for red. forAlliance() rotates it for blue and the paths load rotated for blue
 #if defined(ROBOT_15IN)
 std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
-    // the 15 in bot runs every path in the path file in order
-
     using ClawDirection = Mechanisms::ClawDirection;
     // cascade heights with this many pins already on each goal
     constexpr auto lowerGoal = [](int pinsBelow) { return AUTON_CASCADE_LOWER_GOAL_DEG + pinsBelow * AUTON_CASCADE_STACK_DEG; };
@@ -48,56 +46,65 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         step::toggleFor(true, AUTON_TOGGLE_SPIN_MS, true),
 
     //score the preload on the goal at (23, -47)
-        //raises the cascade to the lower goal height for 0 pins in goal
-        step::cascadeTo(lowerGoal(0), false),
-        step::straightAbsolute(15.18, -53.69 /*nice*/),
-        step::cascadeTo(lowerGoal(0) - AUTON_CASCADE_SET_DOWN_DEG),
+        //raises the cascade to the upper goal height for 0 pins in goal
+        //path 0 starts at the start pose so the EKF starts there
+        step::cascadeTo(upperGoal(0), false),
+        step::path(0),
+        step::cascadeTo(upperGoal(0) - AUTON_CASCADE_SET_DOWN_DEG),
         step::claw(ClawDirection::Out),
         step::wait(AUTON_CLAW_RELEASE_MS), //! you might be able to lower the AUTON_CLAW_RELEASE_MS if running low on time | raise it if cup is not let go
 
-    //  
-        step::straightAbsolute(14.07, -57.16, false),
-        step::turnTo(141.7),
-        step::straightAbsolute(5.27, -46.03, false),
+    //backs out and lines up behind the wall cup
+        step::straightAbsolute(13.31, -57.75, false),
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false),
+        step::turnTo(172.2),
+        step::straightAbsolute(11.99, -48.10, false),
+        step::turnTo(150),
 
-        
-        step::path(0),
+        step::path(1),
         step::claw(ClawDirection::In), //! gaston had his claw spinning out when approaching the middle wall cup and pin to help push others out of the way; That will probably be best but can push out the cup you want 
         //if a problem move clawDirection in before path 0
         step::wait(AUTON_CLAW_GRAB_MS),
         step::claw(ClawDirection::IdleIn),
 
     //
-        step::straightAbsolute(12.607, -55.352, false),
-        //step::turnTo(125), //! might have to add this before path 1 if angle is to great
-        step::path(1, true),
+    //backs off the wall then comes back into the goal at (24, -47) from the south west
+        step::straightAbsolute(17.49, -57.62, false),
+        step::turnTo(88.7),
+        step::straightAbsolute(8.15, -57.84, false),
+        step::turnTo(56),
+        step::path(2, true),
         step::waitUntilFromEnd(AUTON_RAISE_FROM_END_IN), //!you might have to raise this value if the cascade is not high enough when it reaches the goal (it should be though)
-        step::cascadeTo(lowerGoal(1), false),
+        step::cascadeTo(upperGoal(1), false),
         step::waitUntilDone(),
-        step::cascadeTo(lowerGoal(1) - AUTON_CASCADE_SET_DOWN_DEG),
+        step::cascadeTo(upperGoal(1) - AUTON_CASCADE_SET_DOWN_DEG),
         step::claw(ClawDirection::Out),
         step::wait(AUTON_CLAW_RELEASE_MS),
 
     //! up until this point its almost the same as gastons (so most problems will be the same unless its a bot dimention issue)
         
     //backs up then goes to match loader to grab a pin //! might have some problems with the 24 inch going for the same matchloader 💀 (esspecially if you will loop it)
-        step::straightAbsolute(37.452, -59.294, false),
+        step::straightAbsolute(9.81, -56.72, false),
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false),
-        step::turnTo(270),
-        
+        step::turnTo(268.5),
+
 
         //beginning of matchload loop if needed
+        //path 3 stops with the front 0.5 in off the matchloader. move its end west if the claw doesn't reach the pin
         step::claw(ClawDirection::In),
-        step::path(2),
+        step::path(3),
         step::wait(AUTON_CLAW_GRAB_MS),
         step::claw(ClawDirection::IdleIn),
-    
+
     //scores matchloaded pin
-        step::straightAbsolute(-55.161, -58.821, false),
-        step::turnTo(70),
-        step::path(3, true),
-        
+        //backs out far enough that the pin misses the wall and the 24 in bot's pin at (-48, -48) when turning
+        //then goes around the north side of the goal at (-24, -47)
+        step::straightAbsolute(-34.21, -57.91, false),
+        step::turnTo(350.6),
+        step::straightAbsolute(-37.98, -35.06),
+        step::turnTo(130.7),
+        step::path(4, true),
+
         step::waitUntilFromEnd(AUTON_RAISE_FROM_END_IN),
         step::cascadeTo(lowerGoal(0), false), //! if you do a loop make sure you increase the goal position 
         step::waitUntilDone(),
@@ -107,13 +114,17 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
 
     //end goal scoring 
     
-    //lets get weird
-    //backs up and in one path grabs the pin while moving and scores it on the goal (look at the jerry visualizer)
-        step::straightAbsolute(-47.727, -47.727, false),
+    //backs up, grabs the pin at (0, -24) from the south and scores it on the goal at (-24, -47) from the north east
+        step::straightAbsolute(-37.98, -35.06, false),
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false),
-        step::turnTo(115),
-        step::path(4, true),
+        step::turnTo(99.2),
+        step::straightAbsolute(5.15, -42.06),
+        step::turnTo(345),
         step::claw(ClawDirection::In),
+        step::straightAbsolute(3.08, -34.34),
+        step::wait(AUTON_CLAW_GRAB_MS),
+        step::claw(ClawDirection::IdleIn),
+        step::path(5, true),
         step::waitUntilFromEnd(AUTON_RAISE_FROM_END_IN), //! Might need to mess with this value (idk how fast the cascade is but I assume pretty fast)
         step::cascadeTo(lowerGoal(1), false),
         step::waitUntilDone(),
@@ -122,7 +133,10 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         step::wait(AUTON_CLAW_RELEASE_MS),
     
     //backs up into middle zone
-        step::path(5),
+        step::straightAbsolute(-16.58, -36.38, false),
+        step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false),
+        step::turnTo(212),
+        step::path(6),
         
 
 

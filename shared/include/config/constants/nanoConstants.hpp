@@ -27,7 +27,16 @@ constexpr int NANO_LINK_BAUD = 921600; // RS-485 baud, ignored over USB
 constexpr int NANO_DE_GPIO = -1; // sysfs GPIO for the RS-485 DE and /RE pins, -1 = none
 #endif
 
-constexpr const char* NANO_PATH_FILE = "path.jerryio.txt"; // JerryIO path file, relative to where the program runs
+// folder with the JerryIO path files. the Nano's CMake sets it to the full path of shared/26-27-paths
+#ifndef ROBOTCORE_PATHS_DIR
+#define ROBOTCORE_PATHS_DIR "../shared/26-27-paths"
+#endif
+
+#if defined(ROBOT_15IN)
+constexpr const char* NANO_PATH_FILE = ROBOTCORE_PATHS_DIR "/PsychosisPath.txt"; // JerryIO path file the auton follows
+#else
+constexpr const char* NANO_PATH_FILE = ROBOTCORE_PATHS_DIR "/InsomniaPath.txt"; // JerryIO path file the auton follows
+#endif
 constexpr int NANO_START_RETRY_MS = 1000; // wait between tries when the link or IMU won't start (ms)
 constexpr int NANO_IMU_START_TRIES = 5; // tries to start the IMU (on its own thread, the EKF and autons don't wait) before running without it, odom_ekf_ then uses the wheels only
 
