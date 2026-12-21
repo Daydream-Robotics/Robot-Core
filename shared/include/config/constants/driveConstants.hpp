@@ -4,7 +4,7 @@
 
 #include <cstdint>
 
-// the #else of each ROBOT_15IN block holds the 24 in bot's values, not tuned yet: the 15 in bot's values unless noted, so their comments describe the 15 in bot's measurements
+// the #else of each ROBOT_15IN block holds the 24 in bot's values
 
 #if defined(ROBOT_15IN)
 constexpr int ROBOT_SIZE_IN = 15; // robot this build is for (in)
@@ -13,20 +13,6 @@ constexpr int ROBOT_SIZE_IN = 24; // robot this build is for (in)
 #endif
 
 /* - - - - - - - - - - - - - - [PORTS] - - - - - - - - - - - - - - */
-
-#if defined(ROBOT_15IN)
-// MCL distance sensors (from dev/odomUpdates), the brain's rangeSensing.cpp reads them. 22 is no port, none are on the robot
-constexpr int FRONT_DISTANCE_PORT = 22;
-constexpr int LEFT_DISTANCE_PORT = 22;
-constexpr int BACK_DISTANCE_PORT = 22;
-constexpr int RIGHT_DISTANCE_PORT = 22;
-#else
-// MCL distance sensors (from dev/odomUpdates), the brain's rangeSensing.cpp reads them. 22 is no port, none are on the robot
-constexpr int FRONT_DISTANCE_PORT = 22;
-constexpr int LEFT_DISTANCE_PORT = 22;
-constexpr int BACK_DISTANCE_PORT = 22;
-constexpr int RIGHT_DISTANCE_PORT = 22;
-#endif
 
 // Robot device assignments shared by both ends of the link.
 #if defined(ROBOT_15IN)
@@ -46,9 +32,9 @@ constexpr int RIGHT_DISTANCE_PORT = 22;
 #define HDRIVE_RIGHT_PORTS RIGHT_DRIVE_WHEEL_PORTS
 #define HDRIVE_STRAFE_PORTS {11}
 #else
-// drive ports, negative = reversed. positive voltage on both sides drives forward, the same front as the tracking wheels
-#define LEFT_DRIVE_WHEEL_PORTS {-10, -9, -8, 7}
-#define RIGHT_DRIVE_WHEEL_PORTS {1, 2, -3, 4}
+// drive ports, negative = reversed. positive voltage on both sides drives forward, the same front as the tracking wheels (24 in bot wiring 2026-12-19)
+#define LEFT_DRIVE_WHEEL_PORTS {7, -8, -9, -10}
+#define RIGHT_DRIVE_WHEEL_PORTS {1, -2, 3, 4}
 
 // drive motor ports for the X and H drives (RobotDrive in config/robotDrive.hpp picks which drive the link configures)
 // negative = reversed. set the signs so positive voltage drives each group its positive way (mpc/drivetrain.hpp):
@@ -72,12 +58,16 @@ constexpr double TRACK_WIDTH = 11.56; // drive wheel track width (in), also used
 #else
 constexpr double DRIVE_WHEEL_DIAMETER_INCHES = 3.25;
 constexpr double DRIVE_GEAR_RATIO = 450.0/600.0; // 450 rpm wheel / 600 rpm cartridge
-constexpr double TRACK_WIDTH = 11.56; // drive wheel track width (in), also used by the Nano's MPC, mean of 6 spin fits from the drive IMEs, 11.46 to 11.65 (15 in bot 2026-12-14)
+constexpr double TRACK_WIDTH = 11.46; // drive wheel track width (in), also used by the Nano's MPC, mean of 2 spin fits from the drive IMEs, 11.47 and 11.46 (24 in bot 2026-12-20). the 11.61 and 11.62 fits of 2026-12-19 ran at NANO_IMU_HEADING_SCALE 1.0010, which read turns 0.6 percent short
 #endif
 
 /* - - - - - - - - - - - - - - [DRIVE] - - - - - - - - - - - - - - */
 
+#if defined(ROBOT_15IN)
 constexpr int DEADZONE = 2;
+#else
+constexpr int DEADZONE = 2;
+#endif
 
 #if defined(ROBOT_15IN)
 // current limit on every drive motor (mA), 2500 is the motor's max
