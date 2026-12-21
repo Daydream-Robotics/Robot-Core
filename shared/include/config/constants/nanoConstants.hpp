@@ -5,7 +5,7 @@
 // the #else of each ROBOT_15IN block holds the 24 in bot's values
 
 /* - - - - - - - - - - - - - - [NANO] - - - - - - - - - - - - - - */
-// brain <-> Nano link and Nano program settings, used by both sides. the link hardware isn't confirmed yet (docs/SERIAL_PROTOCOL_INTEGRATION_STATUS.md)
+// brain <-> Nano link and Nano program settings, used by both sides.
 
 #if defined(ROBOT_15IN)
 constexpr bool NANO_LINK_USE_USB = true; // true: brain USB port, false: RS-485
@@ -37,7 +37,7 @@ constexpr int BRAIN_LINK_PORT = 0; // brain smart port of the RS-485 link, ignor
 constexpr int BRAIN_LINK_PORT = 0; // brain smart port of the RS-485 link, ignored over USB. not confirmed yet
 #endif
 
-constexpr int BRAIN_ROTATION_DATA_RATE_MS = 5; // tracking wheel rotation sensors refresh this often, under the link's 10 ms so every state has a new reading (ms)
+constexpr int BRAIN_ROTATION_DATA_RATE_MS = 5; // tracking wheel rotation sensors refresh this often
 
 // Nano status on the brain's screen (STATUS packet, v5-brain/src/link/nanoStatusScreen.cpp)
 constexpr int NANO_STATUS_PERIOD_MS = 250; // the Nano sends a status right after a command at most this often (ms)
