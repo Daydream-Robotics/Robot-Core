@@ -80,6 +80,9 @@ class MPCReference {
         VelocityProfile<Drive> m_profile; ///< speed and time along the current path, planned once per path
         const ALS_Path* m_path = nullptr; ///< path the profile was planned for, nullptr plans on the next build()
         double m_tau = 0.0; ///< trajectory clock: time along the profile the first stage targets (s)
+        bool m_endLatched = false; ///< the end approach latched its offset this path, cleared when the profile is replanned for a path
+        double m_endOffset = 0.0; ///< robot's offset right of the path when it came within MPC_END_APPROACH_IN of the end (in)
+        double m_endEntryLeft = 0.0; ///< distance to the end when the offset was latched (in)
 };
 
 #endif

@@ -12,9 +12,9 @@
 constexpr int TOGGLE_PORT = 15; // toggle spinner motor, negative reverses it
 constexpr int CLAW_PORT = 19; // claw motor, negative reverses it
 #else
-#define CASCADE_PORTS {-11, 13, -12, 14} // cascade motors, all green, negative reverses one
-constexpr int TOGGLE_PORT = 15; // toggle spinner motor, negative reverses it
-constexpr int CLAW_PORT = 19; // claw motor, negative reverses it
+#define CASCADE_PORTS {-11, -12, 13, 14} // cascade motors, all green, negative reverses one (24 in bot wiring 2026-12-21)
+constexpr int TOGGLE_PORT = 20; // toggle spinner motor, negative reverses it (24 in bot wiring 2026-12-21)
+constexpr int CLAW_PORT = 15; // claw motor, negative reverses it (24 in bot wiring 2026-12-21)
 #endif
 
 /* - - - - - - - - - - - - - - [CASCADE] - - - - - - - - - - - - - - */

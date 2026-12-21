@@ -1037,9 +1037,10 @@ struct SlipFit {
 /**
  * @brief Fits the MPC's slide model to the sideways speed for one direction at one lag.
  *
- * The slide (right positive) is slip * forward speed * turn rate (clockwise positive), lagged by tau. The slip is
- * the right one if the robot turns clockwise and the left one if counterclockwise, like MPC::slipFor. With rate
- * each slip also grows by its slip rate * |turn rate|.
+ * The slide (right positive) is -slip * forward speed * turn rate (clockwise positive), lagged by tau, the MPC's
+ * slideTarget() in this frame, so a positive slip slides outward and the fitted slips go into mpcConstants.hpp as
+ * printed. The slip is the right one if the robot turns clockwise and the left one if counterclockwise, like
+ * MPC::slipFor. With rate each slip also grows by its slip rate * |turn rate|.
  *
  * @param runs Runs to fit.
  * @param direction 1 for forward, -1 for backward.
@@ -1059,7 +1060,9 @@ std::optional<SlipFit> fitSlipAt(const std::vector<const SlipRun*>& runs, int di
             if (!std::isfinite(run->fwd[i]) || !std::isfinite(run->omega[i])) {
                 continue;
             }
-            const double u = run->fwd[i] * run->omega[i];
+            // minus: the MPC's slide is -slip * vx * w left positive with w counterclockwise, which is
+            // -slip * fwd * omega right positive with omega clockwise
+            const double u = -run->fwd[i] * run->omega[i];
             const int side = run->omega[i] > 0.0 ? 0 : 1;
             c[side][i] = u;
             if (rate) {
