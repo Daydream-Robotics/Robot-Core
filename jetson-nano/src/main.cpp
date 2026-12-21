@@ -1,5 +1,6 @@
 #include <atomic>
 #include <chrono>
+#include <filesystem>
 #include <iostream>
 #include <thread>
 #include <utility>
@@ -25,16 +26,24 @@
 int main() {
     // link and path file settings are in config/constants/nanoConstants.hpp
     // the path file is written for red, blue's copy is rotated 180 deg about the field center
+    // if a test path file is where the program runs follow every path in it with no routine, else the match routine
+    const bool testPaths = std::filesystem::exists(NANO_TEST_PATH_FILE);
+    const char* pathFile = testPaths ? NANO_TEST_PATH_FILE : NANO_PATH_FILE;
+    std::cerr << "Paths from " << pathFile << (testPaths ? ", running every path in it" : ", running the match routine") << "\n";
     Autonomous::AllianceAuton red;
-    red.paths = Path::buildAllPathsFromJerryIO(NANO_PATH_FILE, red.startPose, red.flags);
-    red.routine = autonRoutine(packets::Alliance::RED);
+    red.paths = Path::buildAllPathsFromJerryIO(pathFile, red.startPose, red.flags);
+    if (!testPaths) {
+        red.routine = autonRoutine(packets::Alliance::RED);
+    }
     if (red.paths.empty()) {
-        std::cerr << "No paths loaded from " << NANO_PATH_FILE << "\n";
+        std::cerr << "No paths loaded from " << pathFile << "\n";
         return 1;
     }
     Autonomous::AllianceAuton blue;
-    blue.paths = Path::buildAllPathsFromJerryIO(NANO_PATH_FILE, blue.startPose, blue.flags, true);
-    blue.routine = autonRoutine(packets::Alliance::BLUE);
+    blue.paths = Path::buildAllPathsFromJerryIO(pathFile, blue.startPose, blue.flags, true);
+    if (!testPaths) {
+        blue.routine = autonRoutine(packets::Alliance::BLUE);
+    }
     const Pose redStart = red.startPose;
     const Pose blueStart = blue.startPose;
 

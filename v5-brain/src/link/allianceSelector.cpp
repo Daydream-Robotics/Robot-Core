@@ -11,7 +11,7 @@ SerialLink* s_link = nullptr; ///< link the pick is sent through, set by initial
 lv_obj_t* s_button = nullptr; ///< the button, nullptr once it's deleted. only touched in LVGL's task after initialize()
 lv_obj_t* s_label = nullptr; ///< RED or BLUE on the button
 std::atomic<bool> s_blue{false}; ///< true if blue is picked
-std::atomic<bool> s_hideQueued{false}; ///< true once hide() queued the delete, so it's queued once
+std::atomic<bool> s_hideRequested{false}; ///< true once hide() was called, the LVGL timer deletes the button then
 
 /**
  * @brief Colors the button and sets its text for the current pick.
@@ -49,19 +49,21 @@ void onClick(lv_event_t* event) {
 }
 
 /**
- * @brief Deletes the button. Runs in LVGL's task through lv_async_call().
+ * @brief Deletes the button and this timer once hide() was called. Runs in LVGL's task.
  *
- * @param data Unused.
+ * @param timer The timer initialize() made.
  */
-void deleteButton(void* data) {
-    (void)data;
-    // if it's already gone there's nothing to delete
-    if (s_button == nullptr) {
+void checkHide(lv_timer_t* timer) {
+    // if hide() hasn't been called keep the button
+    if (!s_hideRequested) {
         return;
     }
-    lv_obj_delete(s_button);
-    s_button = nullptr;
-    s_label = nullptr;
+    if (s_button != nullptr) {
+        lv_obj_delete(s_button);
+        s_button = nullptr;
+        s_label = nullptr;
+    }
+    lv_timer_delete(timer);
 }
 
 }
@@ -81,14 +83,13 @@ void initialize(SerialLink& link) {
     s_label = lv_label_create(s_button);
     lv_obj_center(s_label);
     draw();
+
+    // deletes the button inside LVGL's task once hide() is called
+    lv_timer_create(checkHide, static_cast<uint32_t>(ALLIANCE_SELECTOR_HIDE_CHECK_MS), nullptr);
 }
 
 void hide() {
-    // if it's already queued don't queue it again
-    if (s_hideQueued.exchange(true)) {
-        return;
-    }
-    lv_async_call(deleteButton, nullptr);
+    s_hideRequested = true;
 }
 
 }

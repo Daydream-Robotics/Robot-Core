@@ -58,6 +58,14 @@ bool Autonomous::autonOver() {
 void Autonomous::waitForAuton() {
     while (!shutdownRequested() && !enabled()) {
         m_pathFollower.stop();
+        // if the alliance on the brain's screen changed reseed the pose at its start pose so the screen's TO START and
+        // the LiDAR use that alliance's start
+        const packets::Alliance alliance = m_link.alliance();
+        if (alliance != m_seededAlliance && m_onStart) {
+            m_onStart(alliance == packets::Alliance::BLUE ? m_blue.startPose : m_red.startPose);
+            m_seededAlliance = alliance;
+            std::cerr << "Alliance set to " << (alliance == packets::Alliance::BLUE ? "blue" : "red") << ", pose reseeded at its start\n";
+        }
         m_ticker.wait();
     }
 }
@@ -408,6 +416,7 @@ void Autonomous::run() {
         // reseed the pose at the alliance's start before the first step
         if (m_onStart) {
             m_onStart(m_active->startPose);
+            m_seededAlliance = m_active == &m_blue ? packets::Alliance::BLUE : packets::Alliance::RED;
         }
         m_linkLost = false;
         bool finished = false;

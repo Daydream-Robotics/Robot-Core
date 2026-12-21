@@ -72,6 +72,8 @@ class Autonomous {
 
         /**
          * @brief holds the drive stopped until an enabled autonomous starts (or shutdown)
+         *
+         * If the alliance on the brain's screen changes it reseeds the pose at that alliance's start pose.
          */
         void waitForAuton();
 
@@ -142,6 +144,7 @@ class Autonomous {
         AllianceAuton m_red; ///< what runs on red
         AllianceAuton m_blue; ///< what runs on blue
         const AllianceAuton* m_active = &m_red; ///< the one the running auton uses, picked when it starts
+        packets::Alliance m_seededAlliance = packets::Alliance::RED; ///< alliance whose start pose the pose was last seeded at, main() seeds red
         Ticker m_ticker; /**< one tick per MPC_SAMPLE_PERIOD */
         bool m_linkLost = false; /**< no state from the brain right now, for the lost/back messages */
         bool m_moveActive = false; ///< a path, straight or turn is running and tick() steps it
