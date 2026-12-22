@@ -262,23 +262,7 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         step::claw(ClawDirection::Out),
         step::wait(AUTON_CLAW_RELEASE_MS),
 
-        // take the cup pin at (-24, 0) from 142 and score it on the same goal from 315
-        step::loose(step::straightAbsolute(-36.44, 13.26, false)),
-        step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false),
-        step::turnBy(-173.2),
-        step::straightAbsolute(-30.59, 5.84),
-        step::claw(ClawDirection::In),
-        step::wait(AUTON_CLAW_GRAB_MS),
-        step::claw(ClawDirection::IdleIn),
-        step::loose(step::turnBy(-175.1)),
-        step::cascadeTo(upperGoal(1), false),
-        step::loose(step::straightAbsolute(-33.61, 10.43)),
-        step::loose(step::turnTo(315)),
-        step::straightAbsolute(-42.09, 18.91),
-        step::cascadeTo(upperGoal(1) - AUTON_CASCADE_SET_DOWN_DEG),
-        step::claw(ClawDirection::Out),
-        step::wait(AUTON_CLAW_RELEASE_MS),
-
+        // the cup pin at (-24, 0) is skipped, it cost more time than it was worth (24 in bot 2026-12-21)
         // take the middle wall cup pin at (-70, 24) from 307.5 with the claw open, pushing the other two away
         step::loose(step::straightAbsolute(-36.44, 13.26, false)),
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false),
@@ -295,11 +279,11 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         step::loose(step::turnTo(319.6)),
         step::loose(step::straightAbsolute(-46.80, 4.72, false, true)),
         step::waitUntilFromEnd(6.0), // in left, about 0.4 s before the straight ends
-        step::cascadeTo(upperGoal(2), false),
+        step::cascadeTo(upperGoal(1), false),
         step::waitUntilDone(),
         step::loose(step::turnTo(0)),
         step::straightAbsolute(-46.80, 16.72),
-        step::cascadeTo(upperGoal(2) - AUTON_CASCADE_SET_DOWN_DEG),
+        step::cascadeTo(upperGoal(1) - AUTON_CASCADE_SET_DOWN_DEG),
         step::claw(ClawDirection::Out),
         step::wait(AUTON_CLAW_RELEASE_MS),
 
