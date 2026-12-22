@@ -52,6 +52,15 @@ class Autonomous {
                    StartCallback onStart = {}, HeadingIncrement headingIncrement = {}, TuningRunner* tuning = nullptr);
 
         /**
+         * @brief Loads what one alliance runs. If NANO_TEST_PATH_FILE is where the program runs it loads that file with
+         * no routine so every path runs, else NANO_PATH_FILE and autonRoutine().
+         *
+         * @param alliance Alliance to load for, blue's paths are rotated 180 deg about the field center.
+         * @return The alliance's paths, start pose and routine. paths is empty if the file had none.
+         */
+        static AllianceAuton loadAuton(packets::Alliance alliance);
+
+        /**
          * @brief runs until shutdown is requested: waits for autonomous, runs every step, holds still until it ends
          * @note leaves the drive and the mechanisms stopped when it returns
          */
@@ -72,6 +81,8 @@ class Autonomous {
 
         /**
          * @brief holds the drive stopped until an enabled autonomous starts (or shutdown)
+         *
+         * If the alliance on the brain's screen changes it reseeds the pose at that alliance's start pose.
          */
         void waitForAuton();
 
@@ -143,6 +154,7 @@ class Autonomous {
         AllianceAuton m_red; ///< what runs on red
         AllianceAuton m_blue; ///< what runs on blue
         const AllianceAuton* m_active = &m_red; ///< the one the running auton uses, picked when it starts
+        packets::Alliance m_seededAlliance = packets::Alliance::RED; ///< alliance whose start pose the pose was last seeded at, main() seeds red
         Ticker m_ticker; /**< one tick per MPC_SAMPLE_PERIOD */
         bool m_linkLost = false; /**< no state from the brain right now, for the lost/back messages */
         bool m_moveActive = false; ///< a path, straight or turn is running and tick() steps it

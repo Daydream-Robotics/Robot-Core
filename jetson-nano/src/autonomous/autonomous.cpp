@@ -6,12 +6,36 @@
 #include "config/constants/autonConstants.hpp"
 #include "config/robotDrive.hpp"
 #include "config/constants/mathConstants.hpp"
+#include "config/constants/nanoConstants.hpp"
+#include "motion/pathing/paths.hpp"
 
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <iostream>
 #include <utility>
+
+Autonomous::AllianceAuton Autonomous::loadAuton(packets::Alliance alliance) {
+    const bool blue = alliance == packets::Alliance::BLUE;
+    // if the test path file is where the program runs follow every path in it, else the match routine
+    const bool testPaths = std::filesystem::exists(NANO_TEST_PATH_FILE);
+    const char* pathFile = testPaths ? NANO_TEST_PATH_FILE : NANO_PATH_FILE;
+
+    AllianceAuton auton;
+    auton.paths = Path::buildAllPathsFromJerryIO(pathFile, auton.startPose, auton.flags, blue);
+    if (!testPaths) {
+        auton.routine = autonRoutine(alliance);
+    }
+    if (auton.paths.empty()) {
+        std::cerr << "No paths loaded from " << pathFile << "\n";
+    }
+    else {
+        std::cerr << (blue ? "Blue" : "Red") << " paths from " << pathFile
+                  << (testPaths ? ", running every path in it\n" : ", running the match routine\n");
+    }
+    return auton;
+}
 
 Autonomous::Autonomous(PathFollower& pathFollower, Mechanisms& mechanisms, const SerialLink& link, AllianceAuton red, AllianceAuton blue,
                        StartCallback onStart, HeadingIncrement headingIncrement, TuningRunner* tuning)
@@ -58,6 +82,14 @@ bool Autonomous::autonOver() {
 void Autonomous::waitForAuton() {
     while (!shutdownRequested() && !enabled()) {
         m_pathFollower.stop();
+        // if the alliance on the brain's screen changed reseed the pose at its start pose so the screen's TO START and
+        // the LiDAR use that alliance's start
+        const packets::Alliance alliance = m_link.alliance();
+        if (alliance != m_seededAlliance && m_onStart) {
+            m_onStart(alliance == packets::Alliance::BLUE ? m_blue.startPose : m_red.startPose);
+            m_seededAlliance = alliance;
+            std::cerr << "Alliance set to " << (alliance == packets::Alliance::BLUE ? "blue" : "red") << ", pose reseeded at its start\n";
+        }
         m_ticker.wait();
     }
 }
@@ -410,6 +442,7 @@ void Autonomous::run() {
         // reseed the pose at the alliance's start before the first step
         if (m_onStart) {
             m_onStart(m_active->startPose);
+            m_seededAlliance = m_active == &m_blue ? packets::Alliance::BLUE : packets::Alliance::RED;
         }
         m_linkLost = false;
         bool finished = false;

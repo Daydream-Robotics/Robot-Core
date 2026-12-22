@@ -37,6 +37,7 @@ constexpr const char* NANO_PATH_FILE = ROBOTCORE_PATHS_DIR "/PsychosisPath.txt";
 #else
 constexpr const char* NANO_PATH_FILE = ROBOTCORE_PATHS_DIR "/InsomniaPath.txt"; // JerryIO path file the auton follows
 #endif
+constexpr const char* NANO_TEST_PATH_FILE = "path.jerryio.txt"; // if this file is where the program runs the auton runs every path in it instead of the match routine
 constexpr int NANO_START_RETRY_MS = 1000; // wait between tries when the link or IMU won't start (ms)
 constexpr int NANO_IMU_START_TRIES = 5; // tries to start the IMU (on its own thread, the EKF and autons don't wait) before running without it, odom_ekf_ then uses the wheels only
 
@@ -63,3 +64,4 @@ constexpr int ALLIANCE_SELECTOR_WIDTH_PX = 110; // button width (px), the screen
 constexpr int ALLIANCE_SELECTOR_HEIGHT_PX = 50; // button height (px), the screen is 240 tall
 constexpr int ALLIANCE_SELECTOR_X_PX = -6; // button offset from the screen's right edge (px), negative moves it left
 constexpr int ALLIANCE_SELECTOR_Y_PX = 10; // button offset from the screen's vertical middle (px), positive moves it down
+constexpr int ALLIANCE_SELECTOR_HIDE_CHECK_MS = 50; // how often LVGL's task checks whether hide() was called (ms)

@@ -13,7 +13,6 @@
 #include "localization/odometry.hpp"
 #include "motion/control/mpc.hpp"
 #include "motion/pathFollower.hpp"
-#include "motion/pathing/paths.hpp"
 #include "perception/lidar/lidarLocalization.hpp"
 #include "protocol/serial.hpp"
 #include "tuning/tuningRunner.hpp"
@@ -24,17 +23,11 @@
 
 int main() {
     // link and path file settings are in config/constants/nanoConstants.hpp
-    // the path file is written for red, blue's copy is rotated 180 deg about the field center
-    Autonomous::AllianceAuton red;
-    red.paths = Path::buildAllPathsFromJerryIO(NANO_PATH_FILE, red.startPose, red.flags);
-    red.routine = autonRoutine(packets::Alliance::RED);
-    if (red.paths.empty()) {
-        std::cerr << "No paths loaded from " << NANO_PATH_FILE << "\n";
+    Autonomous::AllianceAuton red = Autonomous::loadAuton(packets::Alliance::RED);
+    Autonomous::AllianceAuton blue = Autonomous::loadAuton(packets::Alliance::BLUE);
+    if (red.paths.empty() || blue.paths.empty()) {
         return 1;
     }
-    Autonomous::AllianceAuton blue;
-    blue.paths = Path::buildAllPathsFromJerryIO(NANO_PATH_FILE, blue.startPose, blue.flags, true);
-    blue.routine = autonRoutine(packets::Alliance::BLUE);
     const Pose redStart = red.startPose;
     const Pose blueStart = blue.startPose;
 
