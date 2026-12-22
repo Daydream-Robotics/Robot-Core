@@ -67,7 +67,7 @@ constexpr double AUTON_TURN_PUSH_RATE_RAD_S = 1e9; // a tank drive turn's least 
 constexpr double AUTON_TURN_UNWIND_RAD = 0.0; // a turn's done check and push aim this far past the target in the turning direction (rad), for the tires untwisting after the motors let go, 0 on the 24 in bot until its turns are tested
 constexpr double AUTON_TURN_SHORT_TOLERANCE_RAD = 0.0175; // a turn stopped short of that aim point counts as there only within this (rad), the same as AUTON_TURN_TOLERANCE_RAD keeps the 24 in bot's check symmetric
 constexpr double AUTON_TURN_OMEGA_MAX = 7.5; // fastest turn rate of the turn profile (rad/s)
-constexpr double AUTON_TURN_ALPHA_MAX = 14.0; // turn accel and decel of the profile (rad/s^2)
+constexpr double AUTON_TURN_ALPHA_MAX = 21.0; // turn accel and decel of the profile (rad/s^2), up from 14 for the 30 s auton, the last run's turns sat within 1 s of the 14 profile (24 in bot 2026-12-21)
 constexpr double AUTON_TURN_FRICTION_V = 1.4; // friction voltage for turning in place (V), higher than MPC_MOTOR_FRICTION_V because all wheels scrub laterally
 constexpr double AUTON_TURN_TOLERANCE_RAD = 0.0175; // heading within this of the target counts as there (rad, about 1.0 deg)
 constexpr double AUTON_TURN_SETTLE_RAD_S = 0.2; // turn rate under this counts as stopped (rad/s)
@@ -117,12 +117,15 @@ constexpr int AUTON_CLAW_RELEASE_MS = 400; // claw spins out this long to drop a
 constexpr int AUTON_TOGGLE_SPIN_MS = 800; // the toggle spins this long at the start (ms), PLACEHOLDER
 #else
 constexpr double AUTON_CASCADE_FLOOR_DEG = 0.0; // cascade height with the claw at the floor (motor deg)
-constexpr double AUTON_CASCADE_LOWER_GOAL_DEG = 600.0; // cascade height to drop a cup on the goal at (-47, -24) (motor deg), PLACEHOLDER
-constexpr double AUTON_CASCADE_UPPER_GOAL_DEG = 600.0; // cascade height to drop a cup on the goal at (-47, 24) (motor deg), PLACEHOLDER
-constexpr double AUTON_CASCADE_STACK_DEG = 150.0; // extra cascade height for each cup already on a goal (motor deg), PLACEHOLDER
-constexpr double AUTON_CASCADE_SET_DOWN_DEG = 60.0; // the cascade lowers this much onto the stack before the claw lets go (motor deg), PLACEHOLDER
+constexpr double AUTON_CASCADE_FLOOR_HEIGHT_IN = 7.0; // claw height with the cascade at AUTON_CASCADE_FLOOR_DEG (in), measured (24 in bot 2026-12-21)
+constexpr double AUTON_CASCADE_DEG_PER_IN = 37.5; // cascade motor deg per inch the claw rises, 600 deg raised it from 7 to 23 in (24 in bot 2026-12-21)
+// claw heights to score on, by how many pins the goal already has (in), docs/AUTON_ROUTINE_TUNING.md (24 in bot 2026-12-21)
+constexpr double AUTON_NEAR_GOAL_IN[] = {12.0, 15.5, 24.0}; // the goals by the matchloader at (-47, -24) and (-24, -47)
+constexpr double AUTON_FAR_GOAL_IN[] = {19.0, 34.5, 40.0}; // the goal at (-47, 24), the third (40) is a PLACEHOLDER guess
 constexpr double AUTON_RAISE_FROM_END_IN = 8.0; // the cascade starts raising this far from the end of a drive into a goal (in), the clearance check raised it no earlier
-constexpr int AUTON_CLAW_GRAB_MS = 400; // the robot waits this long with the claw pulling in after reaching a cup (ms), PLACEHOLDER
-constexpr int AUTON_CLAW_RELEASE_MS = 400; // claw spins out this long to drop a cup on a goal (ms), PLACEHOLDER
+constexpr int AUTON_CLAW_CLOSE_MS = 300; // after a score the claw intakes this long as the robot backs away and the cascade lowers, it stays stuck open without it (ms)
+constexpr int AUTON_CLAW_OPEN_MS = 500; // at the preload score the claw spins out this long to open as the cascade starts down (ms), spinning out opens it, PLACEHOLDER
+constexpr int AUTON_CLAW_GRAB_MS = 250; // the robot waits this long with the claw pulling in after reaching a cup (ms), PLACEHOLDER, 400 before the 30 s auton
+constexpr int AUTON_CLAW_RELEASE_MS = 800; // at a goal the cascade starts down to the floor and the robot waits this long before it pulls away, the cascade keeps lowering as it goes (ms), it pulled away a bit fast with none (24 in bot 2026-12-21)
 constexpr int AUTON_TOGGLE_SPIN_MS = 800; // the toggle spins this long at the start (ms), PLACEHOLDER
 #endif

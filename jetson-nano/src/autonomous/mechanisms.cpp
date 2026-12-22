@@ -19,9 +19,9 @@ std::optional<double> Mechanisms::positionDeg(uint8_t slot) const {
 
 void Mechanisms::cascadeTo(double deg) {
     m_cascadeTargetDeg = mechanisms::clampCascadeDeg(deg);
-    // if the height isn't known yet go at the up speed
+    // up at CASCADE_RPM, down at AUTON_CASCADE_DOWN_RPM. if the height isn't known yet go at the up speed
     const std::optional<double> height = cascadeHeightDeg();
-    const int rpm = height ? mechanisms::cascadeMoveRpm(m_cascadeTargetDeg - *height) : CASCADE_RPM;
+    const int rpm = height && m_cascadeTargetDeg < *height ? AUTON_CASCADE_DOWN_RPM : CASCADE_RPM;
     m_link.setGroup(packets::CASCADE_SLOT, packets::GroupMode::POSITION, static_cast<float>(m_cascadeTargetDeg),
                     static_cast<int16_t>(rpm));
 }

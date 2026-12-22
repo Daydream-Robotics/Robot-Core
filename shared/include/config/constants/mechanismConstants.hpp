@@ -96,9 +96,11 @@ constexpr int CLAW_OUT_CURRENT_LIMIT_MA = 2500; // current limit on the claw mot
 constexpr double AUTON_CASCADE_TOLERANCE_DEG = 20.0; // cascade within this of its target counts as there (motor deg)
 constexpr int AUTON_CASCADE_TIMEOUT_MS = 2500; // longest a step waits for the cascade (ms)
 constexpr int AUTON_TOGGLE_TIMEOUT_MS = 1500; // longest a step waits for a toggle turn (ms)
+constexpr int AUTON_CASCADE_DOWN_RPM = 150; // auton cascade speed going down (rpm), CASCADE_RPM * CASCADE_DOWN_SCALE
 #else
 // mechanism moves the Nano sends over the link
 constexpr double AUTON_CASCADE_TOLERANCE_DEG = 20.0; // cascade within this of its target counts as there (motor deg)
+constexpr int AUTON_CASCADE_DOWN_RPM = 200; // auton cascade speed going down (rpm), the green cartridge's max, not CASCADE_DOWN_SCALE (24 in bot 2026-12-21)
 constexpr int AUTON_CASCADE_TIMEOUT_MS = 2500; // longest a step waits for the cascade (ms)
 constexpr int AUTON_TOGGLE_TIMEOUT_MS = 1500; // longest a step waits for a toggle turn (ms)
 #endif
