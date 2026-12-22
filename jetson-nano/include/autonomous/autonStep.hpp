@@ -20,6 +20,7 @@ struct AutonStep {
         TURN, ///< turns in place to a heading, degrees in value
         TURN_BY, ///< turns in place by an angle from the robot's heading, degrees in value, clockwise positive
         CASCADE, ///< moves the cascade, height in motor degrees in value
+        CASCADE_BY, ///< moves the cascade up (or down if negative) from where it reads now, motor degrees in value
         TOGGLE, ///< turns the toggle mech to its next end angle, forward picks the way
         CLAW, ///< spins or stops the claw, claw picks the way
         TOGGLE_FOR, ///< spins the toggle for a time then stops it, milliseconds in value, forward picks the way
@@ -37,6 +38,7 @@ struct AutonStep {
     double targetY = 0.0; ///< STRAIGHT_ABSOLUTE: field y of the point (in)
     bool async = false; ///< PATH, STRAIGHT_RELATIVE, STRAIGHT_ABSOLUTE and TURN: true starts the move and goes on to the next step while it runs
     bool loose = false; ///< PATH, STRAIGHT_RELATIVE, STRAIGHT_ABSOLUTE, TURN and TURN_BY: true ends the move without its settle, see step::loose()
+    double speed = 1.0; ///< TURN and TURN_BY: fraction of the turn profile's top rate, see step::slow()
     bool forward = true; ///< TOGGLE and TOGGLE_FOR: true turns forward, false backward. STRAIGHT_ABSOLUTE: true drives forward to the point, false backs to it
     bool waitForIt = true; ///< CASCADE, TOGGLE, TOGGLE_FOR and CLAW_FOR: true waits until it's done before the next step
     Mechanisms::ClawDirection claw = Mechanisms::ClawDirection::Stopped; ///< CLAW and CLAW_FOR: which way it spins
@@ -146,6 +148,19 @@ inline AutonStep loose(AutonStep move) {
 }
 
 /**
+ * @brief Slows a turn: its profile's top rate is scaled by speed and its accel by speed squared, so the whole turn takes
+ * 1 / speed as long. Other steps ignore it. For example step::slow(step::turnTo(10), 0.7).
+ *
+ * @param move The turn step.
+ * @param speed Fraction of the normal turn speed, 0 to 1.
+ * @return AutonStep The same step, slower.
+ */
+inline AutonStep slow(AutonStep move, double speed) {
+    move.speed = speed;
+    return move;
+}
+
+/**
  * @brief Waits until the running async move is done. Goes on right away if no move is running.
  *
  * @return AutonStep The step.
@@ -194,6 +209,21 @@ inline AutonStep waitUntil(double traveled) {
 inline AutonStep cascadeTo(double degrees, bool waitForIt = true) {
     AutonStep s;
     s.type = AutonStep::Type::CASCADE;
+    s.value = degrees;
+    s.waitForIt = waitForIt;
+    return s;
+}
+
+/**
+ * @brief Moves the cascade up from where it reads when the step runs, so it doesn't depend on where 0 is.
+ *
+ * @param degrees How far to raise it (motor deg), negative lowers it.
+ * @param waitForIt true waits until it's within AUTON_CASCADE_TOLERANCE_DEG, false goes on to the next step right away.
+ * @return AutonStep The step.
+ */
+inline AutonStep cascadeBy(double degrees, bool waitForIt = true) {
+    AutonStep s;
+    s.type = AutonStep::Type::CASCADE_BY;
     s.value = degrees;
     s.waitForIt = waitForIt;
     return s;

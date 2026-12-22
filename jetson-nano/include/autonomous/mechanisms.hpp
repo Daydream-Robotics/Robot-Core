@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <optional>
 
 #include "protocol/serial.hpp"
@@ -50,6 +51,19 @@ public:
     bool cascadeThere() const;
 
     /**
+     * @brief Trims the cascade's height, call every tick. While the cascade holds still more than
+     * AUTON_CASCADE_TRIM_DEADBAND_DEG off its target it commands the target plus the error, at most
+     * AUTON_CASCADE_TRIM_MAX_DEG past it, so the motors' position control lands on the real height.
+     */
+    void update();
+
+    /**
+     * @brief Winds the cascade's slack in at AUTON_CASCADE_WIND_MV until it stops turning, then takes that as the
+     * floor every height is from. Runs in update(); a cascadeTo() meanwhile goes once it's taut. Call at auton start.
+     */
+    void startWindIn();
+
+    /**
      * @brief Turns the toggle mech one way to the next of TOGGLE_START_DEG and TOGGLE_END_DEG.
      *
      * @param forward true to turn forward, false to turn backward.
@@ -97,7 +111,29 @@ private:
      */
     std::optional<double> positionDeg(uint8_t slot) const;
 
+    /**
+     * @brief Sends the cascade a POSITION height from the taut floor, clamped on the motors' own frame.
+     *
+     * @param deg Height from the taut floor (motor deg).
+     * @param rpm Speed (rpm).
+     */
+    void sendCascade(double deg, int rpm);
+
+    /**
+     * @brief The wind-in's check, from update(): once it stops turning sets the floor and sends the waiting move.
+     */
+    void updateWindIn();
+
     SerialLink& m_link; ///< brain link
+    double m_floorDeg = 0.0; ///< taut floor on the motors' own frame, every cascade height is from it (motor deg)
+    bool m_winding = false; ///< the wind-in is running
+    std::optional<double> m_windPendingDeg; ///< cascadeTo() height asked for during the wind-in
+    std::chrono::steady_clock::time_point m_windStartAt{}; ///< when the wind-in started
+    std::chrono::steady_clock::time_point m_windCheckAt{}; ///< when the wind-in last checked
+    double m_windLastDeg = 0.0; ///< cascade position at the wind-in's last check (motor deg, motors' frame)
     double m_cascadeTargetDeg = 0.0; ///< last cascadeTo() height (motor deg)
+    double m_cascadeCommandDeg = 0.0; ///< height last sent to the brain, the target plus the trim (motor deg)
+    double m_trimLastDeg = 0.0; ///< cascade height at the last trim check (motor deg)
+    std::chrono::steady_clock::time_point m_trimCheckAt{}; ///< when the trim last checked the height
     double m_toggleTargetDeg = 0.0; ///< last toggleTurn() target (toggle motor deg)
 };

@@ -64,16 +64,18 @@ class PathFollower {
         /**
          * @brief Starts a turn in place to a heading, on a TurnProfile from the robot's heading the shorter way round
          * @param targetTheta Heading to turn to (rad), Pose convention: 0 along +y, pi/2 along +x, clockwise positive
+         * @param speed fraction of the profile's top rate, accel scales by its square
          * @returns false if there's no pose, so the turn didn't start
          */
-        bool setTurn(double targetTheta);
+        bool setTurn(double targetTheta, double speed = 1.0);
 
         /**
          * @brief Starts a turn in place by an angle from the robot's heading, the way its sign gives, past 180 deg too
          * @param deltaTheta Angle to turn (rad), clockwise positive
+         * @param speed fraction of the profile's top rate, accel scales by its square
          * @returns false if there's no pose, so the turn didn't start
          */
-        bool setTurnBy(double deltaTheta);
+        bool setTurnBy(double deltaTheta, double speed = 1.0);
 
         /**
          * @brief Executes a single clock step of the tracking controller
@@ -171,8 +173,9 @@ class PathFollower {
          * @brief Starts a turn in place from a pose by an angle, for setTurn() and setTurnBy()
          * @param pose the robot's pose, the turn holds its x and y
          * @param angle angle to turn (rad), clockwise positive
+         * @param speed fraction of the profile's top rate, accel scales by its square
          */
-        void startTurn(const Pose& pose, double angle);
+        void startTurn(const Pose& pose, double angle, double speed);
 
         /**
          * @brief step() for a turn

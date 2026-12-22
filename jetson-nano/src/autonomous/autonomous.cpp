@@ -108,6 +108,8 @@ void Autonomous::tick() {
         m_moveActive = false;
         std::cerr << m_moveName << " done\n";
     }
+    // keep the cascade on its real height
+    m_mechanisms.update();
     // if a timed spin is over stop that mechanism
     const auto now = std::chrono::steady_clock::now();
     if (m_toggleStopAt && now >= *m_toggleStopAt) {
@@ -235,7 +237,7 @@ bool Autonomous::runStep(const AutonStep& s) {
         }
         case AutonStep::Type::TURN:
             // if there's no pose yet hold until there is one
-            while (!m_pathFollower.setTurn(s.value * RAD_PER_DEG)) {
+            while (!m_pathFollower.setTurn(s.value * RAD_PER_DEG, s.speed)) {
                 m_pathFollower.stop();
                 tick();
                 if (autonOver()) {
@@ -246,7 +248,7 @@ bool Autonomous::runStep(const AutonStep& s) {
             return startMove("Turn", s.async, s.loose);
         case AutonStep::Type::TURN_BY:
             // if there's no pose yet hold until there is one
-            while (!m_pathFollower.setTurnBy(s.value * RAD_PER_DEG)) {
+            while (!m_pathFollower.setTurnBy(s.value * RAD_PER_DEG, s.speed)) {
                 m_pathFollower.stop();
                 tick();
                 if (autonOver()) {
@@ -284,6 +286,16 @@ bool Autonomous::runStep(const AutonStep& s) {
                 return true;
             }
             return holdUntil([this] { return m_mechanisms.cascadeThere(); }, AUTON_CASCADE_TIMEOUT_MS, "Cascade move");
+        case AutonStep::Type::CASCADE_BY: {
+            // from wherever it reads now, 0 if there's no reading yet
+            const double from = m_mechanisms.cascadeHeightDeg().value_or(0.0);
+            m_mechanisms.cascadeTo(from + s.value);
+            std::cerr << "Cascade by " << s.value << " deg, from " << from << " to " << from + s.value << " deg\n";
+            if (!s.waitForIt) {
+                return true;
+            }
+            return holdUntil([this] { return m_mechanisms.cascadeThere(); }, AUTON_CASCADE_TIMEOUT_MS, "Cascade move");
+        }
         case AutonStep::Type::TOGGLE:
             // a new toggle command replaces a timed spin
             m_toggleStopAt.reset();
@@ -444,6 +456,8 @@ void Autonomous::run() {
             m_onStart(m_active->startPose);
             m_seededAlliance = m_active == &m_blue ? packets::Alliance::BLUE : packets::Alliance::RED;
         }
+        // take up the cascade's slack while the first path drives, heights are from the taut string
+        m_mechanisms.startWindIn();
         m_linkLost = false;
         bool finished = false;
         // if the brain has a tuning routine armed run it instead of the routine steps

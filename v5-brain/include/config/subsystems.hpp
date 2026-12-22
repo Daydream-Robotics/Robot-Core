@@ -34,7 +34,8 @@ inline daydream::Drivetrain drivetrain(controller, leftMotors, rightMotors);
 
 // hold L1 or L2 to raise or lower, if CASCADE_TAP_ENABLED is true a double tap goes to the top or bottom
 inline daydream::Cascade cascade(
-    controller, cascadeMotors, pros::E_CONTROLLER_DIGITAL_L1, pros::E_CONTROLLER_DIGITAL_L2);
+    controller, cascadeMotors, pros::E_CONTROLLER_DIGITAL_L1, pros::E_CONTROLLER_DIGITAL_L2,
+    pros::E_CONTROLLER_DIGITAL_Y);
 
 // tap B or down to turn the mech forward or back to the next end angle, hold to spin
 inline daydream::Toggle toggle(

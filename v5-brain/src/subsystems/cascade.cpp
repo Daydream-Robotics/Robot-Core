@@ -12,11 +12,13 @@ Cascade::Cascade(
     pros::Controller& controller,
     pros::MotorGroup& motors,
     pros::controller_digital_e_t upButton,
-    pros::controller_digital_e_t downButton)
+    pros::controller_digital_e_t downButton,
+    pros::controller_digital_e_t windButton)
     : m_controller(controller),
       m_motors(motors),
       m_upButtonId(upButton),
-      m_downButtonId(downButton) {}
+      m_downButtonId(downButton),
+      m_windButtonId(windButton) {}
 
 void Cascade::initialize() {
     // one motor per port so an unplugged one doesn't stop the others
@@ -41,6 +43,7 @@ void Cascade::initialize() {
 void Cascade::control() {
     m_upButton.reset();
     m_downButton.reset();
+    m_winding = false;
     uint32_t lastLcdMs = 0;
     bool hasPrintedLcd = false;
 
@@ -49,8 +52,26 @@ void Cascade::control() {
         const bool downHeld = m_controller.get_digital(m_downButtonId);
         const uint32_t nowMs = pros::millis();
 
+        // a press of the wind button winds the slack in, L1 or L2 cancels it
+        if (!m_winding && m_controller.get_digital_new_press(m_windButtonId)) {
+            for (pros::Motor& motor : m_motorList) {
+                motor.move_voltage(CASCADE_WIND_MV);
+            }
+            m_winding = true;
+            m_windStartMs = nowMs;
+            m_windCheckMs = nowMs;
+            m_windLastDeg = height();
+        }
+        if (m_winding && (upHeld || downHeld)) {
+            m_winding = false;
+            stop();
+        }
+
+        if (m_winding) {
+            updateWind(nowMs);
+        }
         // if both are held stop
-        if (upHeld && downHeld) {
+        else if (upHeld && downHeld) {
             m_upButton.reset();
             m_downButton.reset();
             stop();
@@ -93,6 +114,22 @@ void Cascade::handleButton(TapHoldButton::Event event, int rpm, double limitDeg)
             break;
         case TapHoldButton::Event::Up:
             break;
+    }
+}
+
+void Cascade::updateWind(uint32_t nowMs) {
+    if (nowMs - m_windCheckMs < CASCADE_WIND_CHECK_MS) {
+        return;
+    }
+    const double deg = height();
+    const double moved = std::abs(deg - m_windLastDeg);
+    m_windLastDeg = deg;
+    m_windCheckMs = nowMs;
+    const uint32_t ran = nowMs - m_windStartMs;
+    // stopped turning: the string is taut
+    if ((ran >= CASCADE_WIND_MIN_MS && moved < CASCADE_WIND_STILL_DEG) || ran >= CASCADE_WIND_TIMEOUT_MS) {
+        m_winding = false;
+        stop();
     }
 }
 

@@ -166,17 +166,52 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
     // cascade heights to score on a goal with this many pins already on it, docs/AUTON_ROUTINE_TUNING.md
     constexpr auto nearGoal = [clawAt](int pinsBelow) { return clawAt(AUTON_NEAR_GOAL_IN[pinsBelow]); }; // (-47, -24)
     constexpr auto farGoal = [clawAt](int pinsBelow) { return clawAt(AUTON_FAR_GOAL_IN[pinsBelow]); };   // (-47, 24)
+    constexpr auto centreGoal = [clawAt]() { return clawAt(AUTON_CENTRE_GOAL_IN); };                     // (0, 0)
+
+    // CASCADE TEST, true runs only this instead of the match routine: no driving. auton start winds the slack in (the
+    // log says how long it took and where the taut floor is), then it raises the claw to 10, 20 and 30 in on the
+    // measured conversion from the lift tests (claw at 5 in at the taut floor, 32.9 deg/in, 2026-12-22), holding 4 s at
+    // each to measure, then comes back down to the floor. set false for the match routine
+    constexpr bool CASCADE_LIFT_TEST = false;
+
+    // CLAW OPEN TEST, true runs only this instead of the match routine: no driving. raises the cascade 10 in from where
+    // it starts (329 deg), then opens the claw the way the preload score does (spins out AUTON_CLAW_OPEN_MS). set
+    // false for the match routine
+    constexpr bool CLAW_OPEN_TEST = false;
+    if (CLAW_OPEN_TEST) {
+        return {
+            step::claw(ClawDirection::IdleIn),
+            step::cascadeBy(10.0 * AUTON_CASCADE_DEG_PER_IN), // up 10 in, waits until it's there
+            step::clawFor(ClawDirection::Out, AUTON_CLAW_OPEN_MS, true), // open, waits until it stops
+        };
+    }
+    if (CASCADE_LIFT_TEST) {
+        constexpr auto testAt = [](double inches) { return (inches - 5.0) * 32.9; };
+        return {
+            step::claw(ClawDirection::IdleIn),
+            step::cascadeTo(AUTON_CASCADE_FLOOR_DEG), // waits out the wind-in, then holds the taut floor
+            step::wait(1000),
+            step::cascadeTo(testAt(10.0)), // 164.5 deg
+            step::wait(4000),
+            step::cascadeTo(testAt(20.0)), // 493.5 deg
+            step::wait(4000),
+            step::cascadeTo(testAt(30.0)), // 822.5 deg
+            step::wait(4000),
+            step::cascadeTo(AUTON_CASCADE_FLOOR_DEG), // back down to the taut floor
+        };
+    }
     //
-    // 5 pins in about 30 s, then parked at the centre goal: the preload and the wall cup pin at (-70, -24) on the goal
-    // at (-47, -24), then a matchload from the loader at (-70, -59), the wall cup pin at (-70, 24) and the pin at
-    // (-24, 0) on the goal at (-47, 24). the matchload shares the loader with the 15 in bot. paths 3, 4, 5, 6, 7, 9
-    // and 11 are older routes' and unused. every score is from a cardinal heading (0, 90, 180 or 270) (24 in bot 2026-12-21)
+    // 5 pins in about 30 s, ending parked at the centre goal: the preload and the wall cup pin at (-70, -24) on the goal
+    // at (-47, -24), a matchload from the loader at (-70, -59) and the wall cup pin at (-70, 24) on the goal at
+    // (-47, 24), and the pin at (-24, 0) on the centre goal, which parks it too. the matchload shares the loader with
+    // the 15 in bot. paths 3, 4, 5, 6, 7, 10, 11 and 13 are older routes' and unused. every score is from a cardinal
+    // heading (0, 90, 180 or 270) (24 in bot 2026-12-22)
     //
     // reverse paths 8 and 12 back away from a pickup and turn at once. a turn in place within about 14 in of a goal
     // swings the frame corners (10.9 in out) into it, so every back off from a score is at least 7 in
     //
-    // step::loose() moves end without the settle: back offs, turns, reverse paths, and the score straights, which stop
-    // against the goal. pickups stay strict
+    // step::loose() moves end without the settle: back offs, turns and the paths leading into a score. every score and
+    // every pickup is strict (24 in bot 2026-12-22, loosen scores one at a time once they're reliable)
     //
     // claw and cascade, every pin (24 in bot 2026-12-21):
     //   approach with the cascade all the way down (lowered as the robot left the last goal, the blocking cascadeTo
@@ -185,13 +220,13 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
     //   at the goal the claw stops and the cascade starts all the way down to the floor (7 in). the robot waits
     //   AUTON_CLAW_RELEASE_MS while it drops, then pulls away with it still lowering
     //   moving away from the goal the claw closes (intakes AUTON_CLAW_CLOSE_MS, it stays stuck open without it)
-    //   the preload score is different: the claw spins out AUTON_CLAW_OPEN_MS to open as the cascade starts down, and
-    //   the robot pulls away after 0.1 s with no close
+    //   the preload score and score 3 (the matchload pin) are different: the claw spins out AUTON_CLAW_OPEN_MS to open
+    //   as the cascade starts down, and the robot pulls away after 0.1 s with no close
     return forAlliance({
         // start against the west wall at (-60.42, -0.80) facing 120 (60 deg off the wall), the back corner 0.25 in off
         // it, with a pin in the claw. no toggle, it drives off at once (24 in bot 2026-12-21)
         step::claw(ClawDirection::IdleIn),
-        step::cascadeTo(nearGoal(0), false),
+        step::cascadeTo(nearGoal(0), false), // false = don't wait, it raises while path 0 drives
 
         // score the preload on the goal at (-47, -24) from 180 (path 0): 13 in straight at 120, a tight 4 in radius
         // corner, and 6 in dead straight down the goal line, so if it swings wide at the corner it's back on the line
@@ -215,7 +250,7 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         step::turnTo(234.6),
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG),
         step::claw(ClawDirection::In),
-        step::straightAbsolute(-60.64, -19.17),
+        step::straightAbsolute(-60.44, -19.03), // 0.25 in back from the locked (-60.64, -19.17), it came in too fast (2026-12-22)
         step::wait(AUTON_CLAW_GRAB_MS),
 
         // back 20 in out of the wall turning onto the goal line due north of the goal at (-47, -24) (path 8), and
@@ -224,14 +259,15 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         step::claw(ClawDirection::IdleIn),
         step::cascadeTo(nearGoal(1), false),
         step::loose(step::path(8)),
-        step::straightAbsolute(-47.18, -16.79),
+        step::straightAbsolute(-47.18, -16.89), // 0.1 in further in than the locked -16.79 (2026-12-22)
         step::claw(ClawDirection::Stopped),
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false),
         step::wait(AUTON_CLAW_RELEASE_MS),
 
         // matchload: back 9 in straight north closing the claw, across north of the goal to (-36, -15), down the east
         // side of it and of the pin at (-48, -48), and onto the loader at (-70, -59) from 270 (path 1, the old
-        // matchload pickup, 0.5 in north of it: the last run took the pin a touch left)
+        // matchload pickup, 0.5 in north and 2 in further in at (-59.70, -58.00): runs took the pin a touch left and
+        // stopped 1.5 to 2 in short)
         step::clawFor(ClawDirection::In, AUTON_CLAW_CLOSE_MS),
         step::loose(step::straightAbsolute(-47.18, -7.79, false)),
         step::loose(step::turnTo(122.8)),
@@ -242,40 +278,48 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         step::path(1),
         step::wait(AUTON_CLAW_GRAB_MS),
 
-        // back 22 in east along the south wall, turn north, up the east side of the goal at (-47, -24) (path 2), and
-        // 8 in straight onto the goal at (-47, 24) from 0
+        // back 22 in east along the south wall, turn north, and up the east side of the goal at (-47, -24) onto the
+        // goal at (-47, 24) from 0 in one strict path (path 2). its last 6 in are dead straight up the goal line, so a
+        // wide swing coming round the curve is back on the line before the goal. run 011224's loose path 2 let go
+        // 30.7 deg off and 3.4 in east mid-curve, so the separate straight ran in at about 345 and twisted on the goal.
+        // with an 8 in tail run 035907 still started it 19 deg off and 1.8 in east, swung 1.6 in west and hit the goal
+        // 0.9 in short, and the settle's push into it knocked the pin out. with a 12 in tail it still missed, so the
+        // curve is now about twice as gentle (32.5 in least radius, 15.9 before) and the tail 6 in. the claw pulls in
+        // gently (IdleIn) the whole way carrying the matchload pin until it settles on the goal (2026-12-22)
         step::claw(ClawDirection::IdleIn),
         step::cascadeTo(farGoal(0), false),
         step::loose(step::straightAbsolute(-35.70, -58.50, false)),
-        step::loose(step::turnTo(10)),
-        step::loose(step::path(2)),
-        step::loose(step::straightAbsolute(-47.09, 16.75)),
-        step::claw(ClawDirection::Stopped),
+        step::loose(step::slow(step::turnTo(10), 0.35)), // 0.35 speed, so it takes about 2.9 times as long
+        step::path(2), // strict score: curve (32.5 in least radius) to (-47.09, 10.75) h0, then 6 in dead straight up the goal line
+        // dropped like the preload: the claw spins out to open as the cascade starts down, and the robot pulls away
+        // after 0.1 s with no close
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false),
-        step::wait(AUTON_CLAW_RELEASE_MS),
+        step::clawFor(ClawDirection::Out, AUTON_CLAW_OPEN_MS),
+        step::wait(100),
 
         // back 7.5 in, turn and drive 18.3 in straight onto the middle wall cup pin at (-70, 24) from 300.6, pushing
         // the other two away. strict like the (-70, -24) pickup, and it stops 9 in from the pin, 2 in deeper than the
-        // pickup that missed it
-        step::clawFor(ClawDirection::In, AUTON_CLAW_CLOSE_MS),
+        // pickup that missed it. no close after score 3's open, the claw intakes before the pickup anyway
         step::straightAbsolute(-47.09, 9.25, false),
         step::turnTo(300.6),
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG),
         step::claw(ClawDirection::In),
-        step::straightAbsolute(-62.82, 18.57),
+        step::straightAbsolute(-62.60, 18.44), // 0.25 in back from (-62.82, 18.57), it came in too fast (2026-12-22)
         step::wait(AUTON_CLAW_GRAB_MS),
 
         // back out of the wall turning to face north (path 12), and 14 in straight onto the goal at (-47, 24) from 0
         step::claw(ClawDirection::IdleIn),
         step::cascadeTo(farGoal(1), false),
         step::loose(step::path(12)),
-        step::loose(step::straightAbsolute(-47.09, 16.75)),
+        step::straightAbsolute(-47.09, 16.75), // strict score
         step::claw(ClawDirection::Stopped),
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false),
         step::wait(AUTON_CLAW_RELEASE_MS),
 
-        // back 7.5 in, take the pin at (-24, 0) from 111.8, turn to 20 and curve onto the east side of the same goal,
-        // scoring from 270 (path 10)
+        // back 7.5 in, take the pin at (-24, 0) from 111.8, and carry it straight on east onto the centre goal at (0, 0),
+        // scoring from 90 in one strict path (path 9): a curve onto the y = 0 line at (-14.8, 0), then 8 in dead straight
+        // in to (-6.8, 0). the robot stays there, parked at the centre goal. paths 10 and 13 (the old score on the goal
+        // at (-47, 24) from 270 and the park) are unused (24 in bot 2026-12-22)
         step::clawFor(ClawDirection::In, AUTON_CLAW_CLOSE_MS),
         step::loose(step::straightAbsolute(-47.09, 9.25, false)),
         step::loose(step::turnTo(111.8)),
@@ -284,16 +328,11 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         step::straightAbsolute(-32.17, 3.27),
         step::wait(AUTON_CLAW_GRAB_MS),
         step::claw(ClawDirection::IdleIn),
-        step::cascadeTo(farGoal(2), false),
-        step::loose(step::turnTo(20)),
-        step::loose(step::path(10)),
+        step::cascadeTo(centreGoal(), false),
+        step::path(9), // strict score
         step::claw(ClawDirection::Stopped),
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false),
         step::wait(AUTON_CLAW_RELEASE_MS),
-
-        // reverse east off the goal into the middle (path 13), parked with the rear about 2.5 in off the centre goal
-        step::clawFor(ClawDirection::In, AUTON_CLAW_CLOSE_MS),
-        step::path(13),
     }, alliance);
 }
 #endif
