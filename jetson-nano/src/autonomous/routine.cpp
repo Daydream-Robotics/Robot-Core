@@ -34,7 +34,76 @@
 #if defined(ROBOT_15IN)
 std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
     using ClawDirection = Mechanisms::ClawDirection;
-    // cascade heights with this many pins already on each goal
+    // claw height (in) to cascade degrees, and the score height on the goal at (24, -47) with this many pins on it
+    constexpr auto clawAt = [](double inches) {
+        return AUTON_CASCADE_FLOOR_DEG + (inches - AUTON_CASCADE_FLOOR_HEIGHT_IN) * AUTON_CASCADE_DEG_PER_IN;
+    };
+    constexpr auto goal = [clawAt](int pinsBelow) { return clawAt(AUTON_GOAL_IN[pinsBelow]); };
+
+    // CASCADE TEST, true runs only this instead of the match routine: no driving. the 15 in bot has no inch conversion
+    // yet. from the base (auton zeroes the cascade where it starts) it raises to 250, 500 and 750 deg, holding 4 s at
+    // each to measure the claw height, then comes back down. CASCADE_MAX_DEG is 950 on this bot. set false for the
+    // match routine
+    constexpr bool CASCADE_LIFT_TEST = false;
+    if (CASCADE_LIFT_TEST) {
+        return {
+            step::claw(ClawDirection::IdleIn),
+            step::wait(1000), // measure the base
+            step::cascadeTo(250.0),
+            step::wait(4000),
+            step::cascadeTo(500.0),
+            step::wait(4000),
+            step::cascadeTo(750.0),
+            step::wait(4000),
+            step::cascadeTo(AUTON_CASCADE_FLOOR_DEG), // back down to the base
+        };
+    }
+
+    // the 24 in bot's pins 1 and 2 turned 90 deg onto this bot's side of the field: (x, y) -> (-y, x) and heading - 90,
+    // so its goal at (-47, -24) is the goal at (24, -47) and its wall cup pin at (-70, -24) is the one at (24, -70).
+    // the heights are the 24 in bot's scores 3 and 4 (AUTON_GOAL_IN). paths 0 and 7 are its paths 0 and 8 turned the
+    // same way. paths 1 to 6 are the old route's and unused (2026-12-22)
+    return forAlliance({
+        // start against the south wall at (0.80, -60.42) facing 30 (60 deg off the wall), with a pin in the claw. no
+        // toggle, it drives off at once
+        step::claw(ClawDirection::IdleIn),
+        step::cascadeTo(goal(0), false), // false = don't wait, it raises while path 0 drives
+
+        // score the preload on the goal at (24, -47) from 90 (path 0): 13 in straight at 30, a tight 4 in radius corner,
+        // and 6 in dead straight along the goal line (y = -47.43, the 24 in bot's x = -47.43). strict. at
+        // the goal the cascade drops and the claw spins out to open as it starts down (spinning out opens it), and the
+        // robot pulls away after 0.1 s
+        step::path(0),
+        step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false),
+        step::clawFor(ClawDirection::Out, AUTON_CLAW_OPEN_MS),
+        step::wait(100), // holds 0.1 s after the drop starts before pulling away
+
+        // back out 7 in west, turn to face the middle wall cup pin at (24, -70) and drive 16 in straight onto it from
+        // 144.6, pushing the other two away, so it finishes pressed on the wall. the back off and turn are strict so the
+        // straight starts on its line
+        step::straightAbsolute(9.79, -47.43, false),
+        step::turnTo(144.6),
+        step::cascadeTo(AUTON_CASCADE_FLOOR_DEG),
+        step::claw(ClawDirection::In),
+        step::straightAbsolute(19.03, -60.44),
+        step::wait(AUTON_CLAW_GRAB_MS),
+
+        // back 20 in out of the wall turning onto the goal line due west of the goal at (24, -47) (path 7), and 11.9 in
+        // straight onto it from 90, strict. a plain release, no spin out: the claw stops, the cascade lowers to the floor
+        // and the robot waits AUTON_CLAW_RELEASE_MS
+        step::claw(ClawDirection::IdleIn),
+        step::cascadeTo(goal(1), false),
+        step::loose(step::path(7)),
+        step::straightAbsolute(16.89, -47.18),
+        step::claw(ClawDirection::Stopped),
+        step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false),
+        step::wait(AUTON_CLAW_RELEASE_MS),
+    }, alliance);
+}
+
+// the 15 in bot's old route, before it took the 24 in bot's pins 1 and 2 (2026-12-22). unused, kept for its moves
+[[maybe_unused]] static std::vector<AutonStep> oldRoute15(packets::Alliance alliance) {
+    using ClawDirection = Mechanisms::ClawDirection;
     constexpr auto lowerGoal = [](int pinsBelow) { return AUTON_CASCADE_LOWER_GOAL_DEG + pinsBelow * AUTON_CASCADE_STACK_DEG; };
     constexpr auto upperGoal = [](int pinsBelow) { return AUTON_CASCADE_UPPER_GOAL_DEG + pinsBelow * AUTON_CASCADE_STACK_DEG; };
 

@@ -112,8 +112,16 @@ constexpr double AUTON_CASCADE_UPPER_GOAL_DEG = 600.0; // cascade height to drop
 constexpr double AUTON_CASCADE_STACK_DEG = 150.0; // extra cascade height for each cup already on a goal (motor deg), PLACEHOLDER
 constexpr double AUTON_CASCADE_SET_DOWN_DEG = 60.0; // the cascade lowers this much onto the stack before the claw lets go (motor deg), PLACEHOLDER
 constexpr double AUTON_RAISE_FROM_END_IN = 8.0; // the cascade starts raising this far from the end of a drive into a goal (in)
-constexpr int AUTON_CLAW_GRAB_MS = 400; // the robot waits this long with the claw pulling in after reaching a cup (ms), PLACEHOLDER
-constexpr int AUTON_CLAW_RELEASE_MS = 400; // claw spins out this long to drop a cup on a goal (ms), PLACEHOLDER
+// claw height to cascade degrees, the 24 in bot's for now: PLACEHOLDERS until the 15 in bot's cascade height test runs
+// (its cascade and claw differ, see docs/AUTON_ROUTINE_TUNING.md)
+constexpr double AUTON_CASCADE_FLOOR_HEIGHT_IN = 5.0; // claw height with the cascade at AUTON_CASCADE_FLOOR_DEG (in), PLACEHOLDER (24 in bot's)
+constexpr double AUTON_CASCADE_DEG_PER_IN = 32.9; // cascade motor deg per inch the claw rises, PLACEHOLDER (24 in bot's)
+// claw heights to score on the goal at (24, -47), by how many pins it already has (in): the 24 in bot's scores 3 and 4
+// on the goal at (-47, 24). at the placeholder conversion the second is 970 deg, past CASCADE_MAX_DEG (950) (2026-12-22)
+constexpr double AUTON_GOAL_IN[] = {18.0, 34.5};
+constexpr int AUTON_CLAW_OPEN_MS = 500; // at the preload score the claw spins out this long to open as the cascade starts down (ms), the 24 in bot's
+constexpr int AUTON_CLAW_GRAB_MS = 250; // the robot waits this long with the claw pulling in after reaching a pin (ms), the 24 in bot's
+constexpr int AUTON_CLAW_RELEASE_MS = 800; // the robot waits this long at a goal while the cascade drops (ms), the 24 in bot's
 constexpr int AUTON_TOGGLE_SPIN_MS = 800; // the toggle spins this long at the start (ms), PLACEHOLDER
 #else
 constexpr double AUTON_CASCADE_FLOOR_DEG = 0.0; // cascade height with the claw at the floor (motor deg), the auton-start zero with the slack wound in
