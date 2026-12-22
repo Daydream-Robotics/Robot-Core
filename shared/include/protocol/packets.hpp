@@ -361,7 +361,7 @@ namespace packets {
         template <class T>
         void put(const T& v) {
             // copy v's raw bytes to the cursor
-            std::memcpy(buf + n, &v, sizeof v);
+            std::memcpy(buf + n, &v, sizeof(v));
             // move the cursor past what was just written, so the next put() lands right after it
             n += sizeof v;
         }
@@ -390,7 +390,7 @@ namespace packets {
                 return false;
             }
             // copy the bytes at the cursor into v
-            std::memcpy(&v, buf + n, sizeof v);
+            std::memcpy(&v, buf + n, sizeof(v));
             // move the cursor past what was just read, so the next get() starts right after it
             n += sizeof v;
             return true;
