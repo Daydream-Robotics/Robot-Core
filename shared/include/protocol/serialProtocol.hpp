@@ -1,6 +1,6 @@
 /**
  * @file serialProtocol.hpp
- * @brief framing layer for the V5 Brain ⇄ Jetson Nano serial link
+ * @brief framing layer for the V5 Brain ,-> Jetson Nano serial link
  *
  * turns payloads into frames and frames back into payloads
  * both sides compile the same file using their build's platform define
@@ -12,7 +12,6 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <optional>
 #include <vector>
 
@@ -23,6 +22,8 @@
 #endif
 
 #ifdef __v5_brain__
+    #include <memory>
+
     #include "pros/serial.hpp"
 #endif
 
@@ -79,6 +80,7 @@ private:
     friend class SerialLink;
 
     #pragma pack(push, 1)
+    
     /// @brief binary packet header
     struct BinaryHeader {
         uint16_t sync; ///< frame start marker (0x55 0xAA)
