@@ -185,7 +185,7 @@ private:
      * returns at most one frame per call, so call it in a loop until it
      * returns std::nullopt
      *
-     * Brain: doesn't blocks. Nano: blocks up to 100 ms waiting for bytes
+     * Brain: doesn blocks over RS-485 but does for USB. Nano: blocks up to 100 ms waiting for bytes
      *
      * @return std::optional<Frame> the frame, or std::nullopt if no full valid frame is buffered
      */
