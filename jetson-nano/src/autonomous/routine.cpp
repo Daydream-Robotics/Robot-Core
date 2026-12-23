@@ -305,7 +305,7 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
     return forAlliance({
         // start against the west wall at (-60.42, -0.80) facing 120 (60 deg off the wall), the back corner 0.25 in off
         // it, with a pin in the claw. no toggle, it drives off at once (24 in bot 2026-12-21)
-        step::claw(ClawDirection::IdleIn),
+        step::claw(ClawDirection::Stopped), // no intake on the way to the goal (2026-12-23)
         step::cascadeTo(20.0, true), // lifts the pin a touch off the floor first so it doesn't drag, waits for it
         step::cascadeTo(nearGoal(0), false), // false = don't wait, it raises while path 0 drives
 
@@ -316,11 +316,7 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         // goal centre (x = -47.43), the last run still came in that much wide. at the goal the cascade drops and the
         // claw spins out to open as it starts down (spinning out opens it), and the robot pulls away at once with no
         // wait. only this score opens the claw
-        // the claw stops idling in for the last 6 in (the dead straight tail), so it isn't pulling in at the release
-        step::path(0, true),
-        step::waitUntilFromEnd(6.0),
-        step::claw(ClawDirection::Stopped),
-        step::waitUntilDone(),
+        step::path(0),
         step::cascadeTo(clawAt(AUTON_NEAR_GOAL_IN[0] - 1.0)), // on the goal it lowers 1 in first and waits for it
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false),
         step::clawFor(ClawDirection::Out, AUTON_CLAW_OPEN_MS),
@@ -338,7 +334,7 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false), // lowers through the turn, no wait
         step::turnTo(234.6),
         step::claw(ClawDirection::In), // full intake onto the pin, which closes it too
-        step::straightAbsolute(-60.44, -19.03), // 0.25 in back from the locked (-60.64, -19.17), it came in too fast (2026-12-22)
+        step::straightAbsolute(-60.52, -19.09), // the pin 4 pickup (-60.52, 19.09) mirrored, it works every time (2026-12-23)
         step::wait(AUTON_CLAW_GRAB_MS),
 
         // back 20 in out of the wall turning onto the goal line due north of the goal at (-47, -24) (path 8), and
@@ -375,17 +371,12 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         // with an 8 in tail run 035907 still started it 19 deg off and 1.8 in east, swung 1.6 in west and hit the goal
         // 0.9 in short, and the settle's push into it knocked the pin out. with a 12 in tail it still missed, so the
         // curve is now about twice as gentle (32.5 in least radius, 15.9 before) and the tail 6 in. the claw pulls in
-        // gently (IdleIn) the whole way carrying the matchload pin until it settles on the goal (2026-12-22)
-        step::claw(ClawDirection::IdleIn),
+        // nothing (stopped) the whole way carrying the matchload pin, no intake (2026-12-23)
+        step::claw(ClawDirection::Stopped),
         step::cascadeTo(farGoal(0), false),
         step::loose(step::straightAbsolute(-35.70, -58.50, false)),
         step::loose(step::slow(step::turnTo(10), 0.35)), // 0.35 speed, so it takes about 2.9 times as long
-        // strict score: curve (32.5 in least radius) to (-47.09, 10.75) h0, then 6 in dead straight up the goal line.
-        // the claw stops idling in for that 6 in tail, so it isn't pulling in at the release
-        step::path(2, true),
-        step::waitUntilFromEnd(6.0),
-        step::claw(ClawDirection::Stopped),
-        step::waitUntilDone(),
+        step::path(2), // strict score: curve (32.5 in least radius) to (-47.09, 10.75) h0, then 6 in dead straight up the goal line
         // dropped like the preload: on the goal it lowers 1 in first and waits for it, then the claw spins out to open
         // as the cascade starts down, and the robot pulls away after 0.1 s
         step::cascadeTo(clawAt(AUTON_FAR_GOAL_IN[0] - 1.0)),
@@ -402,7 +393,7 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         step::turnTo(305.4),
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG),
         step::claw(ClawDirection::In), // full intake onto the pin, which closes it too
-        step::straightAbsolute(-60.44, 19.03),
+        step::straightAbsolute(-60.52, 19.09), // 0.1 in further along 305.4 than the mirrored (-60.44, 19.03) (2026-12-23)
         step::wait(AUTON_CLAW_GRAB_MS),
 
         // back out of the wall turning to face north (path 12), and 14 in straight onto the goal at (-47, 24) from 0
@@ -421,14 +412,12 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         step::clawFor(ClawDirection::Out, AUTON_CLAW_OPEN_MS), // spins out to open as it backs away (2026-12-22)
         step::loose(step::straightAbsolute(-47.09, 9.25, false)),
         step::loose(step::turnTo(111.8)),
+        // facing the pin the claw spins out to open (AUTON_CLAW_OPEN_MS, it stays open) and the robot drives onto it
+        // open so it comes round the cup and pin, then at the end it intakes at full power to close on it (2026-12-23).
+        // the straight ends 1 in further along 111.8 than (-32.17, 3.27)
+        step::clawFor(ClawDirection::Out, AUTON_CLAW_OPEN_MS),
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG),
-        step::claw(ClawDirection::In), // full intake onto the pin, which closes it too
-        // 1 in further along 111.8 than (-32.17, 3.27). 2 in from the end the claw spins out to open so it comes round
-        // the cup and pin wider, then at the end it goes back to full intake for the grab (2026-12-23)
-        step::straightAbsolute(-31.24, 2.90, true, true),
-        step::waitUntilFromEnd(2.0),
-        step::claw(ClawDirection::Out),
-        step::waitUntilDone(),
+        step::loose(step::straightAbsolute(-31.24, 2.90)), // loose, the open claw catches the pin anyway (2026-12-23)
         step::claw(ClawDirection::In),
         step::wait(AUTON_CLAW_GRAB_MS),
         step::claw(ClawDirection::IdleIn),
