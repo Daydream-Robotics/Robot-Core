@@ -101,6 +101,14 @@ class PathFollower {
         void setLoose(bool loose);
 
         /**
+         * @brief Gives the path, straight or turn just loaded its own settle timeout in place of PATH_SETTLE_TIMEOUT_S.
+         * setPath(), the straights and the turns put it back to PATH_SETTLE_TIMEOUT_S, call this after them.
+         *
+         * @param seconds Settle timeout (s), 0 or less keeps PATH_SETTLE_TIMEOUT_S.
+         */
+        void setSettleTimeout(double seconds);
+
+        /**
          * @brief Whether the current move is a turn from setTurn() or setTurnBy()
          * @returns false for a path or a straight
          */
@@ -243,6 +251,7 @@ class PathFollower {
         double m_distanceFromEnd = 999.0; /**< arc length to the end of the path in inches */
         bool m_isFinished = false; /**< Boolean true if end of path reached */
         bool m_loose = false; ///< the current move ends without a settle, see setLoose()
+        double m_settleTimeoutS = 0.0; ///< the current move's settle timeout (s), every move start sets it, see setSettleTimeout()
         bool m_settling = false; ///< true once the path reached its end and step() turns to the end heading
         Pose m_settleTarget{0.0, 0.0, 0.0}; ///< position the robot reached the end at and the end heading, held while settling, the heading is flipped for a reverse path
         int64_t m_settleStartUs = 0; ///< when the settle started (us)

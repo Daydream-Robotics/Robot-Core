@@ -90,7 +90,7 @@ constexpr double PATH_SETTLE_PULSE_RATE_RAD_S = 0.15; // turn rate toward the en
 constexpr double PATH_SETTLE_PULSE_S = 0.06; // longest push under PATH_SETTLE_PULSE_RAD (s), 3 steps, the 15 in bot only started turning at the third step and pushes cut by PATH_SETTLE_PULSE_RATE_RAD_S still coasted 2.3-3 deg (2026-12-15)
 constexpr double PATH_SETTLE_PULSE_WAIT_S = 0.12; // least coast after a pulse before the next push (s), about the command delay so the pulse acts first
 constexpr double PATH_SETTLE_LEAD_SLOW_RAD_S = 0.15; // turn rate under this uses PATH_SETTLE_LEAD_SLOW_S (rad/s, about 9 deg/s), at 0.35 the 15 in bot broke free at 2.2-2.4 V and coasted 1-2.4 deg past the end heading (2026-12-15)
-constexpr double PATH_SETTLE_TIMEOUT_S = 1.2; // a path ends this long after reaching its end even if the robot isn't on the end point and heading (s), long enough to drive the last inch, turn about 25 deg in place and settle under 1 deg
+constexpr double PATH_SETTLE_TIMEOUT_S = 0.6; // 1.2 before, the 24 in bot's scores ran out the full 1.2 s on the goal without fixing the heading (2026-12-23). a path ends this long after reaching its end even if the robot isn't on the end point and heading (s), long enough to drive the last inch, turn about 25 deg in place and settle under 1 deg
 constexpr double PATH_SETTLE_ALONG_TOLERANCE_IN = 0.3; // the settle drives forward or back until the robot is within this of the end point along the end heading (in), the 15 in bot stopped 0.8-1.2 in short without it, rocked 0.6-0.9 in each way at 0.25 before the slide lead (2026-12-14) and stopped 0.1-0.4 in short at 0.5 (2026-12-15)
 constexpr double PATH_SETTLE_ALONG_FORWARD_MV = 2600.0; // least voltage both tank drive sides get forward when the along push starts (mV), the 15 in bot breaks free at 2850-3200 forward (2026-12-14)
 constexpr double PATH_SETTLE_ALONG_REVERSE_MV = 2000.0; // least voltage both tank drive sides get back when the along push starts (mV), the 15 in bot breaks free at 2250-2350 back (2026-12-14)
@@ -135,6 +135,6 @@ constexpr double AUTON_RAISE_FROM_END_IN = 8.0; // the cascade starts raising th
 constexpr int AUTON_CLAW_CLOSE_MS = 100; // after an open the claw intakes this long to close before the next forward move, then idles in (ms) (2026-12-22)
 constexpr int AUTON_CLAW_OPEN_MS = 500; // at the preload score the claw spins out this long to open as the cascade starts down (ms), spinning out opens it, PLACEHOLDER
 constexpr int AUTON_CLAW_GRAB_MS = 250; // the robot waits this long with the claw pulling in after reaching a cup (ms), PLACEHOLDER, 400 before the 30 s auton
-constexpr int AUTON_CLAW_RELEASE_MS = 800; // at a goal the cascade starts down to the floor and the robot waits this long before it pulls away, the cascade keeps lowering as it goes (ms), it pulled away a bit fast with none (24 in bot 2026-12-21)
+constexpr int AUTON_CLAW_RELEASE_MS = 400; // at a goal the cascade starts down to the floor and the robot waits this long before it pulls away, the cascade keeps lowering as it goes (ms), it pulled away a bit fast with none (24 in bot 2026-12-21), 800 before, halved for the 30 s auton (2026-12-23)
 constexpr int AUTON_TOGGLE_SPIN_MS = 800; // the toggle spins this long at the start (ms), PLACEHOLDER
 #endif

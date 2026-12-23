@@ -377,7 +377,9 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         step::cascadeTo(farGoal(0), false),
         step::loose(step::straightAbsolute(-35.70, -58.50, false)),
         step::loose(step::slow(step::turnTo(10), 0.75)), // 0.75 speed, so it takes about 1.33 times as long (2026-12-23)
-        step::path(2), // strict score: curve (32.5 in least radius) to (-47.09, 10.75) h0, then 6 in dead straight up the goal line
+        // strict score: curve (32.5 in least radius) to (-47.09, 10.75) h0, then 6 in dead straight up the goal line. its
+        // settle gets 0.9 s, 0.3 s more than the rest: at 0.6 s run 144357 missed it 2.1 in off and 9.6 deg (2026-12-23)
+        step::settleFor(step::path(2), 0.9),
         // dropped like the preload: on the goal it lowers 1 in first and waits for it, then the claw spins out to open
         // as the cascade starts down, and the robot pulls away after 0.1 s
         step::cascadeTo(clawAt(AUTON_FAR_GOAL_IN[0] - 1.0)),
@@ -390,7 +392,7 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         // pickup anyway
         // the approach is the (-70, -24) pickup's mirrored across y = 0 (heading 234.6 -> 305.4, end (-60.44, 19.03)),
         // the back off stopping on that line at this goal's x. run 2026-12-22 had the pin left of the old 300.6 line's
-        step::straightAbsolute(-47.09, 9.55, false),
+        step::loose(step::straightAbsolute(-47.09, 9.55, false)), // loose back off like after pin 1, the strict turn lines it up (2026-12-23)
         step::turnTo(305.4),
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG),
         step::claw(ClawDirection::In), // full intake onto the pin, which closes it too

@@ -40,6 +40,7 @@ struct AutonStep {
     bool async = false; ///< PATH, STRAIGHT_RELATIVE, STRAIGHT_ABSOLUTE and TURN: true starts the move and goes on to the next step while it runs
     bool loose = false; ///< PATH, STRAIGHT_RELATIVE, STRAIGHT_ABSOLUTE, TURN and TURN_BY: true ends the move without its settle, see step::loose()
     double speed = 1.0; ///< TURN and TURN_BY: fraction of the turn profile's top rate, see step::slow()
+    double settleS = 0.0; ///< PATH, STRAIGHT_RELATIVE, STRAIGHT_ABSOLUTE, TURN and TURN_BY: own settle timeout (s), 0 keeps PATH_SETTLE_TIMEOUT_S, see step::settleFor()
     bool forward = true; ///< TOGGLE and TOGGLE_FOR: true turns forward, false backward. STRAIGHT_ABSOLUTE: true drives forward to the point, false backs to it
     bool waitForIt = true; ///< CASCADE, TOGGLE, TOGGLE_FOR and CLAW_FOR: true waits until it's done before the next step
     Mechanisms::ClawDirection claw = Mechanisms::ClawDirection::Stopped; ///< CLAW and CLAW_FOR: which way it spins
@@ -147,6 +148,19 @@ inline AutonStep turnBy(double degrees, bool async = false) {
  */
 inline AutonStep loose(AutonStep move) {
     move.loose = true;
+    return move;
+}
+
+/**
+ * @brief Gives a strict path, straight or turn its own settle timeout in place of PATH_SETTLE_TIMEOUT_S, for a move that
+ * needs longer (or less) to line up at its end. Other steps ignore it. For example step::settleFor(step::path(2), 0.9).
+ *
+ * @param move The path, straight or turn step.
+ * @param seconds Longest settle at its end (s).
+ * @return AutonStep The same step with its own settle timeout.
+ */
+inline AutonStep settleFor(AutonStep move, double seconds) {
+    move.settleS = seconds;
     return move;
 }
 

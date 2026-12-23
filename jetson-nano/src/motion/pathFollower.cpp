@@ -33,6 +33,7 @@ void PathFollower::setPath(const ALS_Path& path, PathFlag flag) {
     m_currentSampleIdx = 0;
     m_isFinished = false;
     m_loose = false;
+    m_settleTimeoutS = PATH_SETTLE_TIMEOUT_S;
     m_settling = false;
     m_trackSqSum = 0.0;
     m_trackMax = 0.0;
@@ -122,6 +123,7 @@ void PathFollower::startTurn(const Pose& pose, double angle, double speed) {
     m_mode = Mode::TURN;
     m_isFinished = false;
     m_loose = false;
+    m_settleTimeoutS = PATH_SETTLE_TIMEOUT_S;
     m_settling = false;
     m_turnStart = pose;
     m_turnTarget = utils::wrapAngle(pose.theta + angle);
@@ -155,6 +157,10 @@ void PathFollower::stop() {
 
 void PathFollower::setLoose(bool loose) {
     m_loose = loose;
+}
+
+void PathFollower::setSettleTimeout(double seconds) {
+    m_settleTimeoutS = seconds > 0.0 ? seconds : PATH_SETTLE_TIMEOUT_S;
 }
 
 bool PathFollower::isTurn() const {
@@ -471,7 +477,7 @@ bool PathFollower::stepSettle(const Pose& pose, const DriveState& drive, int64_t
         m_isFinished = true;
         return true;
     }
-    if ((nowUs - m_settleStartUs) / 1e6 >= PATH_SETTLE_TIMEOUT_S) {
+    if ((nowUs - m_settleStartUs) / 1e6 >= m_settleTimeoutS) {
         if (m_mode == Mode::TURN) {
             printTurnResult(error, (nowUs - m_turnStartUs) / 1e6, true);
         }
