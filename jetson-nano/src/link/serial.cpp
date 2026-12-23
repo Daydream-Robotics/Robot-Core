@@ -135,11 +135,15 @@ bool SerialLink::start() {
 }
 
 bool SerialLink::startWithRetry(const std::function<bool()>& stopRequested) {
+    // with the brain off this waits a long time under `tune service`, so it says so once and then once a minute
+    int tries = 0;
     while (!start()) {
         if (stopRequested && stopRequested()) {
             return false;
         }
-        std::cerr << "Could not start the brain link, retrying\n";
+        if (tries++ % 60 == 0) {
+            std::cerr << "Could not start the brain link, retrying\n";
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(NANO_START_RETRY_MS));
     }
     return true;

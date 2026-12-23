@@ -432,6 +432,13 @@ public:
      * @return bool false if no state arrived in the last 5 state periods
      */
     bool linkUp() const;
+
+    /**
+     * @brief when the latest state arrived
+     *
+     * @return int64_t Nano µs (utils::nowUs()), 0 if no state ever arrived
+     */
+    int64_t lastStateUs() const { return m_lastStateUs; }
     #endif
 
 private:

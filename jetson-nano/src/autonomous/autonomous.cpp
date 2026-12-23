@@ -81,6 +81,14 @@ bool Autonomous::autonOver() {
 
 void Autonomous::waitForAuton() {
     while (!shutdownRequested() && !enabled()) {
+        // Robot-Core stopped (another program, stopped or the brain off): exit so the LiDAR stops, `tune service`
+        // starts the program again for the next run
+        const int64_t lastStateUs = m_link.lastStateUs();
+        if (lastStateUs != 0 && utils::nowUs() - lastStateUs > static_cast<int64_t>(NANO_EXIT_AFTER_LINK_LOST_MS) * 1000) {
+            std::cerr << "Robot-Core quiet for " << NANO_EXIT_AFTER_LINK_LOST_MS / 1000 << " s, exiting\n";
+            requestShutdown();
+            break;
+        }
         m_pathFollower.stop();
         // if the alliance on the brain's screen changed reseed the pose at its start pose so the screen's TO START and
         // the LiDAR use that alliance's start

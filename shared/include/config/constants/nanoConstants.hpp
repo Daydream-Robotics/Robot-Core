@@ -39,6 +39,7 @@ constexpr const char* NANO_PATH_FILE = ROBOTCORE_PATHS_DIR "/InsomniaPath.txt"; 
 #endif
 constexpr const char* NANO_TEST_PATH_FILE = "path.jerryio.txt"; // if this file is where the program runs the auton runs every path in it instead of the match routine
 constexpr int NANO_START_RETRY_MS = 1000; // wait between tries when the link or IMU won't start (ms)
+constexpr int NANO_EXIT_AFTER_LINK_LOST_MS = 10000; // outside an auton the program exits once Robot-Core on the brain has been quiet this long, so the LiDAR stops and `tune service` starts it again for the next run (ms)
 constexpr int NANO_IMU_START_TRIES = 5; // tries to start the IMU (on its own thread, the EKF and autons don't wait) before running without it, odom_ekf_ then uses the wheels only
 
 #if defined(ROBOT_15IN)

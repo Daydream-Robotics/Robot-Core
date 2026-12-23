@@ -15,6 +15,11 @@ void installShutdownHandlers();
  */
 bool shutdownRequested();
 
+/**
+ * @brief asks for the same clean shutdown as SIGINT or SIGTERM, from inside the program
+ */
+void requestShutdown();
+
 /* - - - - - - - - - - - - - - [TIMING] - - - - - - - - - - - - - - */
 
 namespace utils {
