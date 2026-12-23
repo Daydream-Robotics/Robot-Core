@@ -377,9 +377,11 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         step::cascadeTo(farGoal(0), false),
         step::loose(step::straightAbsolute(-35.70, -58.50, false)),
         step::loose(step::slow(step::turnTo(10), 0.75)), // 0.75 speed, so it takes about 1.33 times as long (2026-12-23)
-        // strict score: curve (32.5 in least radius) to (-47.09, 10.75) h0, then 6 in dead straight up the goal line. its
-        // settle gets 0.9 s, 0.3 s more than the rest: at 0.6 s run 144357 missed it 2.1 in off and 9.6 deg (2026-12-23)
-        step::settleFor(step::path(2), 0.9),
+        // the curve (path 2) ends loose at (-47.09, 6) h0, then a strict straight up the goal line onto the goal like pin
+        // 4's score. path 2 with a 6 in tail on the end came in 1.4 to 2.1 in west every run: still turning as it reached
+        // the tail it overshot the line and the settle could only twist it on the goal (2026-12-23)
+        step::loose(step::path(2)),
+        step::straightAbsolute(-47.09, 16.75), // strict score
         // dropped like the preload: on the goal it lowers 1 in first and waits for it, then the claw spins out to open
         // as the cascade starts down, and the robot pulls away after 0.1 s
         step::cascadeTo(clawAt(AUTON_FAR_GOAL_IN[0] - 1.0)),

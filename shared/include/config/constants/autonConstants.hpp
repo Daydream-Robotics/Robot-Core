@@ -130,7 +130,7 @@ constexpr double AUTON_CASCADE_DEG_PER_IN = 32.9; // cascade motor deg per inch 
 // claw heights to score on, by how many pins the goal already has (in), docs/AUTON_ROUTINE_TUNING.md (24 in bot 2026-12-21)
 constexpr double AUTON_NEAR_GOAL_IN[] = {11.0, 15.5, 24.0}; // the goals by the matchloader at (-47, -24) and (-24, -47), the first (pin 1) 0.5 in down from 11.5 (2026-12-23)
 constexpr double AUTON_FAR_GOAL_IN[] = {15.5, 20.0, 40.0}; // the goal at (-47, 24), the first (pin 3) 0.5 in up from 15.0, the second (pin 4) 3 in down from 23.0 (2026-12-23), the third (40) is a PLACEHOLDER guess
-constexpr double AUTON_CENTRE_GOAL_IN = 19.0; // the centre goal at (0, 0) with no pins on it (in), 5 in down from 24.0 (2026-12-23)
+constexpr double AUTON_CENTRE_GOAL_IN = 24.0; // the centre goal at (0, 0) with no pins on it (in), back up from 19.0, it scored low there (2026-12-23)
 constexpr double AUTON_RAISE_FROM_END_IN = 8.0; // the cascade starts raising this far from the end of a drive into a goal (in), the clearance check raised it no earlier
 constexpr int AUTON_CLAW_CLOSE_MS = 100; // after an open the claw intakes this long to close before the next forward move, then idles in (ms) (2026-12-22)
 constexpr int AUTON_CLAW_OPEN_MS = 500; // at the preload score the claw spins out this long to open as the cascade starts down (ms), spinning out opens it, PLACEHOLDER
