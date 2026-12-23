@@ -33,8 +33,8 @@ The claw height to score on, by how many pins are already on the goal.
 
 | Goal | 1st pin | 2nd pin | 3rd pin | Constant |
 |---|---|---|---|---|
-| By the matchloader: (-47, -24) and (-24, -47) | 11.5 in (214 deg) | 15.5 in (345 deg) | 24 in (625 deg) | `AUTON_NEAR_GOAL_IN` |
-| Far left: (-47, 24) | 15.5 in (345 deg) | 23 in (592 deg) | 40 in (1152 deg), placeholder | `AUTON_FAR_GOAL_IN` |
+| By the matchloader: (-47, -24) and (-24, -47) | 11 in (197 deg) | 15.5 in (345 deg) | 24 in (625 deg) | `AUTON_NEAR_GOAL_IN` |
+| Far left: (-47, 24) | 15.5 in (345 deg) | 20 in (494 deg) | 40 in (1152 deg), placeholder | `AUTON_FAR_GOAL_IN` |
 | Centre: (0, 0) | 19 in (461 deg) | | | `AUTON_CENTRE_GOAL_IN` |
 
 Degrees are on the current scale: `(inches - 5) * 32.9` from the taut zero.

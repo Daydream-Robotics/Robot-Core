@@ -98,6 +98,15 @@ public:
     void claw(ClawDirection direction);
 
     /**
+     * @brief Sends a voltage to each side of a diff drive (group 0 left, group 1 right), for step::driveFor. The path
+     * follower's next command or stop replaces it.
+     *
+     * @param leftMv Left side (mV), positive forward.
+     * @param rightMv Right side (mV), positive forward.
+     */
+    void driveSides(double leftMv, double rightMv);
+
+    /**
      * @brief Stops every mechanism group with its brake mode.
      */
     void stop();

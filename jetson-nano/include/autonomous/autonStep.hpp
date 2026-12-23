@@ -29,7 +29,8 @@ struct AutonStep {
         WAIT_UNTIL_DONE, ///< waits until the running move is done
         WAIT_UNTIL_FROM_END, ///< waits until the running move has this much left, inches or degrees in value
         WAIT_UNTIL_TRAVELED, ///< waits until the running move has got this far, inches or degrees in value
-        MEASURE_TRACK_WIDTH ///< turns in place back and forth and prints the drive's track width, number of turns in value
+        MEASURE_TRACK_WIDTH, ///< turns in place back and forth and prints the drive's track width, number of turns in value
+        DRIVE_FOR ///< drives each side at a set voltage for a time, no path follower, milliseconds in value, leftVolts and rightVolts
     };
 
     Type type = Type::WAIT; ///< what the step does
@@ -42,6 +43,8 @@ struct AutonStep {
     bool forward = true; ///< TOGGLE and TOGGLE_FOR: true turns forward, false backward. STRAIGHT_ABSOLUTE: true drives forward to the point, false backs to it
     bool waitForIt = true; ///< CASCADE, TOGGLE, TOGGLE_FOR and CLAW_FOR: true waits until it's done before the next step
     Mechanisms::ClawDirection claw = Mechanisms::ClawDirection::Stopped; ///< CLAW and CLAW_FOR: which way it spins
+    double leftVolts = 0.0; ///< DRIVE_FOR: left side voltage, positive forward (V)
+    double rightVolts = 0.0; ///< DRIVE_FOR: right side voltage, positive forward (V)
 };
 
 /// @brief functions that make each kind of AutonStep
@@ -303,6 +306,26 @@ inline AutonStep clawFor(Mechanisms::ClawDirection direction, int ms, bool waitF
 inline AutonStep wait(int ms) {
     AutonStep s;
     s.type = AutonStep::Type::WAIT;
+    s.value = static_cast<double>(ms);
+    return s;
+}
+
+/**
+ * @brief Drives each side of the drive at a set voltage for a time, then stops it, without the path follower. For
+ * example step::driveFor(4.0, 0.0, 300) swings the robot clockwise round its right side. If a move is still running it
+ * waits for it first. The position tracking keeps up, so the next move starts from where it ends. Left and right stay
+ * the same for blue, the routine's 180 deg turn doesn't swap them.
+ *
+ * @param leftVolts Left side voltage, positive forward (V).
+ * @param rightVolts Right side voltage, positive forward (V).
+ * @param ms How long (ms).
+ * @return AutonStep The step.
+ */
+inline AutonStep driveFor(double leftVolts, double rightVolts, int ms) {
+    AutonStep s;
+    s.type = AutonStep::Type::DRIVE_FOR;
+    s.leftVolts = leftVolts;
+    s.rightVolts = rightVolts;
     s.value = static_cast<double>(ms);
     return s;
 }

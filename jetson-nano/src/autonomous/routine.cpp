@@ -328,13 +328,14 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         // 4 deg squarer to the wall than from 129. it ends 10.4 in from the pin, a little past where the wall should
         // stop it, so it finishes pressed on the wall. the back off and turn are strict so the straight starts on its line.
         // no close here, it would cut the opening short: the claw intakes before the pickup anyway
-        step::straightAbsolute(-47.43, -9.79, false),
+        step::loose(step::straightAbsolute(-47.43, -9.79, false)), // loose back off, the strict turn lines it up (2026-12-23)
         step::clawFor(ClawDirection::In, AUTON_CLAW_CLOSE_MS, true), // close before the turn so it doesn't sit on the wheel
         step::claw(ClawDirection::IdleIn),
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG, false), // lowers through the turn, no wait
         step::turnTo(234.6),
         step::claw(ClawDirection::In), // full intake onto the pin, which closes it too
-        step::straightAbsolute(-60.52, -19.09), // the pin 4 pickup (-60.52, 19.09) mirrored, it works every time (2026-12-23)
+        step::straightAbsolute(-60.32, -18.95), // 0.25 in short of (-60.52, -19.09) along 234.6, the pin 4 pickup mirrored (2026-12-23)
+        step::driveFor(7.0, 0.0, 300), // left side only, swings it clockwise to curl into the wall (2026-12-23)
         step::wait(AUTON_CLAW_GRAB_MS),
 
         // back 20 in out of the wall turning onto the goal line due north of the goal at (-47, -24) (path 8), and
@@ -375,7 +376,7 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         step::claw(ClawDirection::Stopped),
         step::cascadeTo(farGoal(0), false),
         step::loose(step::straightAbsolute(-35.70, -58.50, false)),
-        step::loose(step::slow(step::turnTo(10), 0.35)), // 0.35 speed, so it takes about 2.9 times as long
+        step::loose(step::slow(step::turnTo(10), 0.75)), // 0.75 speed, so it takes about 1.33 times as long (2026-12-23)
         step::path(2), // strict score: curve (32.5 in least radius) to (-47.09, 10.75) h0, then 6 in dead straight up the goal line
         // dropped like the preload: on the goal it lowers 1 in first and waits for it, then the claw spins out to open
         // as the cascade starts down, and the robot pulls away after 0.1 s
@@ -393,7 +394,8 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         step::turnTo(305.4),
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG),
         step::claw(ClawDirection::In), // full intake onto the pin, which closes it too
-        step::straightAbsolute(-60.52, 19.09), // 0.1 in further along 305.4 than the mirrored (-60.44, 19.03) (2026-12-23)
+        step::straightAbsolute(-60.32, 18.95), // 0.25 in short of (-60.52, 19.09) along 305.4 (2026-12-23)
+        step::driveFor(0.0, 7.0, 300), // right side only, pin 2's swing mirrored: anticlockwise to curl into the wall (2026-12-23)
         step::wait(AUTON_CLAW_GRAB_MS),
 
         // back out of the wall turning to face north (path 12), and 14 in straight onto the goal at (-47, 24) from 0
@@ -417,7 +419,9 @@ std::vector<AutonStep> autonRoutine(packets::Alliance alliance) {
         // the straight ends 1 in further along 111.8 than (-32.17, 3.27)
         step::clawFor(ClawDirection::Out, AUTON_CLAW_OPEN_MS),
         step::cascadeTo(AUTON_CASCADE_FLOOR_DEG),
-        step::loose(step::straightAbsolute(-31.24, 2.90)), // loose, the open claw catches the pin anyway (2026-12-23)
+        // loose, the open claw catches the pin anyway. run 003321's loose end let go 1.52 in short of (-31.24, 2.90), so
+        // the end is 0.3 in further along 111.8 to stop about 20% closer, then another 0.25 in (2026-12-23)
+        step::loose(step::straightAbsolute(-30.73, 2.70)),
         step::claw(ClawDirection::In),
         step::wait(AUTON_CLAW_GRAB_MS),
         step::claw(ClawDirection::IdleIn),

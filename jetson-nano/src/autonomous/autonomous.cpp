@@ -179,7 +179,7 @@ bool Autonomous::runStep(const AutonStep& s) {
     // a move waits for the move before it
     const bool isMove = s.type == AutonStep::Type::PATH || s.type == AutonStep::Type::STRAIGHT_RELATIVE ||
                         s.type == AutonStep::Type::STRAIGHT_ABSOLUTE || s.type == AutonStep::Type::TURN || s.type == AutonStep::Type::TURN_BY ||
-                        s.type == AutonStep::Type::MEASURE_TRACK_WIDTH;
+                        s.type == AutonStep::Type::MEASURE_TRACK_WIDTH || s.type == AutonStep::Type::DRIVE_FOR;
     if (isMove && !waitForMove()) {
         return false;
     }
@@ -336,6 +336,25 @@ bool Autonomous::runStep(const AutonStep& s) {
             return holdUntil([] { return false; }, static_cast<int>(s.value));
         case AutonStep::Type::MEASURE_TRACK_WIDTH:
             return measureTrackWidth(static_cast<int>(s.value));
+        case AutonStep::Type::DRIVE_FOR: {
+            if (RobotDrive::MODE != kinematics::DriveMode::DIFF) {
+                std::cerr << "Drive for needs a diff drive, skipped\n";
+                return true;
+            }
+            std::cerr << "Drive left " << s.leftVolts << " V right " << s.rightVolts << " V for " << s.value << " ms\n";
+            const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(static_cast<int>(s.value));
+            // sent every tick so it holds, no holdDrive() here, that would stop the drive
+            while (std::chrono::steady_clock::now() < end) {
+                m_mechanisms.driveSides(s.leftVolts * 1000.0, s.rightVolts * 1000.0);
+                tick();
+                if (autonOver()) {
+                    m_pathFollower.stop();
+                    return false;
+                }
+            }
+            m_pathFollower.stop();
+            return true;
+        }
     }
     return true;
 }

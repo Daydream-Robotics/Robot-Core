@@ -192,6 +192,11 @@ void Mechanisms::claw(ClawDirection direction) {
     }
 }
 
+void Mechanisms::driveSides(double leftMv, double rightMv) {
+    m_link.setGroup(packets::driveSlot(0), packets::GroupMode::VOLTAGE, static_cast<float>(leftMv));
+    m_link.setGroup(packets::driveSlot(1), packets::GroupMode::VOLTAGE, static_cast<float>(rightMv));
+}
+
 void Mechanisms::stop() {
     // a floor target so the trim doesn't start it again
     m_cascadeTargetDeg = AUTON_CASCADE_FLOOR_DEG;
