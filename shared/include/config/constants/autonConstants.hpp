@@ -128,11 +128,11 @@ constexpr double AUTON_CASCADE_FLOOR_DEG = 0.0; // cascade height with the claw 
 constexpr double AUTON_CASCADE_FLOOR_HEIGHT_IN = 5.0; // claw height with the cascade at AUTON_CASCADE_FLOOR_DEG (in), the string taut (24 in bot 2026-12-22)
 constexpr double AUTON_CASCADE_DEG_PER_IN = 32.9; // cascade motor deg per inch the claw rises with the string taut, 164.5/493.5/822.5 deg put it at 10/20/30 in (24 in bot 2026-12-22)
 // claw heights to score on, by how many pins the goal already has (in), docs/AUTON_ROUTINE_TUNING.md (24 in bot 2026-12-21)
-constexpr double AUTON_NEAR_GOAL_IN[] = {11.5, 15.5, 24.0}; // the goals by the matchloader at (-47, -24) and (-24, -47), the first 0.5 in down from 12.0 on the taut scale (2026-12-22)
-constexpr double AUTON_FAR_GOAL_IN[] = {18.0, 34.5, 40.0}; // the goal at (-47, 24), the first 1 in down from 19.0 now it drops like the preload (2026-12-22), the third (40) is a PLACEHOLDER guess
+constexpr double AUTON_NEAR_GOAL_IN[] = {11.5, 15.5, 24.0}; // the goals by the matchloader at (-47, -24) and (-24, -47), the first (pin 1) 0.5 in up from 11.0 (2026-12-22)
+constexpr double AUTON_FAR_GOAL_IN[] = {15.5, 34.0, 40.0}; // the goal at (-47, 24), the first (pin 3) 0.5 in up from 15.0, the second (pin 4) 0.5 in down from 34.5 (2026-12-22), the third (40) is a PLACEHOLDER guess
 constexpr double AUTON_CENTRE_GOAL_IN = 24.0; // the centre goal at (0, 0) with no pins on it (in) (2026-12-22)
 constexpr double AUTON_RAISE_FROM_END_IN = 8.0; // the cascade starts raising this far from the end of a drive into a goal (in), the clearance check raised it no earlier
-constexpr int AUTON_CLAW_CLOSE_MS = 300; // after a score the claw intakes this long as the robot backs away and the cascade lowers, it stays stuck open without it (ms)
+constexpr int AUTON_CLAW_CLOSE_MS = 100; // after an open the claw intakes this long to close before the next forward move, then idles in (ms) (2026-12-22)
 constexpr int AUTON_CLAW_OPEN_MS = 500; // at the preload score the claw spins out this long to open as the cascade starts down (ms), spinning out opens it, PLACEHOLDER
 constexpr int AUTON_CLAW_GRAB_MS = 250; // the robot waits this long with the claw pulling in after reaching a cup (ms), PLACEHOLDER, 400 before the 30 s auton
 constexpr int AUTON_CLAW_RELEASE_MS = 800; // at a goal the cascade starts down to the floor and the robot waits this long before it pulls away, the cascade keeps lowering as it goes (ms), it pulled away a bit fast with none (24 in bot 2026-12-21)

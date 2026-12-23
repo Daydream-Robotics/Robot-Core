@@ -39,7 +39,7 @@ constexpr int CASCADE_DOUBLE_TAP_MS = 300; // a tap that starts this soon after 
 constexpr int CASCADE_LCD_LINE = 4; // brain screen line the cascade height is shown on
 constexpr uint32_t CASCADE_LCD_MS = 100; // minimum period between cascade LCD prints (ms)
 constexpr int CASCADE_LOOP_MS = 10; // control loop period (ms)
-// driver wind-in, Y: winds the spool's slack in at CASCADE_WIND_MV until the cascade stops turning, then brakes. 2 V
+// driver wind-in, A: winds the spool's slack in at CASCADE_WIND_MV until the cascade stops turning, then brakes. 2 V
 // can't lift the carriage, so it stops once the string is taut (339-1779 ms in the Nano's wind-in test, 2026-12-22)
 constexpr int CASCADE_WIND_MV = 2000; // wind-in voltage (mV)
 constexpr uint32_t CASCADE_WIND_MIN_MS = 250; // winds at least this long before it can count as taut (ms)
