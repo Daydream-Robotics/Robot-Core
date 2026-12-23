@@ -6,23 +6,48 @@
 #include "config/constants/autonConstants.hpp"
 #include "config/robotDrive.hpp"
 #include "config/constants/mathConstants.hpp"
+#include "config/constants/nanoConstants.hpp"
+#include "motion/pathing/paths.hpp"
 
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <iostream>
 #include <utility>
 
-Autonomous::Autonomous(PathFollower& pathFollower, Mechanisms& mechanisms, const SerialLink& link, const std::vector<ALS_Path>& paths,
-                       const std::vector<PathFlag>& flags, std::vector<AutonStep> routine, StartCallback onStart,
-                       HeadingIncrement headingIncrement, TuningRunner* tuning)
+Autonomous::AllianceAuton Autonomous::loadAuton(packets::Alliance alliance) {
+    const bool blue = alliance == packets::Alliance::BLUE;
+    // if the test path file is where the program runs follow every path in it, else the match routine
+    const bool testPaths = std::filesystem::exists(NANO_TEST_PATH_FILE);
+    const char* pathFile = testPaths ? NANO_TEST_PATH_FILE : NANO_PATH_FILE;
+
+    AllianceAuton auton;
+    auton.paths = Path::buildAllPathsFromJerryIO(pathFile, auton.startPose, auton.flags, blue);
+    if (!testPaths) {
+        auton.routine = autonRoutine(alliance);
+    }
+    if (auton.paths.empty()) {
+        std::cerr << "No paths loaded from " << pathFile << "\n";
+    }
+    else {
+        std::cerr << (blue ? "Blue" : "Red") << " paths from " << pathFile
+                  << (testPaths ? ", running every path in it\n" : ", running the match routine\n");
+    }
+    return auton;
+}
+
+Autonomous::Autonomous(PathFollower& pathFollower, Mechanisms& mechanisms, const SerialLink& link, AllianceAuton red, AllianceAuton blue,
+                       StartCallback onStart, HeadingIncrement headingIncrement, TuningRunner* tuning)
     : m_pathFollower(pathFollower), m_mechanisms(mechanisms), m_link(link), m_onStart(std::move(onStart)),
-      m_headingIncrement(std::move(headingIncrement)), m_tuning(tuning), m_paths(paths), m_flags(flags), m_routine(std::move(routine)),
+      m_headingIncrement(std::move(headingIncrement)), m_tuning(tuning), m_red(std::move(red)), m_blue(std::move(blue)),
       m_ticker(MPC_SAMPLE_PERIOD) {
-    // if there's no routine run every path in order
-    if (m_routine.empty()) {
-        for (std::size_t i = 0; i < m_paths.size(); i++) {
-            m_routine.push_back(step::path(i));
+    // if an alliance has no routine it runs every path in order
+    for (AllianceAuton* auton : {&m_red, &m_blue}) {
+        if (auton->routine.empty()) {
+            for (std::size_t i = 0; i < auton->paths.size(); i++) {
+                auton->routine.push_back(step::path(i));
+            }
         }
     }
 }
@@ -57,6 +82,14 @@ bool Autonomous::autonOver() {
 void Autonomous::waitForAuton() {
     while (!shutdownRequested() && !enabled()) {
         m_pathFollower.stop();
+        // if the alliance on the brain's screen changed reseed the pose at its start pose so the screen's TO START and
+        // the LiDAR use that alliance's start
+        const packets::Alliance alliance = m_link.alliance();
+        if (alliance != m_seededAlliance && m_onStart) {
+            m_onStart(alliance == packets::Alliance::BLUE ? m_blue.startPose : m_red.startPose);
+            m_seededAlliance = alliance;
+            std::cerr << "Alliance set to " << (alliance == packets::Alliance::BLUE ? "blue" : "red") << ", pose reseeded at its start\n";
+        }
         m_ticker.wait();
     }
 }
@@ -92,7 +125,9 @@ void Autonomous::clearTimedStops() {
     m_clawStopAt.reset();
 }
 
-bool Autonomous::startMove(const char* name, bool async) {
+bool Autonomous::startMove(const char* name, bool async, bool loose) {
+    // the follower started the move strict, so this comes after it was loaded
+    m_pathFollower.setLoose(loose);
     m_moveActive = true;
     m_moveName = name;
     if (async) {
@@ -151,14 +186,14 @@ bool Autonomous::runStep(const AutonStep& s) {
         case AutonStep::Type::PATH: {
             const auto index = static_cast<std::size_t>(s.value);
             // if the index isn't a path in the file skip it
-            if (index >= m_paths.size()) {
-                std::cerr << "Path " << index << " isn't in the path file (" << m_paths.size() << " paths), skipped\n";
+            if (index >= m_active->paths.size()) {
+                std::cerr << "Path " << index << " isn't in the path file (" << m_active->paths.size() << " paths), skipped\n";
                 return true;
             }
-            const PathFlag flag = index < m_flags.size() ? m_flags[index] : PathFlag::FORWARDS;
+            const PathFlag flag = index < m_active->flags.size() ? m_active->flags[index] : PathFlag::FORWARDS;
             std::cerr << "Path " << index << " started" << (flag == PathFlag::REVERSE ? " (reverse)" : "") << "\n";
-            m_pathFollower.setPath(m_paths[index], flag);
-            return startMove("Path", s.async);
+            m_pathFollower.setPath(m_active->paths[index], flag);
+            return startMove("Path", s.async, s.loose);
         }
         case AutonStep::Type::STRAIGHT_RELATIVE:
         case AutonStep::Type::STRAIGHT_ABSOLUTE: {
@@ -196,7 +231,7 @@ bool Autonomous::runStep(const AutonStep& s) {
                 return true;
             }
             std::cerr << what << " started\n";
-            return startMove("Straight", s.async);
+            return startMove("Straight", s.async, s.loose);
         }
         case AutonStep::Type::TURN:
             // if there's no pose yet hold until there is one
@@ -208,7 +243,7 @@ bool Autonomous::runStep(const AutonStep& s) {
                 }
             }
             std::cerr << "Turn to " << s.value << " deg started\n";
-            return startMove("Turn", s.async);
+            return startMove("Turn", s.async, s.loose);
         case AutonStep::Type::TURN_BY:
             // if there's no pose yet hold until there is one
             while (!m_pathFollower.setTurnBy(s.value * RAD_PER_DEG)) {
@@ -219,7 +254,7 @@ bool Autonomous::runStep(const AutonStep& s) {
                 }
             }
             std::cerr << "Turn by " << s.value << " deg started\n";
-            return startMove("Turn", s.async);
+            return startMove("Turn", s.async, s.loose);
         case AutonStep::Type::WAIT_UNTIL_DONE:
             return waitForMove();
         case AutonStep::Type::WAIT_UNTIL_FROM_END:
@@ -396,10 +431,18 @@ void Autonomous::run() {
             break;
         }
 
-        std::cerr << "Autonomous started\n";
-        // reseed the pose before the first step
+        // pick red or blue from the brain's screen, red if there's no state
+        if (m_link.alliance() == packets::Alliance::BLUE) {
+            m_active = &m_blue;
+        }
+        else {
+            m_active = &m_red;
+        }
+        std::cerr << "Autonomous started (" << (m_active == &m_blue ? "blue" : "red") << ")\n";
+        // reseed the pose at the alliance's start before the first step
         if (m_onStart) {
-            m_onStart();
+            m_onStart(m_active->startPose);
+            m_seededAlliance = m_active == &m_blue ? packets::Alliance::BLUE : packets::Alliance::RED;
         }
         m_linkLost = false;
         bool finished = false;
@@ -410,7 +453,7 @@ void Autonomous::run() {
         }
         else {
             finished = true;
-            for (const AutonStep& s : m_routine) {
+            for (const AutonStep& s : m_active->routine) {
                 if (!runStep(s)) {
                     finished = false;
                     break;

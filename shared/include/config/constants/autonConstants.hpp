@@ -99,5 +99,30 @@ constexpr double PATH_SETTLE_ALONG_OVERSHOOT_IN = 0.75; // a robot stopped withi
 constexpr double PATH_SETTLE_ALONG_SLIDE_IN = 0.3; // the along push also stops this much early once the robot moves (in), the 15 in bot slid 0.43-0.6 in after a push stopped (2026-12-14)
 constexpr double PATH_SETTLE_ALONG_STOPPED_IN_S = 1.0; // speed along the end heading under this counts as stopped on the end point (in/s)
 #endif
+constexpr double AUTON_TURN_LOOSE_TOLERANCE_RAD = 0.0524; // a step::loose() turn ends once its profile is over within this of the target, without the push or settle (rad, about 3 deg)
 constexpr double AUTON_STRAIGHT_SPACING_IN = 0.25; // sample spacing of the path a straight builds (in)
 constexpr int AUTON_TRACK_WIDTH_SETTLE_MS = 250; // step::measureTrackWidth() holds still this long before and after each turn (ms)
+
+/* - - - - - - - - - - - - - - [AUTON ROUTINE] - - - - - - - - - - - - - - */
+// heights and times autonRoutine() uses, PLACEHOLDERS until tuned on the bot
+#if defined(ROBOT_15IN)
+constexpr double AUTON_CASCADE_FLOOR_DEG = 0.0; // cascade height with the claw at the floor (motor deg)
+constexpr double AUTON_CASCADE_LOWER_GOAL_DEG = 600.0; // cascade height to drop a cup on the goal at (-47, -24) (motor deg), PLACEHOLDER
+constexpr double AUTON_CASCADE_UPPER_GOAL_DEG = 600.0; // cascade height to drop a cup on the goal at (-47, 24) (motor deg), PLACEHOLDER
+constexpr double AUTON_CASCADE_STACK_DEG = 150.0; // extra cascade height for each cup already on a goal (motor deg), PLACEHOLDER
+constexpr double AUTON_CASCADE_SET_DOWN_DEG = 60.0; // the cascade lowers this much onto the stack before the claw lets go (motor deg), PLACEHOLDER
+constexpr double AUTON_RAISE_FROM_END_IN = 8.0; // the cascade starts raising this far from the end of a drive into a goal (in)
+constexpr int AUTON_CLAW_GRAB_MS = 400; // the robot waits this long with the claw pulling in after reaching a cup (ms), PLACEHOLDER
+constexpr int AUTON_CLAW_RELEASE_MS = 400; // claw spins out this long to drop a cup on a goal (ms), PLACEHOLDER
+constexpr int AUTON_TOGGLE_SPIN_MS = 800; // the toggle spins this long at the start (ms), PLACEHOLDER
+#else
+constexpr double AUTON_CASCADE_FLOOR_DEG = 0.0; // cascade height with the claw at the floor (motor deg)
+constexpr double AUTON_CASCADE_LOWER_GOAL_DEG = 600.0; // cascade height to drop a cup on the goal at (-47, -24) (motor deg), PLACEHOLDER
+constexpr double AUTON_CASCADE_UPPER_GOAL_DEG = 600.0; // cascade height to drop a cup on the goal at (-47, 24) (motor deg), PLACEHOLDER
+constexpr double AUTON_CASCADE_STACK_DEG = 150.0; // extra cascade height for each cup already on a goal (motor deg), PLACEHOLDER
+constexpr double AUTON_CASCADE_SET_DOWN_DEG = 60.0; // the cascade lowers this much onto the stack before the claw lets go (motor deg), PLACEHOLDER
+constexpr double AUTON_RAISE_FROM_END_IN = 8.0; // the cascade starts raising this far from the end of a drive into a goal (in), the clearance check raised it no earlier
+constexpr int AUTON_CLAW_GRAB_MS = 400; // the robot waits this long with the claw pulling in after reaching a cup (ms), PLACEHOLDER
+constexpr int AUTON_CLAW_RELEASE_MS = 400; // claw spins out this long to drop a cup on a goal (ms), PLACEHOLDER
+constexpr int AUTON_TOGGLE_SPIN_MS = 800; // the toggle spins this long at the start (ms), PLACEHOLDER
+#endif

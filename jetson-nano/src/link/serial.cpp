@@ -223,6 +223,14 @@ std::optional<SerialLink::Sample> SerialLink::latestSample() const {
     return m_latest;
 }
 
+packets::Alliance SerialLink::alliance() const {
+    // if the byte isn't BLUE run red
+    if (m_brainAlliance == static_cast<uint8_t>(packets::Alliance::BLUE)) {
+        return packets::Alliance::BLUE;
+    }
+    return packets::Alliance::RED;
+}
+
 bool SerialLink::linkUp() const {
     // when the latest state arrived
     int64_t last = m_lastStateUs;
@@ -407,6 +415,7 @@ void SerialLink::handleState(const SerialProtocol::Frame& frame, Clock::time_poi
     sample.ctrlButtons = fixed.ctrlButtons;
     sample.rxErrors = fixed.rxErrors;
     sample.tuningId = fixed.tuningId;
+    m_brainAlliance = fixed.alliance;
 
     // one delta per channel, groups first, then rotations
     size_t channels = fixed.nGroups + fixed.nRotations;

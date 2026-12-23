@@ -32,6 +32,7 @@ void PathFollower::setPath(const ALS_Path& path, PathFlag flag) {
     m_path = &path;
     m_currentSampleIdx = 0;
     m_isFinished = false;
+    m_loose = false;
     m_settling = false;
     m_trackSqSum = 0.0;
     m_trackMax = 0.0;
@@ -120,6 +121,7 @@ void PathFollower::startTurn(const Pose& pose, double angle) {
     }
     m_mode = Mode::TURN;
     m_isFinished = false;
+    m_loose = false;
     m_settling = false;
     m_turnStart = pose;
     m_turnTarget = utils::wrapAngle(pose.theta + angle);
@@ -147,6 +149,10 @@ void PathFollower::stop() {
 
     // the next setPath() does a full reset
     m_driveStopped = true;
+}
+
+void PathFollower::setLoose(bool loose) {
+    m_loose = loose;
 }
 
 bool PathFollower::isTurn() const {
@@ -334,6 +340,15 @@ bool PathFollower::step() {
         const double crossX = std::cos(endTheta);
         const double crossY = -std::sin(endTheta);
         const double cross = (m_measuredPose.x - end.x) * crossX + (m_measuredPose.y - end.y) * crossY;
+        // a loose move ends here without the settle and without stopping, the next move starts from the last command
+        if (m_loose) {
+            m_settleTarget = Pose{end.x + cross * crossX, end.y + cross * crossY, endTheta};
+            m_settleStartUs = nowUs;
+            std::fprintf(stderr, "[PATH] loose end: ");
+            printPathResult(m_measuredPose, utils::wrapAngle(endTheta - m_measuredPose.theta), nowUs);
+            m_isFinished = true;
+            return true;
+        }
         startSettle(Pose{end.x + cross * crossX, end.y + cross * crossY, endTheta}, nowUs,
                     RobotDrive::MODE != kinematics::DriveMode::DIFF);
         // start the along speed from the closing speed so the first settle step can already roll in
@@ -640,6 +655,13 @@ bool PathFollower::stepTurn() {
     const double elapsed = (nowUs - m_turnStartUs) / 1e6;
     const double duration = m_turnProfile.duration();
     if (elapsed >= duration) {
+        // a loose turn ends once its profile is over within AUTON_TURN_LOOSE_TOLERANCE_RAD, without the push or settle
+        if (m_loose && std::abs(error) <= AUTON_TURN_LOOSE_TOLERANCE_RAD) {
+            std::fprintf(stderr, "[TURN] loose end: ");
+            printTurnResult(error, elapsed, false);
+            m_isFinished = true;
+            return true;
+        }
         const bool there = aimThere;
         const bool settled = std::abs(m_turnRate) <= AUTON_TURN_SETTLE_RAD_S;
         if (there && settled) {

@@ -18,7 +18,8 @@ public:
     enum class ClawDirection {
         Stopped, ///< not spinning
         In, ///< pulling in
-        Out ///< pushing out
+        Out, ///< pushing out
+        IdleIn ///< pulling in gently at CLAW_IDLE_MV
     };
 
     /**
@@ -76,7 +77,7 @@ public:
     void toggleStop();
 
     /**
-     * @brief Spins the claw one way at CLAW_MV or stops it.
+     * @brief Spins the claw one way at CLAW_MV, pulls in at CLAW_IDLE_MV or stops it.
      *
      * @param direction Which way to spin.
      */

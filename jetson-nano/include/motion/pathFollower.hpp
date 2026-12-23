@@ -88,6 +88,17 @@ class PathFollower {
         void stop();
 
         /**
+         * @brief Makes the move just started end loose: a path or straight ends where its settle would start (within
+         * END_TOLERANCE of the end, or stopped or slowed within PATH_SETTLE_STALL_IN of it) at any heading, and a turn
+         * ends once its profile is over within AUTON_TURN_LOOSE_TOLERANCE_RAD, neither settles. For moves the next one
+         * corrects anyway, such as a back off before a turn. setPath(), the straights and the turns start strict, call
+         * this after them.
+         *
+         * @param loose true ends the current move loose.
+         */
+        void setLoose(bool loose);
+
+        /**
          * @brief Whether the current move is a turn from setTurn() or setTurnBy()
          * @returns false for a path or a straight
          */
@@ -228,6 +239,7 @@ class PathFollower {
         int64_t m_kickUs = 0; ///< when m_kickPose was taken, 0 before the first step of a path (us)
         double m_distanceFromEnd = 999.0; /**< arc length to the end of the path in inches */
         bool m_isFinished = false; /**< Boolean true if end of path reached */
+        bool m_loose = false; ///< the current move ends without a settle, see setLoose()
         bool m_settling = false; ///< true once the path reached its end and step() turns to the end heading
         Pose m_settleTarget{0.0, 0.0, 0.0}; ///< position the robot reached the end at and the end heading, held while settling, the heading is flipped for a reverse path
         int64_t m_settleStartUs = 0; ///< when the settle started (us)

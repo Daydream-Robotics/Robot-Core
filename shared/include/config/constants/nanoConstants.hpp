@@ -27,7 +27,17 @@ constexpr int NANO_LINK_BAUD = 921600; // RS-485 baud, ignored over USB
 constexpr int NANO_DE_GPIO = -1; // sysfs GPIO for the RS-485 DE and /RE pins, -1 = none
 #endif
 
-constexpr const char* NANO_PATH_FILE = "path.jerryio.txt"; // JerryIO path file, relative to where the program runs
+// folder with the JerryIO path files. the Nano's CMake sets it to the full path of shared/26-27-paths
+#ifndef ROBOTCORE_PATHS_DIR
+#define ROBOTCORE_PATHS_DIR "../shared/26-27-paths"
+#endif
+
+#if defined(ROBOT_15IN)
+constexpr const char* NANO_PATH_FILE = ROBOTCORE_PATHS_DIR "/PsychosisPath.txt"; // JerryIO path file the auton follows
+#else
+constexpr const char* NANO_PATH_FILE = ROBOTCORE_PATHS_DIR "/InsomniaPath.txt"; // JerryIO path file the auton follows
+#endif
+constexpr const char* NANO_TEST_PATH_FILE = "path.jerryio.txt"; // if this file is where the program runs the auton runs every path in it instead of the match routine
 constexpr int NANO_START_RETRY_MS = 1000; // wait between tries when the link or IMU won't start (ms)
 constexpr int NANO_IMU_START_TRIES = 5; // tries to start the IMU (on its own thread, the EKF and autons don't wait) before running without it, odom_ekf_ then uses the wheels only
 
@@ -48,3 +58,10 @@ constexpr int NANO_STATUS_IMU_LCD_LINE = 3; // brain screen line for the IMU sta
 constexpr int NANO_STATUS_LIDAR_ACTIVE_MS = 1000; // the LiDAR shows active while a frame passed every gate within this (ms)
 constexpr double NANO_STATUS_START_TOLERANCE_IN = 1.0; // READY FOR AUTON needs the LiDAR's pose within this of the start pose (in)
 constexpr double NANO_STATUS_START_TOLERANCE_RAD = 0.0349; // and its heading within this (rad), about 2 deg
+
+// red or blue button on the brain's screen (v5-brain/src/link/allianceSelector.cpp), on top of the status lines on the right
+constexpr int ALLIANCE_SELECTOR_WIDTH_PX = 110; // button width (px), the screen is 480 wide
+constexpr int ALLIANCE_SELECTOR_HEIGHT_PX = 50; // button height (px), the screen is 240 tall
+constexpr int ALLIANCE_SELECTOR_X_PX = -6; // button offset from the screen's right edge (px), negative moves it left
+constexpr int ALLIANCE_SELECTOR_Y_PX = 10; // button offset from the screen's vertical middle (px), positive moves it down
+constexpr int ALLIANCE_SELECTOR_HIDE_CHECK_MS = 50; // how often LVGL's task checks whether hide() was called (ms)
