@@ -112,17 +112,20 @@ constexpr double AUTON_CASCADE_UPPER_GOAL_DEG = 600.0; // cascade height to drop
 constexpr double AUTON_CASCADE_STACK_DEG = 150.0; // extra cascade height for each cup already on a goal (motor deg), PLACEHOLDER
 constexpr double AUTON_CASCADE_SET_DOWN_DEG = 60.0; // the cascade lowers this much onto the stack before the claw lets go (motor deg), PLACEHOLDER
 constexpr double AUTON_RAISE_FROM_END_IN = 8.0; // the cascade starts raising this far from the end of a drive into a goal (in)
-// claw height to cascade degrees, the 24 in bot's for now: PLACEHOLDERS until the 15 in bot's cascade height test runs
-// (its cascade and claw differ, see docs/AUTON_ROUTINE_TUNING.md)
-constexpr double AUTON_CASCADE_FLOOR_HEIGHT_IN = 5.0; // claw height with the cascade at AUTON_CASCADE_FLOOR_DEG (in), PLACEHOLDER (24 in bot's)
-constexpr double AUTON_CASCADE_DEG_PER_IN = 32.9; // cascade motor deg per inch the claw rises, PLACEHOLDER (24 in bot's)
-// claw heights to score on the goal at (24, -47), by how many pins it already has (in): the 24 in bot's scores 3 and 4
-// on the goal at (-47, 24). at the placeholder conversion the second is 970 deg, past CASCADE_MAX_DEG (950) (2026-12-22)
-constexpr double AUTON_GOAL_IN[] = {18.0, 34.5};
-constexpr int AUTON_CLAW_OPEN_MS = 500; // at the preload score the claw spins out this long to open as the cascade starts down (ms), the 24 in bot's
+// claw height to cascade degrees, from the 15 in bot's cascade height test (5 runs, 2026-12-26): 0/250/500/750 deg put
+// the claw at 4/9.4/17.1/24.05 in on average. the first 250 deg rises less (slack), so the line is fit to 250-750 deg,
+// where every score sits, and is within 0.3 in there. below 250 deg it reads low: the claw is really at 4 in at 0 deg
+constexpr double AUTON_CASCADE_FLOOR_HEIGHT_IN = 2.2; // where the 250-750 deg line crosses 0 deg (in), not the real floor height (4 in)
+constexpr double AUTON_CASCADE_DEG_PER_IN = 34.1; // cascade motor deg per inch the claw rises over 250-750 deg (2026-12-26)
+// claw heights to score on the goal at (-24, -47), by how many pins it already has (in): the 24 in bot's pins 1 and 2 on
+// its goal at (-47, -24) (AUTON_NEAR_GOAL_IN) (2026-12-26)
+constexpr double AUTON_GOAL_IN[] = {11.0, 15.5};
+constexpr int AUTON_CLAW_CLOSE_MS = 100; // after an open the claw intakes this long to close before the next turn, then idles in (ms), the 24 in bot's
+constexpr int AUTON_CLAW_OPEN_MS = 500; // at a score the claw spins out this long to open as the cascade starts down, then closes at once as it backs off (ms), long enough to clear the dropping pin (2026-12-26)
 constexpr int AUTON_CLAW_GRAB_MS = 250; // the robot waits this long with the claw pulling in after reaching a pin (ms), the 24 in bot's
-constexpr int AUTON_CLAW_RELEASE_MS = 800; // the robot waits this long at a goal while the cascade drops (ms), the 24 in bot's
+constexpr int AUTON_CLAW_RELEASE_MS = 400; // the robot waits this long at a goal while the cascade drops (ms), the 24 in bot's
 constexpr int AUTON_TOGGLE_SPIN_MS = 800; // the toggle spins this long at the start (ms), PLACEHOLDER
+constexpr double AUTON_START_FORWARD_IN = 0.0; // the robot starts this far ahead of path 0's first point along its heading (in)
 #else
 constexpr double AUTON_CASCADE_FLOOR_DEG = 0.0; // cascade height with the claw at the floor (motor deg), the auton-start zero with the slack wound in
 constexpr double AUTON_CASCADE_FLOOR_HEIGHT_IN = 5.0; // claw height with the cascade at AUTON_CASCADE_FLOOR_DEG (in), the string taut (24 in bot 2026-12-22)
@@ -137,4 +140,5 @@ constexpr int AUTON_CLAW_OPEN_MS = 500; // at the preload score the claw spins o
 constexpr int AUTON_CLAW_GRAB_MS = 250; // the robot waits this long with the claw pulling in after reaching a cup (ms), PLACEHOLDER, 400 before the 30 s auton
 constexpr int AUTON_CLAW_RELEASE_MS = 400; // at a goal the cascade starts down to the floor and the robot waits this long before it pulls away, the cascade keeps lowering as it goes (ms), it pulled away a bit fast with none (24 in bot 2026-12-21), 800 before, halved for the 30 s auton (2026-12-23)
 constexpr int AUTON_TOGGLE_SPIN_MS = 800; // the toggle spins this long at the start (ms), PLACEHOLDER
+constexpr double AUTON_START_FORWARD_IN = 1.0; // the robot starts this far ahead of path 0's first point along its heading (in), 1 in off the wall: it backs onto it with the toggle spinning first (2026-12-26)
 #endif

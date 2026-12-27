@@ -24,7 +24,12 @@ Autonomous::AllianceAuton Autonomous::loadAuton(packets::Alliance alliance) {
 
     AllianceAuton auton;
     auton.paths = Path::buildAllPathsFromJerryIO(pathFile, auton.startPose, auton.flags, blue);
+    // the robot starts AUTON_START_FORWARD_IN ahead of path 0's first point along its heading (h points along
+    // (sin h, cos h)), and the routine backs it onto that point. the blue start pose is already rotated, so this holds
+    // for both. the match routine only, the test path file starts on its first point
     if (!testPaths) {
+        auton.startPose.x += AUTON_START_FORWARD_IN * std::sin(auton.startPose.theta);
+        auton.startPose.y += AUTON_START_FORWARD_IN * std::cos(auton.startPose.theta);
         auton.routine = autonRoutine(alliance);
     }
     if (auton.paths.empty()) {
