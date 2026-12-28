@@ -153,6 +153,10 @@ void SerialLink::setTuningId(uint8_t id) {
     m_tuningId = id;
 }
 
+void SerialLink::setAlliance(packets::Alliance alliance) {
+    m_alliance = static_cast<uint8_t>(alliance);
+}
+
 bool SerialLink::linkQuiet() const {
     // checks if state/commands are not being sent
     return !m_nanoControl && !pros::competition::is_disabled();
@@ -311,6 +315,7 @@ void SerialLink::writerLoop() {
             readController(fixed);
             fixed.rxErrors = m_serial.m_crcErrors + m_serial.m_badFrames;
             fixed.tuningId = m_tuningId;
+            fixed.alliance = m_alliance;
             fixed.nGroups = static_cast<uint8_t>(m_groups.size());
             fixed.nRotations = static_cast<uint8_t>(m_wheels.size());
 

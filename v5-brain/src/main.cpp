@@ -1,6 +1,7 @@
 #include "main.h"
 
 #include "config/subsystems.hpp"
+#include "link/allianceSelector.hpp"
 #include "link/nanoStatusScreen.hpp"
 #include "tuning/tuningMenu.hpp"
 
@@ -29,6 +30,8 @@ void initialize() {
 
     // screen menu that arms a tuning routine for the Nano's next auton
     tuningMenu::initialize(nanoLink);
+    // red or blue button for the Nano's auton, red until it's tapped
+    allianceSelector::initialize(nanoLink);
 }
 
 void disabled() {
@@ -41,6 +44,8 @@ void disabled() {
 void competition_initialize() {}
 
 void autonomous() {
+    // alliance button goes away
+    allianceSelector::hide();
     // the Nano runs the paths: it reads STATE from the link and drives through COMMAND
     drivetrain.stop();
     // the drive brakes when the Nano stops it, the same mode as the link config's drive groups
@@ -49,6 +54,8 @@ void autonomous() {
 }
 
 void opcontrol() {
+    // alliance button goes away
+    allianceSelector::hide();
     // the brain drives in driver control, so the link stops applying the Nano's commands
     nanoLink.setNanoControl(false);
     // the drive coasts

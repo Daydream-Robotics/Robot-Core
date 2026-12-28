@@ -32,6 +32,8 @@ void PathFollower::setPath(const ALS_Path& path, PathFlag flag) {
     m_path = &path;
     m_currentSampleIdx = 0;
     m_isFinished = false;
+    m_loose = false;
+    m_settleTimeoutS = PATH_SETTLE_TIMEOUT_S;
     m_settling = false;
     m_trackSqSum = 0.0;
     m_trackMax = 0.0;
@@ -94,25 +96,25 @@ PathFollower::StraightStart PathFollower::setStraightAbsolute(double xIn, double
     return loadStraight(pose->x, pose->y, xIn, yIn, !forwards);
 }
 
-bool PathFollower::setTurn(double targetTheta) {
+bool PathFollower::setTurn(double targetTheta, double speed) {
     const std::optional<Pose> pose = currentPose();
     if (!pose) {
         return false;
     }
-    startTurn(*pose, utils::wrapAngle(targetTheta - pose->theta));
+    startTurn(*pose, utils::wrapAngle(targetTheta - pose->theta), speed);
     return true;
 }
 
-bool PathFollower::setTurnBy(double deltaTheta) {
+bool PathFollower::setTurnBy(double deltaTheta, double speed) {
     const std::optional<Pose> pose = currentPose();
     if (!pose) {
         return false;
     }
-    startTurn(*pose, deltaTheta);
+    startTurn(*pose, deltaTheta, speed);
     return true;
 }
 
-void PathFollower::startTurn(const Pose& pose, double angle) {
+void PathFollower::startTurn(const Pose& pose, double angle, double speed) {
     // if the last move was a finished turn print how far the robot drifted from its target since
     if (m_mode == Mode::TURN && m_isFinished) {
         std::fprintf(stderr, "[TURN] next turn starts %.1f deg from the last turn's target\n",
@@ -120,11 +122,15 @@ void PathFollower::startTurn(const Pose& pose, double angle) {
     }
     m_mode = Mode::TURN;
     m_isFinished = false;
+    m_loose = false;
+    m_settleTimeoutS = PATH_SETTLE_TIMEOUT_S;
     m_settling = false;
     m_turnStart = pose;
     m_turnTarget = utils::wrapAngle(pose.theta + angle);
     m_turnTotal = std::abs(angle);
-    m_turnProfile = TurnProfile(angle, AUTON_TURN_OMEGA_MAX, AUTON_TURN_ALPHA_MAX);
+    // a slowed turn scales the top rate by speed and the accel by its square, so the whole turn stretches by 1 / speed
+    const double scale = std::clamp(speed, 0.1, 1.0);
+    m_turnProfile = TurnProfile(angle, AUTON_TURN_OMEGA_MAX * scale, AUTON_TURN_ALPHA_MAX * scale * scale);
     m_lastTurnTheta = pose.theta;
     m_turnStartUs = utils::nowUs();
     m_lastTurnUs = 0;
@@ -147,6 +153,14 @@ void PathFollower::stop() {
 
     // the next setPath() does a full reset
     m_driveStopped = true;
+}
+
+void PathFollower::setLoose(bool loose) {
+    m_loose = loose;
+}
+
+void PathFollower::setSettleTimeout(double seconds) {
+    m_settleTimeoutS = seconds > 0.0 ? seconds : PATH_SETTLE_TIMEOUT_S;
 }
 
 bool PathFollower::isTurn() const {
@@ -334,6 +348,15 @@ bool PathFollower::step() {
         const double crossX = std::cos(endTheta);
         const double crossY = -std::sin(endTheta);
         const double cross = (m_measuredPose.x - end.x) * crossX + (m_measuredPose.y - end.y) * crossY;
+        // a loose move ends here without the settle and without stopping, the next move starts from the last command
+        if (m_loose) {
+            m_settleTarget = Pose{end.x + cross * crossX, end.y + cross * crossY, endTheta};
+            m_settleStartUs = nowUs;
+            std::fprintf(stderr, "[PATH] loose end: ");
+            printPathResult(m_measuredPose, utils::wrapAngle(endTheta - m_measuredPose.theta), nowUs);
+            m_isFinished = true;
+            return true;
+        }
         startSettle(Pose{end.x + cross * crossX, end.y + cross * crossY, endTheta}, nowUs,
                     RobotDrive::MODE != kinematics::DriveMode::DIFF);
         // start the along speed from the closing speed so the first settle step can already roll in
@@ -454,7 +477,7 @@ bool PathFollower::stepSettle(const Pose& pose, const DriveState& drive, int64_t
         m_isFinished = true;
         return true;
     }
-    if ((nowUs - m_settleStartUs) / 1e6 >= PATH_SETTLE_TIMEOUT_S) {
+    if ((nowUs - m_settleStartUs) / 1e6 >= m_settleTimeoutS) {
         if (m_mode == Mode::TURN) {
             printTurnResult(error, (nowUs - m_turnStartUs) / 1e6, true);
         }
@@ -640,6 +663,13 @@ bool PathFollower::stepTurn() {
     const double elapsed = (nowUs - m_turnStartUs) / 1e6;
     const double duration = m_turnProfile.duration();
     if (elapsed >= duration) {
+        // a loose turn ends once its profile is over within AUTON_TURN_LOOSE_TOLERANCE_RAD, without the push or settle
+        if (m_loose && std::abs(error) <= AUTON_TURN_LOOSE_TOLERANCE_RAD) {
+            std::fprintf(stderr, "[TURN] loose end: ");
+            printTurnResult(error, elapsed, false);
+            m_isFinished = true;
+            return true;
+        }
         const bool there = aimThere;
         const bool settled = std::abs(m_turnRate) <= AUTON_TURN_SETTLE_RAD_S;
         if (there && settled) {

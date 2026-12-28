@@ -20,6 +20,10 @@ bool shutdownRequested() {
     return g_shutdown;
 }
 
+void requestShutdown() {
+    g_shutdown = true;
+}
+
 /* - - - - - - - - - - - - - - [TIMING] - - - - - - - - - - - - - - */
 
 Ticker::Ticker(double periodSeconds)

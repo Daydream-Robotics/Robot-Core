@@ -23,10 +23,13 @@ class Path {
          * @param outStartPose Set to the first point of the first path with the file's starting heading (rad)
          * @param outFlags Set to each returned path's direction: REVERSE when the robot heading at the
          *        path's start points away from the direction of travel, so the robot backs along it
+         * @param rotateForBlue true rotates every point, heading and the start pose 180 deg about the field center for the
+         *        blue alliance, docs/FIELD_FRAME.md
          * @param sampleSpacing Distance between spline samples (inches)
          * @returns Vector of all splined paths, in file order. a path that fails to build is skipped
          */
-        static std::vector<ALS_Path> buildAllPathsFromJerryIO(const std::string& filePath, Pose& outStartPose, std::vector<PathFlag>& outFlags, double sampleSpacing = 0.25);
+        static std::vector<ALS_Path> buildAllPathsFromJerryIO(const std::string& filePath, Pose& outStartPose, std::vector<PathFlag>& outFlags,
+                                                              bool rotateForBlue = false, double sampleSpacing = 0.25);
 
     private:
         /**

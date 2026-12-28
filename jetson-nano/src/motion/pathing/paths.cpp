@@ -4,7 +4,8 @@
 #include <cstdio>
 #include <fstream>
 
-std::vector<ALS_Path> Path::buildAllPathsFromJerryIO(const std::string& filePath, Pose& outStartPose, std::vector<PathFlag>& outFlags, double sampleSpacing) {
+std::vector<ALS_Path> Path::buildAllPathsFromJerryIO(const std::string& filePath, Pose& outStartPose, std::vector<PathFlag>& outFlags,
+                                                     bool rotateForBlue, double sampleSpacing) {
     std::vector<ALS_Path> newPaths;
     outFlags.clear();
 
@@ -13,6 +14,19 @@ std::vector<ALS_Path> Path::buildAllPathsFromJerryIO(const std::string& filePath
 
     std::fprintf(stderr, "[PATH] parseFile returned %zu paths\n", rawPaths.size());
     if (rawPaths.empty()) return newPaths;
+
+    // if it's for blue rotate 180 deg about the field center: (x, y) -> (-x, -y) and heading + 180
+    if (rotateForBlue) {
+        for (std::vector<Waypoint>& rawPath : rawPaths) {
+            for (Waypoint& wp : rawPath) {
+                wp.x = -wp.x;
+                wp.y = -wp.y;
+            }
+        }
+        for (double& heading : startHeadings) {
+            heading += 180.0;
+        }
+    }
 
     // JerryIO headings already use the Pose convention, only deg -> rad
     double initialHeading = std::isnan(startHeadings[0]) ? 0.0 : startHeadings[0];

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # EKF tuning commands for the Nano, they work from any folder
 #   tune run                        start MPCController and save what it prints in logs/run_<time>.txt
+#   tune service on|off|status      on: MPCController starts at boot and again after every run, waiting for Robot-Core
+#   tune watch                      follow the newest log live, also across the service's restarts (Ctrl+C stops watching)
 #   tune fit <routine> [closure in] fit the newest EKF log, e.g. tune fit spin or tune fit tracking_repeat 1.5
 #   tune fit slip [--rate] [runs]   fit the MPC slip and slide lag from the newest auton runs with turns
 #   tune turns                      count hand turns of the robot against the IMU (imu_turns)
@@ -20,13 +22,130 @@ if [ -x "$HOME/.local/bin/cmake" ]; then
 fi
 
 usage() {
-    sed -n '2,9p' "$dir/scripts/tune" | sed 's/^# \{0,1\}//'
+    sed -n '2,11p' "$dir/scripts/tune" | sed 's/^# \{0,1\}//'
+}
+
+# the service: a loop that runs MPCController again every time it exits. MPCController waits for Robot-Core on the
+# brain before starting the LiDAR, IMU and EKF, and exits once Robot-Core has been quiet 10 s, so the LiDAR only runs
+# while Robot-Core does. cron starts the loop at boot, no sudo needed
+pidFile="$dir/logs/.service.pid"
+cronLine="@reboot setsid $dir/scripts/tune loop >/dev/null 2>&1 < /dev/null"
+
+serviceEnabled() {
+    crontab -l 2>/dev/null | grep -qxF "$cronLine"
+}
+
+serviceRunning() {
+    [ -f "$pidFile" ] && kill -0 "$(cat "$pidFile")" 2>/dev/null
+}
+
+startService() {
+    if serviceRunning; then
+        return
+    fi
+    mkdir -p logs
+    setsid "$dir/scripts/tune" loop >/dev/null 2>&1 < /dev/null &
+}
+
+stopService() {
+    if ! serviceRunning; then
+        rm -f "$pidFile"
+        return
+    fi
+    # the loop is its own process group (setsid), so this stops it and MPCController together. MPCController takes
+    # SIGTERM as a clean shutdown
+    kill -TERM -- "-$(cat "$pidFile")" 2>/dev/null || kill -TERM "$(cat "$pidFile")" 2>/dev/null || true
+    for _ in $(seq 50); do
+        if ! pgrep -x MPCController >/dev/null; then
+            break
+        fi
+        sleep 0.1
+    done
+    # if the loop wasn't its own group MPCController is still up, stop it on its own
+    if pgrep -x MPCController >/dev/null; then
+        pkill -TERM -x MPCController || true
+        sleep 1
+    fi
+    rm -f "$pidFile"
+}
+
+# a new log for one run, logs/latest.txt points at it for tune watch
+newLog() {
+    mkdir -p logs
+    local log="logs/run_$(date +%H%M%S).txt"
+    ln -sfn "$(basename "$log")" logs/latest.txt
+    echo "$log"
+}
+
+# the tools below use the brain link too, so the service steps aside while they run and comes back after
+pauseService() {
+    paused=0
+    if serviceRunning; then
+        echo "stopping the service while this runs"
+        stopService
+        paused=1
+    fi
+    if pgrep -x MPCController >/dev/null; then
+        echo "MPCController is already running (pid $(pgrep -x MPCController)), stop it first"
+        exit 1
+    fi
+}
+
+resumeService() {
+    if [ "$paused" = 1 ]; then
+        echo "starting the service again"
+        startService
+    fi
 }
 
 case "${1:-}" in
     run)
-        mkdir -p logs
-        ./build/MPCController 2>&1 | tee "logs/run_$(date +%H%M%S).txt"
+        pauseService
+        trap resumeService EXIT
+        ./build/MPCController 2>&1 | tee "$(newLog)" || true
+        ;;
+    loop)
+        # what the service runs, `tune service on` starts it
+        echo $$ > "$pidFile"
+        while true; do
+            ./build/MPCController > "$(newLog)" 2>&1 || true
+            sleep 2
+        done
+        ;;
+    service)
+        case "${2:-status}" in
+            on)
+                if ! serviceEnabled; then
+                    # crontab -l fails with no crontab yet, which set -e would stop the subshell at
+                    (crontab -l 2>/dev/null || true; echo "$cronLine") | crontab -
+                fi
+                startService
+                echo "service on: MPCController starts at boot and waits for Robot-Core on the brain"
+                ;;
+            off)
+                crontab -l 2>/dev/null | grep -vxF "$cronLine" | crontab - || true
+                stopService
+                echo "service off"
+                ;;
+            status)
+                if serviceEnabled; then echo "starts at boot: yes"; else echo "starts at boot: no"; fi
+                if serviceRunning; then echo "running: yes (loop pid $(cat "$pidFile"))"; else echo "running: no"; fi
+                if pgrep -x MPCController >/dev/null; then echo "MPCController: pid $(pgrep -x MPCController)"; else echo "MPCController: not running"; fi
+                if [ -e logs/latest.txt ]; then echo "newest log: logs/$(readlink logs/latest.txt)"; fi
+                ;;
+            *)
+                echo "tune service on|off|status"
+                exit 2
+                ;;
+        esac
+        ;;
+    watch)
+        if [ ! -e logs/latest.txt ]; then
+            echo "no log yet"
+            exit 1
+        fi
+        # -F follows logs/latest.txt to each new run's log
+        tail -n 40 -F logs/latest.txt
         ;;
     fit)
         if [ -z "${2:-}" ]; then
@@ -38,10 +157,14 @@ case "${1:-}" in
         ./build/ekf_calib "$@"
         ;;
     turns)
-        ./build/imu_turns
+        pauseService
+        trap resumeService EXIT
+        ./build/imu_turns || true
         ;;
     wheels)
-        ./build/wheel_check
+        pauseService
+        trap resumeService EXIT
+        ./build/wheel_check || true
         ;;
     build)
         targets="${2:-MPCController ekf_calib imu_turns wheel_check}"

@@ -242,6 +242,11 @@ void EkfLoop::reset() {
     m_main.setPose(pose);
 }
 
+void EkfLoop::reset(const Pose& startPose) {
+    m_startPose = startPose;
+    reset();
+}
+
 std::optional<StampedPose> EkfLoop::latestPose() const {
     // same clock as the link samples and main_ekf_'s stamps
     const int64_t timeUs = utils::nowUs();
@@ -276,10 +281,10 @@ std::function<std::optional<StampedPose>()> EkfLoop::poseSource() {
     };
 }
 
-std::function<void()> EkfLoop::resetCallback() {
-    // Autonomous calls this at the start of each auton
-    return [this]() {
-        reset();
+std::function<void(const Pose&)> EkfLoop::resetCallback() {
+    // Autonomous calls this at the start of each auton with the alliance's start pose
+    return [this](const Pose& startPose) {
+        reset(startPose);
     };
 }
 

@@ -11,8 +11,8 @@ More detail on the LiDAR tests is in [ROBOT_TUNING.md](../common-utils/lidar-ben
 | Constants | `shared/include/config/constants/` in the repo |
 | Nano checkout that runs | `~/Robot-Core-ekf` on the Nano (`ssh jetson-wifi`) |
 | Program the robot runs | `~/Robot-Core-ekf/jetson-nano/build/MPCController` |
-| Path file it follows | `~/Robot-Core-ekf/jetson-nano/path.jerryio.txt` |
-| Auton routine | `jetson-nano/src/autonomous/routine.cpp`, `return {};` runs every path in the path file |
+| Path file it follows | `~/Robot-Core-ekf/jetson-nano/path.jerryio.txt`, if it's there the auton runs every path in it. remove it to run the match routine on `shared/26-27-paths/<Bot>Path.txt` |
+| Auton routine | `jetson-nano/src/autonomous/routine.cpp`, the match routine, skipped while `path.jerryio.txt` is there |
 | EKF logs | `~/Robot-Core-ekf/jetson-nano/logs/ekf/ekf_<date>_<time>/` |
 | What `tune run` printed | `~/Robot-Core-ekf/jetson-nano/logs/run_<time>.txt` |
 | LiDAR recordings | `~/runs/<label>_A_<stamp>` and `~/runs/<label>_B_<stamp>` on the Nano |

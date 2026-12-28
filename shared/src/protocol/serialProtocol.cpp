@@ -2,10 +2,11 @@
 #ifdef __v5_brain__
 #include "api.h"
 #endif
-#include "protocol/serialProtocol.hpp"
 
 #include <algorithm>
 #include <cstring>
+
+#include "protocol/serialProtocol.hpp"
 
 static constexpr uint8_t SYNC_0 = 0x55; ///< first sync byte of every frame
 static constexpr uint8_t SYNC_1 = 0xAA; ///< second sync byte of every frame
@@ -20,8 +21,10 @@ bool SerialProtocol::send(uint16_t type, const void* payload, uint16_t size) {
     if (size > packets::MAX_PAYLOAD) {
         return false;
     }
+
     // build the whole frame in one buffer so it goes out in one write with no gaps
     uint8_t frame[MAX_FRAME_SIZE];
+
     // sync bytes
     frame[0] = SYNC_0;
     frame[1] = SYNC_1;
@@ -31,8 +34,10 @@ bool SerialProtocol::send(uint16_t type, const void* payload, uint16_t size) {
     // size bytes
     frame[4] = size & 0xFF;
     frame[5] = (size >> 8) & 0xFF;
+
     // payload
     std::memcpy(frame + HEADER_SIZE, payload, size);
+
     // CRC over type + size + payload (not the sync bytes)
     uint16_t crc = crc16(frame + 2, HEADER_SIZE - 2 + size);
     frame[HEADER_SIZE + size] = crc & 0xFF;
@@ -42,11 +47,11 @@ bool SerialProtocol::send(uint16_t type, const void* payload, uint16_t size) {
 }
 
 std::optional<SerialProtocol::Frame> SerialProtocol::receive() {
-    // a frame may already be buffered, e.g. a state that arrived with a log
-    // parse before reading
+    // if a frame is already buffered, e.g. a state that arrived with a log, parse before reading
     if (std::optional<Frame> frame = parseFrame()) {
         return frame;
     }
+
     // get new bytes and try again
     readBytes();
     return parseFrame();
@@ -54,6 +59,7 @@ std::optional<SerialProtocol::Frame> SerialProtocol::receive() {
 
 std::optional<SerialProtocol::Frame> SerialProtocol::parseFrame() {
     std::optional<Frame> result;
+
     while (m_rxBufferPos >= 2) {
         const uint8_t* buf = m_rxBuffer.data();
 
@@ -62,6 +68,7 @@ std::optional<SerialProtocol::Frame> SerialProtocol::parseFrame() {
             skipBytes(1);
             continue;
         }
+
         // wait for the rest of the header
         if (m_rxBufferPos < HEADER_SIZE) {
             break;
@@ -71,8 +78,7 @@ std::optional<SerialProtocol::Frame> SerialProtocol::parseFrame() {
         BinaryHeader header;
         std::memcpy(&header, buf, HEADER_SIZE);
 
-        // validate packet type and rough size
-        // on any failure skip 1 byte
+        // validate packet type and rough size, on any failure skip 1 byte
         if (!isValidPacketType(header.type) || !packets::sizeInRange(header.type, header.size)) {
             m_badFrames++;
             skipBytes(1);
@@ -103,19 +109,20 @@ std::optional<SerialProtocol::Frame> SerialProtocol::parseFrame() {
             continue;
         }
 
-        // valid frame so copy it out and remove it from buffer
-        // construct a Frame inside the optional
+        // we have a valid frame so copy it out and remove it from buffer
         result.emplace();
         result->type = header.type;
         result->size = header.size;
+
         // copy before skipBytes moves the data
         std::memcpy(result->payload, payload, header.size);
+
         // now remove the whole frame
         skipBytes(frameSize);
         break;
     }
 
-    // a frame is partway in if the buffer starts with a sync byte
+    // store if a frame is partway in, which is the case if the buffer starts with a sync byte
     m_inFrame = m_rxBufferPos >= 1 && m_rxBuffer[0] == SYNC_0;
     return result;
 }

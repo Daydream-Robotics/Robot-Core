@@ -48,6 +48,9 @@ endif()
 message(STATUS "Robot-Core builds for the ${ROBOTCORE_ROBOT} in bot")
 add_library(robotcore_robot INTERFACE)
 target_compile_definitions(robotcore_robot INTERFACE ROBOT_${ROBOTCORE_ROBOT}IN)
+# the robot's JerryIO path file is read from shared/26-27-paths in this checkout (NANO_PATH_FILE)
+get_filename_component(ROBOTCORE_PATHS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../shared/26-27-paths ABSOLUTE)
+target_compile_definitions(robotcore_robot INTERFACE ROBOTCORE_PATHS_DIR="${ROBOTCORE_PATHS_DIR}")
 
 # - - - - - - - - - - - - - - [OSQP] - - - - - - - - - - - - - -
 # both pinned as git submodules; run `git submodule update --init` after cloning

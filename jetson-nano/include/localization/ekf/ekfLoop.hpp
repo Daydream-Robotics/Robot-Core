@@ -92,6 +92,13 @@ public:
     void reset();
 
     /**
+     * @brief Makes a start pose the one reset() goes back to, then calls reset().
+     *
+     * @param startPose The auton's start pose, rotated for blue already if the alliance is blue.
+     */
+    void reset(const Pose& startPose);
+
+    /**
      * @brief main_ekf_'s pose in the field frame for the MPC, warns when older than EKF_POSE_MAX_AGE_US, at most once per EKF_POSE_AGE_WARN_US.
      *
      * @return std::optional<StampedPose> The pose with its time, so the MPC can move it forward over its age. Nothing
@@ -109,9 +116,9 @@ public:
     /**
      * @brief Callback for Autonomous that reseeds main_ekf_ when an auton starts. Must not outlive this EkfLoop.
      *
-     * @return std::function<void()> Calls reset().
+     * @return std::function<void(const Pose&)> Calls reset(startPose).
      */
-    std::function<void()> resetCallback();
+    std::function<void(const Pose&)> resetCallback();
 
     /**
      * @brief Both filters behind the LiDAR pipeline's EkfInterface. Must not outlive this EkfLoop.
@@ -155,7 +162,7 @@ private:
     OdomEkf m_odom; ///< odom_ekf_
     FullEkf m_main; ///< main_ekf_
     DualEkf m_dual{m_odom, m_main}; ///< both filters for the LiDAR pipeline, declared after them so they exist first
-    Pose m_startPose{0.0, 0.0, 0.0}; ///< pose from start(), reset() goes back to it
+    Pose m_startPose{0.0, 0.0, 0.0}; ///< pose from start() or reset(startPose), reset() goes back to it
     std::thread m_thread; ///< runs run()
     std::atomic<bool> m_running{false}; ///< true while the thread should keep going
     std::atomic<bool> m_seeded{false}; ///< main_ekf_ has a start pose
