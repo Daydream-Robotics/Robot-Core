@@ -30,7 +30,7 @@ uint64_t nowUs() {
     return static_cast<uint64_t>(std::chrono::duration_cast<
         std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
     #else
-    // Same clock as the Jetson's other CLOCK_MONOTONIC timestamps (issue #139).
+    // Same clock as the Jetson's other CLOCK_MONOTONIC timestamps
     timespec ts{};
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return static_cast<uint64_t>(ts.tv_sec) * 1000000ULL +
