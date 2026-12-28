@@ -24,7 +24,12 @@ Autonomous::AllianceAuton Autonomous::loadAuton(packets::Alliance alliance) {
 
     AllianceAuton auton;
     auton.paths = Path::buildAllPathsFromJerryIO(pathFile, auton.startPose, auton.flags, blue);
+    // the robot starts AUTON_START_FORWARD_IN ahead of path 0's first point along its heading (h points along
+    // (sin h, cos h)), and the routine backs it onto that point. the blue start pose is already rotated, so this holds
+    // for both. the match routine only, the test path file starts on its first point
     if (!testPaths) {
+        auton.startPose.x += AUTON_START_FORWARD_IN * std::sin(auton.startPose.theta);
+        auton.startPose.y += AUTON_START_FORWARD_IN * std::cos(auton.startPose.theta);
         auton.routine = autonRoutine(alliance);
     }
     if (auton.paths.empty()) {
@@ -81,6 +86,14 @@ bool Autonomous::autonOver() {
 
 void Autonomous::waitForAuton() {
     while (!shutdownRequested() && !enabled()) {
+        // Robot-Core stopped (another program, stopped or the brain off): exit so the LiDAR stops, `tune service`
+        // starts the program again for the next run
+        const int64_t lastStateUs = m_link.lastStateUs();
+        if (lastStateUs != 0 && utils::nowUs() - lastStateUs > static_cast<int64_t>(NANO_EXIT_AFTER_LINK_LOST_MS) * 1000) {
+            std::cerr << "Robot-Core quiet for " << NANO_EXIT_AFTER_LINK_LOST_MS / 1000 << " s, exiting\n";
+            requestShutdown();
+            break;
+        }
         m_pathFollower.stop();
         // if the alliance on the brain's screen changed reseed the pose at its start pose so the screen's TO START and
         // the LiDAR use that alliance's start
@@ -108,6 +121,8 @@ void Autonomous::tick() {
         m_moveActive = false;
         std::cerr << m_moveName << " done\n";
     }
+    // keep the cascade on its real height
+    m_mechanisms.update();
     // if a timed spin is over stop that mechanism
     const auto now = std::chrono::steady_clock::now();
     if (m_toggleStopAt && now >= *m_toggleStopAt) {
@@ -125,9 +140,10 @@ void Autonomous::clearTimedStops() {
     m_clawStopAt.reset();
 }
 
-bool Autonomous::startMove(const char* name, bool async, bool loose) {
-    // the follower started the move strict, so this comes after it was loaded
+bool Autonomous::startMove(const char* name, bool async, bool loose, double settleS) {
+    // the follower started the move strict on the usual settle timeout, so this comes after it was loaded
     m_pathFollower.setLoose(loose);
+    m_pathFollower.setSettleTimeout(settleS);
     m_moveActive = true;
     m_moveName = name;
     if (async) {
@@ -177,7 +193,7 @@ bool Autonomous::runStep(const AutonStep& s) {
     // a move waits for the move before it
     const bool isMove = s.type == AutonStep::Type::PATH || s.type == AutonStep::Type::STRAIGHT_RELATIVE ||
                         s.type == AutonStep::Type::STRAIGHT_ABSOLUTE || s.type == AutonStep::Type::TURN || s.type == AutonStep::Type::TURN_BY ||
-                        s.type == AutonStep::Type::MEASURE_TRACK_WIDTH;
+                        s.type == AutonStep::Type::MEASURE_TRACK_WIDTH || s.type == AutonStep::Type::DRIVE_FOR;
     if (isMove && !waitForMove()) {
         return false;
     }
@@ -193,7 +209,7 @@ bool Autonomous::runStep(const AutonStep& s) {
             const PathFlag flag = index < m_active->flags.size() ? m_active->flags[index] : PathFlag::FORWARDS;
             std::cerr << "Path " << index << " started" << (flag == PathFlag::REVERSE ? " (reverse)" : "") << "\n";
             m_pathFollower.setPath(m_active->paths[index], flag);
-            return startMove("Path", s.async, s.loose);
+            return startMove("Path", s.async, s.loose, s.settleS);
         }
         case AutonStep::Type::STRAIGHT_RELATIVE:
         case AutonStep::Type::STRAIGHT_ABSOLUTE: {
@@ -231,11 +247,11 @@ bool Autonomous::runStep(const AutonStep& s) {
                 return true;
             }
             std::cerr << what << " started\n";
-            return startMove("Straight", s.async, s.loose);
+            return startMove("Straight", s.async, s.loose, s.settleS);
         }
         case AutonStep::Type::TURN:
             // if there's no pose yet hold until there is one
-            while (!m_pathFollower.setTurn(s.value * RAD_PER_DEG)) {
+            while (!m_pathFollower.setTurn(s.value * RAD_PER_DEG, s.speed)) {
                 m_pathFollower.stop();
                 tick();
                 if (autonOver()) {
@@ -243,10 +259,10 @@ bool Autonomous::runStep(const AutonStep& s) {
                 }
             }
             std::cerr << "Turn to " << s.value << " deg started\n";
-            return startMove("Turn", s.async, s.loose);
+            return startMove("Turn", s.async, s.loose, s.settleS);
         case AutonStep::Type::TURN_BY:
             // if there's no pose yet hold until there is one
-            while (!m_pathFollower.setTurnBy(s.value * RAD_PER_DEG)) {
+            while (!m_pathFollower.setTurnBy(s.value * RAD_PER_DEG, s.speed)) {
                 m_pathFollower.stop();
                 tick();
                 if (autonOver()) {
@@ -254,7 +270,7 @@ bool Autonomous::runStep(const AutonStep& s) {
                 }
             }
             std::cerr << "Turn by " << s.value << " deg started\n";
-            return startMove("Turn", s.async, s.loose);
+            return startMove("Turn", s.async, s.loose, s.settleS);
         case AutonStep::Type::WAIT_UNTIL_DONE:
             return waitForMove();
         case AutonStep::Type::WAIT_UNTIL_FROM_END:
@@ -284,6 +300,16 @@ bool Autonomous::runStep(const AutonStep& s) {
                 return true;
             }
             return holdUntil([this] { return m_mechanisms.cascadeThere(); }, AUTON_CASCADE_TIMEOUT_MS, "Cascade move");
+        case AutonStep::Type::CASCADE_BY: {
+            // from wherever it reads now, 0 if there's no reading yet
+            const double from = m_mechanisms.cascadeHeightDeg().value_or(0.0);
+            m_mechanisms.cascadeTo(from + s.value);
+            std::cerr << "Cascade by " << s.value << " deg, from " << from << " to " << from + s.value << " deg\n";
+            if (!s.waitForIt) {
+                return true;
+            }
+            return holdUntil([this] { return m_mechanisms.cascadeThere(); }, AUTON_CASCADE_TIMEOUT_MS, "Cascade move");
+        }
         case AutonStep::Type::TOGGLE:
             // a new toggle command replaces a timed spin
             m_toggleStopAt.reset();
@@ -324,6 +350,25 @@ bool Autonomous::runStep(const AutonStep& s) {
             return holdUntil([] { return false; }, static_cast<int>(s.value));
         case AutonStep::Type::MEASURE_TRACK_WIDTH:
             return measureTrackWidth(static_cast<int>(s.value));
+        case AutonStep::Type::DRIVE_FOR: {
+            if (RobotDrive::MODE != kinematics::DriveMode::DIFF) {
+                std::cerr << "Drive for needs a diff drive, skipped\n";
+                return true;
+            }
+            std::cerr << "Drive left " << s.leftVolts << " V right " << s.rightVolts << " V for " << s.value << " ms\n";
+            const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(static_cast<int>(s.value));
+            // sent every tick so it holds, no holdDrive() here, that would stop the drive
+            while (std::chrono::steady_clock::now() < end) {
+                m_mechanisms.driveSides(s.leftVolts * 1000.0, s.rightVolts * 1000.0);
+                tick();
+                if (autonOver()) {
+                    m_pathFollower.stop();
+                    return false;
+                }
+            }
+            m_pathFollower.stop();
+            return true;
+        }
     }
     return true;
 }
@@ -444,6 +489,8 @@ void Autonomous::run() {
             m_onStart(m_active->startPose);
             m_seededAlliance = m_active == &m_blue ? packets::Alliance::BLUE : packets::Alliance::RED;
         }
+        // take up the cascade's slack while the first path drives, heights are from the taut string
+        m_mechanisms.startWindIn();
         m_linkLost = false;
         bool finished = false;
         // if the brain has a tuning routine armed run it instead of the routine steps

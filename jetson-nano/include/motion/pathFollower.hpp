@@ -64,16 +64,18 @@ class PathFollower {
         /**
          * @brief Starts a turn in place to a heading, on a TurnProfile from the robot's heading the shorter way round
          * @param targetTheta Heading to turn to (rad), Pose convention: 0 along +y, pi/2 along +x, clockwise positive
+         * @param speed fraction of the profile's top rate, accel scales by its square
          * @returns false if there's no pose, so the turn didn't start
          */
-        bool setTurn(double targetTheta);
+        bool setTurn(double targetTheta, double speed = 1.0);
 
         /**
          * @brief Starts a turn in place by an angle from the robot's heading, the way its sign gives, past 180 deg too
          * @param deltaTheta Angle to turn (rad), clockwise positive
+         * @param speed fraction of the profile's top rate, accel scales by its square
          * @returns false if there's no pose, so the turn didn't start
          */
-        bool setTurnBy(double deltaTheta);
+        bool setTurnBy(double deltaTheta, double speed = 1.0);
 
         /**
          * @brief Executes a single clock step of the tracking controller
@@ -97,6 +99,14 @@ class PathFollower {
          * @param loose true ends the current move loose.
          */
         void setLoose(bool loose);
+
+        /**
+         * @brief Gives the path, straight or turn just loaded its own settle timeout in place of PATH_SETTLE_TIMEOUT_S.
+         * setPath(), the straights and the turns put it back to PATH_SETTLE_TIMEOUT_S, call this after them.
+         *
+         * @param seconds Settle timeout (s), 0 or less keeps PATH_SETTLE_TIMEOUT_S.
+         */
+        void setSettleTimeout(double seconds);
 
         /**
          * @brief Whether the current move is a turn from setTurn() or setTurnBy()
@@ -171,8 +181,9 @@ class PathFollower {
          * @brief Starts a turn in place from a pose by an angle, for setTurn() and setTurnBy()
          * @param pose the robot's pose, the turn holds its x and y
          * @param angle angle to turn (rad), clockwise positive
+         * @param speed fraction of the profile's top rate, accel scales by its square
          */
-        void startTurn(const Pose& pose, double angle);
+        void startTurn(const Pose& pose, double angle, double speed);
 
         /**
          * @brief step() for a turn
@@ -240,6 +251,7 @@ class PathFollower {
         double m_distanceFromEnd = 999.0; /**< arc length to the end of the path in inches */
         bool m_isFinished = false; /**< Boolean true if end of path reached */
         bool m_loose = false; ///< the current move ends without a settle, see setLoose()
+        double m_settleTimeoutS = 0.0; ///< the current move's settle timeout (s), every move start sets it, see setSettleTimeout()
         bool m_settling = false; ///< true once the path reached its end and step() turns to the end heading
         Pose m_settleTarget{0.0, 0.0, 0.0}; ///< position the robot reached the end at and the end heading, held while settling, the heading is flipped for a reverse path
         int64_t m_settleStartUs = 0; ///< when the settle started (us)

@@ -24,12 +24,14 @@ public:
      * @param motors The cascade's motors.
      * @param upButton Hold to raise. If taps are on a double tap goes to CASCADE_MAX_DEG.
      * @param downButton Hold to lower. If taps are on a double tap goes to CASCADE_MIN_DEG.
+     * @param windButton Press to wind the spool's slack in at CASCADE_WIND_MV until the cascade stops turning.
      */
     Cascade(
         pros::Controller& controller,
         pros::MotorGroup& motors,
         pros::controller_digital_e_t upButton,
-        pros::controller_digital_e_t downButton);
+        pros::controller_digital_e_t downButton,
+        pros::controller_digital_e_t windButton);
 
     /**
      * @brief Makes a motor for each port in both groups with that group's cartridge, zeroes them at the current height
@@ -82,6 +84,13 @@ private:
      */
     void handleButton(TapHoldButton::Event event, int rpm, double limitDeg);
 
+    /**
+     * @brief The wind-in's check, every loop while it runs: once the cascade stops turning, or it times out, brakes.
+     *
+     * @param nowMs Current time (ms).
+     */
+    void updateWind(uint32_t nowMs);
+
     pros::Controller& m_controller; ///< driver controller
     pros::MotorGroup& m_motors; ///< cascade motors, only read for their ports
     std::vector<pros::Motor> m_motorList; ///< one motor per port in m_motors, made in initialize()
@@ -91,6 +100,11 @@ private:
     pros::controller_digital_e_t m_downButtonId; ///< lower button
     TapHoldButton m_upButton; ///< tap or hold on the raise button
     TapHoldButton m_downButton; ///< tap or hold on the lower button
+    pros::controller_digital_e_t m_windButtonId; ///< wind-in button
+    bool m_winding = false; ///< the wind-in is running
+    uint32_t m_windStartMs = 0; ///< when the wind-in started (ms)
+    uint32_t m_windCheckMs = 0; ///< when the wind-in last checked (ms)
+    double m_windLastDeg = 0.0; ///< height at the wind-in's last check (motor deg)
 };
 
 }

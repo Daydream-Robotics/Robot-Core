@@ -71,6 +71,17 @@ int main() {
         return 0;
     }
 
+    // the brain's port is there whenever the brain is on, but only Robot-Core sends state. nothing else starts (no
+    // LiDAR, IMU or EKF) until it does
+    std::cerr << "Waiting for Robot-Core on the brain\n";
+    while (!link.linkUp()) {
+        if (shutdownRequested()) {
+            return 0;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    std::cerr << "Robot-Core is running, starting up\n";
+
     // the IMU starts on its own thread, so a missing or slow IMU (1-2 s per try) doesn't hold up the EKF and autons.
     // until it's up odom_ekf_ runs on the wheels only, then picks up the IMU's heading. BNO085::start() is safe while
     // the EKF thread calls headingIncrement()

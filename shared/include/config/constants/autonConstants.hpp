@@ -67,7 +67,7 @@ constexpr double AUTON_TURN_PUSH_RATE_RAD_S = 1e9; // a tank drive turn's least 
 constexpr double AUTON_TURN_UNWIND_RAD = 0.0; // a turn's done check and push aim this far past the target in the turning direction (rad), for the tires untwisting after the motors let go, 0 on the 24 in bot until its turns are tested
 constexpr double AUTON_TURN_SHORT_TOLERANCE_RAD = 0.0175; // a turn stopped short of that aim point counts as there only within this (rad), the same as AUTON_TURN_TOLERANCE_RAD keeps the 24 in bot's check symmetric
 constexpr double AUTON_TURN_OMEGA_MAX = 7.5; // fastest turn rate of the turn profile (rad/s)
-constexpr double AUTON_TURN_ALPHA_MAX = 14.0; // turn accel and decel of the profile (rad/s^2)
+constexpr double AUTON_TURN_ALPHA_MAX = 21.0; // turn accel and decel of the profile (rad/s^2), up from 14 for the 30 s auton, the last run's turns sat within 1 s of the 14 profile (24 in bot 2026-12-21)
 constexpr double AUTON_TURN_FRICTION_V = 1.4; // friction voltage for turning in place (V), higher than MPC_MOTOR_FRICTION_V because all wheels scrub laterally
 constexpr double AUTON_TURN_TOLERANCE_RAD = 0.0175; // heading within this of the target counts as there (rad, about 1.0 deg)
 constexpr double AUTON_TURN_SETTLE_RAD_S = 0.2; // turn rate under this counts as stopped (rad/s)
@@ -90,7 +90,7 @@ constexpr double PATH_SETTLE_PULSE_RATE_RAD_S = 0.15; // turn rate toward the en
 constexpr double PATH_SETTLE_PULSE_S = 0.06; // longest push under PATH_SETTLE_PULSE_RAD (s), 3 steps, the 15 in bot only started turning at the third step and pushes cut by PATH_SETTLE_PULSE_RATE_RAD_S still coasted 2.3-3 deg (2026-12-15)
 constexpr double PATH_SETTLE_PULSE_WAIT_S = 0.12; // least coast after a pulse before the next push (s), about the command delay so the pulse acts first
 constexpr double PATH_SETTLE_LEAD_SLOW_RAD_S = 0.15; // turn rate under this uses PATH_SETTLE_LEAD_SLOW_S (rad/s, about 9 deg/s), at 0.35 the 15 in bot broke free at 2.2-2.4 V and coasted 1-2.4 deg past the end heading (2026-12-15)
-constexpr double PATH_SETTLE_TIMEOUT_S = 1.2; // a path ends this long after reaching its end even if the robot isn't on the end point and heading (s), long enough to drive the last inch, turn about 25 deg in place and settle under 1 deg
+constexpr double PATH_SETTLE_TIMEOUT_S = 0.6; // 1.2 before, the 24 in bot's scores ran out the full 1.2 s on the goal without fixing the heading (2026-12-23). a path ends this long after reaching its end even if the robot isn't on the end point and heading (s), long enough to drive the last inch, turn about 25 deg in place and settle under 1 deg
 constexpr double PATH_SETTLE_ALONG_TOLERANCE_IN = 0.3; // the settle drives forward or back until the robot is within this of the end point along the end heading (in), the 15 in bot stopped 0.8-1.2 in short without it, rocked 0.6-0.9 in each way at 0.25 before the slide lead (2026-12-14) and stopped 0.1-0.4 in short at 0.5 (2026-12-15)
 constexpr double PATH_SETTLE_ALONG_FORWARD_MV = 2600.0; // least voltage both tank drive sides get forward when the along push starts (mV), the 15 in bot breaks free at 2850-3200 forward (2026-12-14)
 constexpr double PATH_SETTLE_ALONG_REVERSE_MV = 2000.0; // least voltage both tank drive sides get back when the along push starts (mV), the 15 in bot breaks free at 2250-2350 back (2026-12-14)
@@ -112,17 +112,33 @@ constexpr double AUTON_CASCADE_UPPER_GOAL_DEG = 600.0; // cascade height to drop
 constexpr double AUTON_CASCADE_STACK_DEG = 150.0; // extra cascade height for each cup already on a goal (motor deg), PLACEHOLDER
 constexpr double AUTON_CASCADE_SET_DOWN_DEG = 60.0; // the cascade lowers this much onto the stack before the claw lets go (motor deg), PLACEHOLDER
 constexpr double AUTON_RAISE_FROM_END_IN = 8.0; // the cascade starts raising this far from the end of a drive into a goal (in)
-constexpr int AUTON_CLAW_GRAB_MS = 400; // the robot waits this long with the claw pulling in after reaching a cup (ms), PLACEHOLDER
-constexpr int AUTON_CLAW_RELEASE_MS = 400; // claw spins out this long to drop a cup on a goal (ms), PLACEHOLDER
+// claw height to cascade degrees, from the 15 in bot's cascade height test (5 runs, 2026-12-26): 0/250/500/750 deg put
+// the claw at 4/9.4/17.1/24.05 in on average. the first 250 deg rises less (slack), so the line is fit to 250-750 deg,
+// where every score sits, and is within 0.3 in there. below 250 deg it reads low: the claw is really at 4 in at 0 deg
+constexpr double AUTON_CASCADE_FLOOR_HEIGHT_IN = 2.2; // where the 250-750 deg line crosses 0 deg (in), not the real floor height (4 in)
+constexpr double AUTON_CASCADE_DEG_PER_IN = 34.1; // cascade motor deg per inch the claw rises over 250-750 deg (2026-12-26)
+// claw heights to score on the goal at (-24, -47), by how many pins it already has (in): the 24 in bot's pins 1 and 2 on
+// its goal at (-47, -24) (AUTON_NEAR_GOAL_IN) (2026-12-26)
+constexpr double AUTON_GOAL_IN[] = {11.0, 15.5};
+constexpr int AUTON_CLAW_CLOSE_MS = 100; // after an open the claw intakes this long to close before the next turn, then idles in (ms), the 24 in bot's
+constexpr int AUTON_CLAW_OPEN_MS = 500; // at a score the claw spins out this long to open as the cascade starts down, then closes at once as it backs off (ms), long enough to clear the dropping pin (2026-12-26)
+constexpr int AUTON_CLAW_GRAB_MS = 250; // the robot waits this long with the claw pulling in after reaching a pin (ms), the 24 in bot's
+constexpr int AUTON_CLAW_RELEASE_MS = 400; // the robot waits this long at a goal while the cascade drops (ms), the 24 in bot's
 constexpr int AUTON_TOGGLE_SPIN_MS = 800; // the toggle spins this long at the start (ms), PLACEHOLDER
+constexpr double AUTON_START_FORWARD_IN = 0.0; // the robot starts this far ahead of path 0's first point along its heading (in)
 #else
-constexpr double AUTON_CASCADE_FLOOR_DEG = 0.0; // cascade height with the claw at the floor (motor deg)
-constexpr double AUTON_CASCADE_LOWER_GOAL_DEG = 600.0; // cascade height to drop a cup on the goal at (-47, -24) (motor deg), PLACEHOLDER
-constexpr double AUTON_CASCADE_UPPER_GOAL_DEG = 600.0; // cascade height to drop a cup on the goal at (-47, 24) (motor deg), PLACEHOLDER
-constexpr double AUTON_CASCADE_STACK_DEG = 150.0; // extra cascade height for each cup already on a goal (motor deg), PLACEHOLDER
-constexpr double AUTON_CASCADE_SET_DOWN_DEG = 60.0; // the cascade lowers this much onto the stack before the claw lets go (motor deg), PLACEHOLDER
+constexpr double AUTON_CASCADE_FLOOR_DEG = 0.0; // cascade height with the claw at the floor (motor deg), the auton-start zero with the slack wound in
+constexpr double AUTON_CASCADE_FLOOR_HEIGHT_IN = 5.0; // claw height with the cascade at AUTON_CASCADE_FLOOR_DEG (in), the string taut (24 in bot 2026-12-22)
+constexpr double AUTON_CASCADE_DEG_PER_IN = 32.9; // cascade motor deg per inch the claw rises with the string taut, 164.5/493.5/822.5 deg put it at 10/20/30 in (24 in bot 2026-12-22)
+// claw heights to score on, by how many pins the goal already has (in), docs/AUTON_ROUTINE_TUNING.md (24 in bot 2026-12-21)
+constexpr double AUTON_NEAR_GOAL_IN[] = {11.0, 15.5, 24.0}; // the goals by the matchloader at (-47, -24) and (-24, -47), the first (pin 1) 0.5 in down from 11.5 (2026-12-23)
+constexpr double AUTON_FAR_GOAL_IN[] = {15.5, 20.0, 40.0}; // the goal at (-47, 24), the first (pin 3) 0.5 in up from 15.0, the second (pin 4) 3 in down from 23.0 (2026-12-23), the third (40) is a PLACEHOLDER guess
+constexpr double AUTON_CENTRE_GOAL_IN = 24.0; // the centre goal at (0, 0) with no pins on it (in), back up from 19.0, it scored low there (2026-12-23)
 constexpr double AUTON_RAISE_FROM_END_IN = 8.0; // the cascade starts raising this far from the end of a drive into a goal (in), the clearance check raised it no earlier
-constexpr int AUTON_CLAW_GRAB_MS = 400; // the robot waits this long with the claw pulling in after reaching a cup (ms), PLACEHOLDER
-constexpr int AUTON_CLAW_RELEASE_MS = 400; // claw spins out this long to drop a cup on a goal (ms), PLACEHOLDER
+constexpr int AUTON_CLAW_CLOSE_MS = 100; // after an open the claw intakes this long to close before the next forward move, then idles in (ms) (2026-12-22)
+constexpr int AUTON_CLAW_OPEN_MS = 500; // at the preload score the claw spins out this long to open as the cascade starts down (ms), spinning out opens it, PLACEHOLDER
+constexpr int AUTON_CLAW_GRAB_MS = 250; // the robot waits this long with the claw pulling in after reaching a cup (ms), PLACEHOLDER, 400 before the 30 s auton
+constexpr int AUTON_CLAW_RELEASE_MS = 400; // at a goal the cascade starts down to the floor and the robot waits this long before it pulls away, the cascade keeps lowering as it goes (ms), it pulled away a bit fast with none (24 in bot 2026-12-21), 800 before, halved for the 30 s auton (2026-12-23)
 constexpr int AUTON_TOGGLE_SPIN_MS = 800; // the toggle spins this long at the start (ms), PLACEHOLDER
+constexpr double AUTON_START_FORWARD_IN = 1.0; // the robot starts this far ahead of path 0's first point along its heading (in), 1 in off the wall: it backs onto it with the toggle spinning first (2026-12-26)
 #endif
